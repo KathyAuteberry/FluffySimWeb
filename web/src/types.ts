@@ -70,6 +70,7 @@ export interface Snapshot {
   vfx?: Vfx[];
   tethers?: Tether[];
   territory?: number;
+  phase?: string;
   waymarks?: Waymark[];
   events: string[];
 }

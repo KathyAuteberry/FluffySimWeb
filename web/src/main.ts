@@ -5,6 +5,7 @@ import { Controls } from './input';
 import { Hud } from './hud';
 import { loadGameData } from './gamedata';
 import { ROLES, ROLE_SHORT } from './roles';
+import { hiddenLayers } from './arenas';
 import type { CatalogEntry, Snapshot } from './types';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -97,7 +98,7 @@ function togglePause(): void {
 
 // Per-frame costs in ms, readable from the console as __fsw.timing.
 const timing = { sim: 0, render: 0, total: 0 };
-(window as unknown as { __fsw: unknown }).__fsw = { timing, get sim() { return sim; }, get last() { return last; } };
+(window as unknown as { __fsw: unknown }).__fsw = { timing, view, controls, focus, get sim() { return sim; }, get last() { return last; } };
 
 let previous = performance.now();
 function loop(now: number): void {
@@ -109,7 +110,10 @@ function loop(now: number): void {
     const t0 = performance.now();
     last = sim.frame(dt, move.x, move.y, NaN);
     timing.sim = performance.now() - t0;
-    if (last.territory && last.origin) void view.setArena(last.territory, new THREE.Vector3(...last.origin), 20);
+    if (last.territory && last.origin) {
+      void view.setArena(last.territory, new THREE.Vector3(...last.origin), 20);
+      view.setHiddenLayers(hiddenLayers(last.territory, last.phase));
+    }
     view.setWaymarks(last.waymarks ?? []);
     const me = last.actors?.find((a) => a.player);
     if (me) focus.lerp(new THREE.Vector3(me.x, me.y, me.z), Math.min(1, dt * 20));

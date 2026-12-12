@@ -1,0 +1,98 @@
+using System.Numerics;
+using System.Text.Json;
+using Lumina;
+using Lumina.Data.Files;
+using Lumina.Data.Parsing.Layer;
+using Lumina.Models.Models;
+using static Lumina.Data.Parsing.Layer.LayerCommon;
+
+// FluffySimWeb asset extractor: reads the user's own game install and writes browser-ready
+// assets into web/public/assets. Nothing it writes may be committed or published.
+//
+//   extract [--game <sqpack>] [--out <dir>] icons
+//   extract [--game <sqpack>] [--out <dir>] arena <territoryId> [--center x,z] [--radius r] [--layers a,b] [--list]
+//   extract probe <TypeSuffix>...
+
+if (args.Length > 0 && args[0] == "probe") { foreach (var a in args.Skip(1)) Probe.Dump(a); return 0; }
+
+var opts = Options.Parse(args);
+var game = new GameData(opts.Game, new LuminaOptions { PanicOnSheetChecksumMismatch = false });
+Directory.CreateDirectory(opts.Out);
+switch (opts.Command)
+{
+    case "icons": Icons.Run(game, opts); break;
+    case "arena": Arena.Run(game, opts); break;
+    default: Console.Error.WriteLine("usage: extract [--game dir] [--out dir] icons | arena <territory> [--list]"); return 1;
+}
+return 0;
+
+sealed class Options
+{
+    public string Game = Environment.GetEnvironmentVariable("FFXIV_SQPACK")
+        ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local/share/dev.goats.xivlauncher/ffxiv/game/sqpack");
+    public string Out = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../web/public/assets"));
+    public string Command = "";
+    public List<string> Positional = [];
+    public Vector2? Center;
+    public float Radius = 60f;
+    public HashSet<string>? Layers;
+    public HashSet<string> SkipLayers = [];
+    public bool List;
+    public int MaxTexture = 1024;
+
+    public static Options Parse(string[] args)
+    {
+        var o = new Options();
+        for (var i = 0; i < args.Length; i++)
+        {
+            switch (args[i])
+            {
+                case "--game": o.Game = args[++i]; break;
+                case "--out": o.Out = Path.GetFullPath(args[++i]); break;
+                case "--center": var c = args[++i].Split(',').Select(float.Parse).ToArray(); o.Center = new(c[0], c[1]); break;
+                case "--radius": o.Radius = float.Parse(args[++i]); break;
+                case "--layers": o.Layers = args[++i].Split(',').ToHashSet(); break;
+                case "--skip-layers": o.SkipLayers = args[++i].Split(',').ToHashSet(); break;
+                case "--max-texture": o.MaxTexture = int.Parse(args[++i]); break;
+                case "--list": o.List = true; break;
+                default: if (o.Command == "") o.Command = args[i]; else o.Positional.Add(args[i]); break;
+            }
+        }
+        return o;
+    }
+}
+
+static class Icons
+{
+    public static void Run(GameData game, Options opts)
+    {
+        var dir = Path.Combine(opts.Out, "icons");
+        Directory.CreateDirectory(dir);
+        var wanted = new SortedSet<uint>();
+        foreach (var s in game.GetExcelSheet<Lumina.Excel.Sheets.Status>()!)
+        {
+            if (s.Icon == 0) continue;
+            for (uint k = 0; k < Math.Max(1, (int)s.MaxStacks); k++) wanted.Add(s.Icon + k);
+        }
+        foreach (var job in game.GetExcelSheet<Lumina.Excel.Sheets.ClassJob>()!)
+        {
+            wanted.Add(62100 + job.RowId);
+            wanted.Add(62000 + job.RowId);
+        }
+        // Waymarks (A-D, 1-4) and the party-list role icons.
+        for (uint i = 61241; i <= 61248; i++) wanted.Add(i);
+        var written = 0;
+        foreach (var icon in wanted)
+        {
+            var target = Path.Combine(dir, $"{icon:D6}.png");
+            if (File.Exists(target)) { written++; continue; }
+            var folder = icon / 1000 * 1000;
+            var tex = game.GetFile<TexFile>($"ui/icon/{folder:D6}/{icon:D6}_hr1.tex") ?? game.GetFile<TexFile>($"ui/icon/{folder:D6}/{icon:D6}.tex");
+            if (tex is null) continue;
+            File.WriteAllBytes(target, Png.FromBgra(tex.ImageData, tex.Header.Width, tex.Header.Height));
+            written++;
+        }
+        File.WriteAllText(Path.Combine(dir, "manifest.json"), JsonSerializer.Serialize(new { count = written }));
+        Console.WriteLine($"icons: {written} written to {dir}");
+    }
+}

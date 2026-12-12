@@ -170,7 +170,11 @@ public static partial class SimHost
                 w.WriteString("scenario", scenario?.FullName());
                 var origin = game.World.ScenarioOrigin;
                 w.WriteStartArray("origin"); w.WriteNumberValue(origin.X); w.WriteNumberValue(origin.Y); w.WriteNumberValue(origin.Z); w.WriteEndArray();
-                if (scenario is not null) w.WriteNumber("territory", scenario.Phase.Zone.TerritoryId);
+                if (scenario is not null)
+                {
+                    w.WriteNumber("territory", scenario.Phase.Zone.TerritoryId);
+                    w.WriteString("phase", scenario.Phase.Name);
+                }
                 w.WriteStartArray("waymarks");
                 foreach (var (slot, p) in waymarks.Placed)
                 {

@@ -66,10 +66,34 @@ export class SceneView {
       if (head.ok && head.headers.get('content-type')?.includes('html') !== true) {
         const gltf = await new GLTFLoader().loadAsync(url);
         group.add(gltf.scene);
+        this.applyLayerFilter();
         return;
       }
     } catch { /* fall back */ }
     group.add(proceduralArena(origin, radius));
+  }
+
+  // Node names are "<lgb>:<layerId>:<layerName>|<model>"; phases show different layer sets.
+  arenaLayers(): Map<string, number> {
+    const counts = new Map<string, number>();
+    this.arena?.traverse((o) => { if (o.name.includes('|')) { const k = o.name.split('|')[0]; counts.set(k, (counts.get(k) ?? 0) + 1); } });
+    return counts;
+  }
+
+  private hiddenLayers: string[] = [];
+
+  setHiddenLayers(patterns: string[]): void {
+    if (patterns.join() === this.hiddenLayers.join()) return;
+    this.hiddenLayers = patterns;
+    this.applyLayerFilter();
+  }
+
+  private applyLayerFilter(): void {
+    this.arena?.traverse((o) => {
+      if (!o.name.includes('|')) return;
+      const layer = o.name.split('|')[0];
+      o.visible = !this.hiddenLayers.some((p) => layer.includes(p));
+    });
   }
 
   setWaymarks(marks: Waymark[]): void {
