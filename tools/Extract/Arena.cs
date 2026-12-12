@@ -62,7 +62,7 @@ static class Arena
         foreach (var p in selected)
         {
             if (!meshCache.TryGetValue(p.Mdl, out var mesh))
-                meshCache[p.Mdl] = mesh = BuildMesh(game, glb, p.Mdl, textureCache, opts.MaxTexture);
+                meshCache[p.Mdl] = mesh = MeshExport.Build(game, glb, p.Mdl, 0, textureCache, opts.MaxTexture);
             if (mesh is { } m) { glb.Node($"{p.Layer}|{Path.GetFileNameWithoutExtension(p.Mdl)}", m, p.World); n++; }
         }
         var dir = Path.Combine(opts.Out, "territory", territory.ToString());
@@ -97,68 +97,4 @@ static class Arena
            * Matrix4x4.CreateRotationX(t.Rotation.X) * Matrix4x4.CreateRotationY(t.Rotation.Y) * Matrix4x4.CreateRotationZ(t.Rotation.Z)
            * Matrix4x4.CreateTranslation(t.Translation.X, t.Translation.Y, t.Translation.Z);
 
-    private static int? BuildMesh(GameData game, Glb glb, string path, Dictionary<string, byte[]?> textures, int maxTexture)
-    {
-        Model model;
-        try
-        {
-            var mdl = game.GetFile<MdlFile>(path);
-            if (mdl is null) return null;
-            model = new Model(mdl, Model.ModelLod.High);
-        }
-        catch (Exception e) { Console.Error.WriteLine($"  skip {path}: {e.Message}"); return null; }
-
-        var prims = new List<Glb.Primitive>();
-        foreach (var mesh in model.Meshes)
-        {
-            if (mesh.Vertices.Length == 0 || mesh.Indices.Length == 0) continue;
-            if (!mesh.Types.Contains(Mesh.MeshType.Main)) continue;
-            var v = mesh.Vertices;
-            var positions = v.Select(x => x.Position is { } p ? new Vector3(p.X, p.Y, p.Z) : Vector3.Zero).ToArray();
-            var normals = v.Select(x => x.Normal is { } nn && nn.LengthSquared() > 0 ? Vector3.Normalize(nn) : Vector3.UnitY).ToArray();
-            var uvs = v.Select(x => x.UV is { } uv ? new Vector2(uv.X, uv.Y) : Vector2.Zero).ToArray();
-            var indices = mesh.Indices.Select(i => (uint)i).ToArray();
-            var (png, alpha, matKey) = MaterialTexture(game, mesh, textures, maxTexture);
-            var material = glb.Material(matKey, png, alpha, png is null ? new Vector4(0.55f, 0.58f, 0.65f, 1f) : null);
-            prims.Add(new(positions, normals, uvs, null, indices, material));
-        }
-        return prims.Count == 0 ? null : glb.Mesh(Path.GetFileName(path), prims);
-    }
-
-    // Cut-out when a real share of the texture is transparent; the bg shaders alpha-test those.
-    private static readonly Dictionary<string, bool> cutout = new();
-
-    private static bool HasCutout(byte[] bgra)
-    {
-        var transparent = 0;
-        for (var i = 3; i < bgra.Length; i += 4) if (bgra[i] < 128) transparent++;
-        return transparent > bgra.Length / 4 / 50;
-    }
-
-    private static (byte[]? Png, bool Alpha, string Key) MaterialTexture(GameData game, Mesh mesh, Dictionary<string, byte[]?> cache, int maxTexture)
-    {
-        var mat = mesh.Material;
-        try { mat.Update(game); } catch { return (null, false, mat?.MaterialPath ?? "none"); }
-        var key = mat.ResolvedPath ?? mat.MaterialPath ?? "none";
-        var tex = mat.Textures?.FirstOrDefault(t => t.TexturePath.EndsWith("_d.tex"))
-                  ?? mat.Textures?.FirstOrDefault(t => t.TextureUsageRaw.ToString().Contains("ColorMap0") || t.TextureUsageRaw.ToString().Contains("Diffuse"));
-        if (tex is null) return (null, false, key);
-        if (!cache.TryGetValue(tex.TexturePath, out var png))
-        {
-            try
-            {
-                var file = game.GetFile<TexFile>(tex.TexturePath);
-                if (file is not null)
-                {
-                    var (bgra, w, h) = Png.Downscale(file.ImageData, file.Header.Width, file.Header.Height, maxTexture);
-                    png = Png.FromBgra(bgra, w, h);
-                    cutout[tex.TexturePath] = HasCutout(bgra);
-                }
-            }
-            catch (Exception e) { Console.Error.WriteLine($"  texture {tex.TexturePath}: {e.Message}"); }
-            cache[tex.TexturePath] = png;
-        }
-        var alpha = cutout.GetValueOrDefault(tex.TexturePath);
-        return (png, alpha, key + "|" + tex.TexturePath);
-    }
 }

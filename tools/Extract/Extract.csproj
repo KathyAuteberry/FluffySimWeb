@@ -9,8 +9,8 @@
     <DalamudLibPath Condition="'$(DalamudLibPath)'==''">$(HOME)/.local/share/dev.goats.xivlauncher/dalamud/Hooks/dev/</DalamudLibPath>
   </PropertyGroup>
   <ItemGroup>
-    <!-- Lumina reads the game's SqPack; Dalamud's copy tracks the current patch. -->
-    <Reference Include="Lumina" HintPath="$(DalamudLibPath)Lumina.dll" />
-    <Reference Include="Lumina.Excel" HintPath="$(DalamudLibPath)Lumina.Excel.dll" />
+    <!-- Lumina reads the game's SqPack. -->
+    <PackageReference Include="Lumina" Version="8.0.1" />
+    <PackageReference Include="Lumina.Excel" Version="7.5.0" />
   </ItemGroup>
 </Project>

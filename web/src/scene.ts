@@ -4,6 +4,7 @@ import type { Actor, Snapshot, Waymark } from './types';
 import { buildOmen, disposeGroup, shapeForAction, shapeForVfx } from './omen';
 import { ROLE_SHORT, roleColor } from './roles';
 import type { PacketClient } from './client';
+import type { ModelLibrary } from './models';
 
 interface ActorView {
   root: THREE.Group;
@@ -30,7 +31,7 @@ export class SceneView {
   private arenaKey = '';
   private waymarkKey = '';
 
-  constructor(private readonly canvas: HTMLCanvasElement, private readonly overlay: HTMLElement) {
+  constructor(private readonly canvas: HTMLCanvasElement, private readonly overlay: HTMLElement, private readonly models: ModelLibrary) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
     this.renderer.setPixelRatio(window.devicePixelRatio);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -165,6 +166,24 @@ export class SceneView {
       const halo = new THREE.Mesh(new THREE.RingGeometry(0.5, 0.6, 32), new THREE.MeshBasicMaterial({ color: 0xfff27a, side: THREE.DoubleSide }));
       halo.rotation.x = -Math.PI / 2; halo.position.y = 0.04;
       root.add(halo);
+    }
+    if (!isParty && a.bnpcBase && this.models.invisible(a.bnpcBase)) {
+      // Retail draws these through layout objects and VFX the page doesn't render yet; a faint
+      // crystal marks where they stand.
+      body.visible = false; nose.visible = false;
+      const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.6), new THREE.MeshStandardMaterial({ color: 0xc9b6ff, emissive: 0x3a2a66, transparent: true, opacity: 0.55 }));
+      crystal.scale.set(1, 1.8, 1);
+      crystal.position.y = 1.4;
+      root.add(crystal);
+    }
+    if (!isParty && a.bnpcBase && this.models.has(a.bnpcBase)) {
+      body.visible = false; nose.visible = false;
+      const scale = this.models.scale(a.bnpcBase);
+      void this.models.instance(a.bnpcBase).then((model) => {
+        if (!model) { body.visible = true; nose.visible = true; return; }
+        model.scale.setScalar(scale);
+        root.add(model);
+      });
     }
     this.scene.add(root);
     const label = document.createElement('div');

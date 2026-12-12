@@ -8,6 +8,7 @@ import { ROLES, ROLE_SHORT } from './roles';
 import { hiddenLayers } from './arenas';
 import type { CatalogEntry, Packet, Snapshot } from './types';
 import { PacketClient } from './client';
+import { ModelLibrary } from './models';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const status = $('load-status');
@@ -18,7 +19,8 @@ const seedInput = $<HTMLInputElement>('seed');
 const autopilot = $<HTMLInputElement>('autopilot');
 const menu = $('menu');
 
-const view = new SceneView($<HTMLCanvasElement>('view'), $('overlay'));
+const models = new ModelLibrary();
+const view = new SceneView($<HTMLCanvasElement>('view'), $('overlay'), models);
 const controls = new Controls($('view'));
 const hud = new Hud();
 const DEFAULT_SCENARIO = 'Crystallize Time';
@@ -31,7 +33,7 @@ const focus = new THREE.Vector3(100, 0, 100);
 
 async function boot(): Promise<void> {
   try {
-    const [loaded] = await Promise.all([Sim.load((t) => (status.textContent = t)), loadGameData()]);
+    const [loaded] = await Promise.all([Sim.load((t) => (status.textContent = t)), loadGameData(), models.load()]);
     sim = loaded;
     catalog = sim.catalog();
     fillMenus();

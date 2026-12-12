@@ -22,6 +22,8 @@ switch (opts.Command)
 {
     case "icons": Icons.Run(game, opts); break;
     case "arena": Arena.Run(game, opts); break;
+    case "bnpc": Bnpc.Run(game, opts); break;
+    case "debug": DebugCmd.Run(game, opts); break;
     default: Console.Error.WriteLine("usage: extract [--game dir] [--out dir] icons | arena <territory> [--list]"); return 1;
 }
 return 0;
