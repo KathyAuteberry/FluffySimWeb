@@ -73,7 +73,18 @@ static class MdlProbe
         Console.WriteLine($"v{m.Version:X} lods {string.Join(" ", m.Lods.Select(l => $"[{l.MeshIndex}+{l.MeshCount} x{string.Join('/', l.Extra)} v{l.VertexDataOffset} i{l.IndexDataOffset}]"))} meshes {m.Meshes.Length} mats {string.Join(",", m.Materials)}");
         foreach (var me in m.Meshes) Console.WriteLine($"  vc={me.VertexCount} ic={me.IndexCount} mat={me.MaterialIndex}");
         var r = new MdlReader(m);
-        foreach (var me in r.Meshes) Console.WriteLine($"  read pos={me.Positions.Length} idx={me.Indices.Length}");
+        foreach (var me in r.Meshes)
+        {
+            Console.WriteLine($"  read pos={me.Positions.Length} idx={me.Indices.Length} mat={me.Material}");
+            if (me.Colors is { } c)
+            {
+                var min = c.Aggregate(System.Numerics.Vector4.Min); var max = c.Aggregate(System.Numerics.Vector4.Max);
+                var avg = c.Aggregate(System.Numerics.Vector4.Add) / c.Length;
+                Console.WriteLine($"    colour min {min} max {max} avg {avg}");
+            }
+        }
+        for (var i = 0; i < m.Declarations.Length && i < 3; i++)
+            Console.WriteLine($"  decl {i}: " + string.Join(" ", m.Declarations[i].Select(e => $"u{e.Usage}/{e.UsageIndex} t{e.Type} s{e.Stream}@{e.Offset}")));
     }
 }
 

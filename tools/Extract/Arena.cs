@@ -9,7 +9,11 @@ using static Lumina.Data.Parsing.Layer.LayerCommon;
 // near the arena, as one .glb.
 static class Arena
 {
-    private sealed record Placed(string Mdl, Matrix4x4 World, string Layer, uint Group = 0, uint Sub = 0);
+    private sealed record Placed(string Mdl, Matrix4x4 World, string Layer, uint Group = 0, uint Sub = 0, LightInfo? Light = null);
+
+    // A layout light: its colour as stored (0..255) and the HDR intensity that scales it, a spot's
+    // full cone in degrees, and how fast it falls off.
+    private sealed record LightInfo(string Type, float[] Color, float Intensity, float Cone, float Range, float Attenuation);
 
     // Returns the layout's effects, for the VFX extraction.
     public static IReadOnlyList<string> Run(GameData game, Options opts)
@@ -89,6 +93,21 @@ static class Arena
                 scale = new[] { scale.X, scale.Y, scale.Z },
             };
         })));
+        // Layout lights, named like the models so the page switches each with its piece. The beam
+        // of a spot runs along its local +Z.
+        var lights = selected.Where(p => p.Light is not null).ToList();
+        File.WriteAllText(Path.Combine(dir, "lights.json"), System.Text.Json.JsonSerializer.Serialize(lights.Select(p =>
+        {
+            var aim = Vector3.Normalize(Vector3.TransformNormal(Vector3.UnitZ, p.World));
+            var l = p.Light!;
+            return new
+            {
+                name = $"{p.Layer}|{Path.GetFileNameWithoutExtension(p.Mdl)}|{p.Group}|{p.Sub}", type = l.Type,
+                position = new[] { p.World.M41, p.World.M42, p.World.M43 }, direction = new[] { aim.X, aim.Y, aim.Z },
+                color = l.Color, intensity = l.Intensity, cone = l.Cone, range = l.Range, attenuation = l.Attenuation,
+            };
+        })));
+        Console.WriteLine($"arena: {lights.Count} lights");
         var bytes = glb.Build();
         File.WriteAllBytes(Path.Combine(dir, "arena.glb"), bytes);
         Console.WriteLine($"arena: {effects.Count} effects");
@@ -106,6 +125,11 @@ static class Arena
             // Light shafts and fog volumes are additive effects, not geometry.
             case BGInstanceObject bgObj when bgObj.AssetPath.EndsWith(".mdl") && !System.Text.RegularExpressions.Regex.IsMatch(bgObj.AssetPath, @"_(lsf|vfog|vfg)\d*\.mdl$"):
                 placed.Add(new(bgObj.AssetPath, world, layer, depth == 0 ? 0 : group, sub));
+                break;
+            case LightInstanceObject light:
+                var c = light.DiffuseColorHDRI;
+                placed.Add(new($"light{obj.InstanceId}.light", world, layer, depth == 0 ? 0 : group, sub,
+                    new(light.LightType.ToString(), [c.Red, c.Green, c.Blue], c.Intensity, light.ConeDegree, light.RangeRate, light.Attenuation)));
                 break;
             case VFXInstanceObject vfx when vfx.AssetPath.EndsWith(".avfx"):
                 placed.Add(new(vfx.AssetPath, world, layer, depth == 0 ? 0 : group, sub));

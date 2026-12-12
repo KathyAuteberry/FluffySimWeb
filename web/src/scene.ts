@@ -80,6 +80,9 @@ interface KeyedView { key: string; group: THREE.Group; }
 export class SceneView {
   readonly renderer: THREE.WebGLRenderer;
   readonly scene = new THREE.Scene();
+  // The arena draws first in a scene of its own, lit by its layout's lights, because three.js
+  // lights reach every object and FFXIV lights characters apart from the background.
+  private readonly arenaScene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(50, 1, 0.1, 2000);
   private readonly actors = new Map<number, ActorView>();
   private readonly castOmens = new Map<number, KeyedView>();
@@ -100,8 +103,13 @@ export class SceneView {
     this.renderer.setPixelRatio(window.devicePixelRatio);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.scene.background = new THREE.Color(0x0d1020);
-    this.scene.fog = new THREE.Fog(0x0d1020, 60, 160);
+    this.arenaScene.background = new THREE.Color(0x0d1020);
+    this.scene.fog = this.arenaScene.fog = new THREE.Fog(0x0d1020, 60, 160);
+    // UNVERIFIED: a faint fill so the arena outside its spotlights is not black.
+    const arenaFill = new THREE.HemisphereLight(0xbfd4ff, 0x202030, 0.16);
+    const arenaSun = new THREE.DirectionalLight(0xffffff, 0.18);
+    arenaSun.position.set(30, 60, 20);
+    this.arenaScene.add(arenaFill, arenaSun);
     const hemi = new THREE.HemisphereLight(0xbfd4ff, 0x202030, 1.6);
     const sun = new THREE.DirectionalLight(0xffffff, 1.8);
     sun.position.set(30, 60, 20);
@@ -122,17 +130,24 @@ export class SceneView {
     const key = `${territory}`;
     if (this.arenaKey === key) return;
     this.arenaKey = key;
-    if (this.arena) { this.scene.remove(this.arena); disposeGroup(this.arena); }
+    if (this.arena) { this.arenaScene.remove(this.arena); disposeGroup(this.arena); }
     const group = new THREE.Group();
     this.arena = group;
     this.scenery = [];
-    this.scene.add(group);
+    this.arenaScene.add(group);
     try {
       const url = `${import.meta.env.BASE_URL}assets/territory/${territory}/arena.glb`;
       const head = await fetch(url, { method: 'HEAD' });
       if (head.ok && head.headers.get('content-type')?.includes('html') !== true) {
         const gltf = await new GLTFLoader().loadAsync(url);
-        gltf.scene.traverse((o) => { const m = (o as THREE.Mesh).material; if (m && !Array.isArray(m)) shadeAsGame(m); });
+        const shaded = new Map<THREE.Material, THREE.Material>();
+        gltf.scene.traverse((o) => {
+          const mesh = o as THREE.Mesh;
+          if (!mesh.material || Array.isArray(mesh.material)) return;
+          let m = shaded.get(mesh.material);
+          if (!m) shaded.set(mesh.material, m = shadeAsGame(mesh.material));
+          mesh.material = m;
+        });
         group.add(gltf.scene);
         this.arenaTerritory = territory;
         try {
@@ -155,6 +170,14 @@ export class SceneView {
               this.scenery.push(node);
             }
         } catch { /* The arena shows without its scenery effects. */ }
+        try {
+          const r = await fetch(`${import.meta.env.BASE_URL}assets/territory/${territory}/lights.json`);
+          if (r.ok && (r.headers.get('content-type') ?? '').includes('json'))
+            for (const l of await r.json() as LayoutLight[]) {
+              const light = layoutLight(l, origin);
+              if (light) gltf.scene.add(light);
+            }
+        } catch { /* The arena shows by its fill light alone. */ }
         try {
           const r = await fetch(`${import.meta.env.BASE_URL}assets/territory/${territory}/mapeffects.json`);
           if (r.ok && (r.headers.get('content-type') ?? '').includes('json'))
@@ -221,6 +244,11 @@ export class SceneView {
         const shown = states?.get(state);
         const sub = Number(parts[3]);
         // The state table lists the models a capture saw; an effect it never lists follows the group.
+        if (o.userData.light) {
+          // A light shines while its piece does: the sub id's top byte names the sub-group.
+          o.visible = shown ? [...shown].some((s) => s >>> 24 === sub >>> 24) : state !== 4 && state !== 0;
+          return;
+        }
         const listed = !!shown && (!o.userData.effect || [...states!.values()].some((s) => s.has(sub)));
         o.visible = listed ? shown!.has(sub) : state !== 4 && state !== 0;
         return;
@@ -319,7 +347,12 @@ export class SceneView {
     return view.measured.height;
   }
 
-  render(): void { this.renderer.render(this.scene, this.camera); }
+  render(): void {
+    this.renderer.autoClear = true;
+    this.renderer.render(this.arenaScene, this.camera);
+    this.renderer.autoClear = false;
+    this.renderer.render(this.scene, this.camera);
+  }
 
   private removeActor(id: number, view: ActorView): void {
     this.scene.remove(view.root);
@@ -590,8 +623,7 @@ function waymarkMesh(m: Waymark): THREE.Object3D {
 
 // Applies the colours a background material carries (UNVERIFIED readings of the game's shaders):
 // lightshaft.shpk pieces are glows the game adds over what is behind them (an arena's painted
-// lines and auras), tinted by their colour; other pieces take their diffuse tint and glow by their
-// emissive colour, scaled down so the brightest channel stays at 0.6.
+// lines and auras), tinted by their colour; other pieces take their diffuse tint.
 type SceneryEffect = { name: string; path: string; position: number[]; rotation: number[]; scale: number[] };
 
 // UNVERIFIED: a light shaft's mask scrolls by its second scroll constant, in texture widths a second.
@@ -600,36 +632,52 @@ function scrollMasks(dt: number): void {
   for (const s of scrolling) { s.texture.offset.x = (s.texture.offset.x + s.u * dt) % 1; s.texture.offset.y = (s.texture.offset.y + s.v * dt) % 1; }
 }
 
-function shadeAsGame(material: THREE.Material): void {
+function shadeAsGame(material: THREE.Material): THREE.Material {
   const data = material.userData as { shader?: string; diffuse?: number[]; emissive?: number[]; color?: number[]; scroll1?: number[] };
-  if (!(material instanceof THREE.MeshStandardMaterial) || !data.shader || material.userData.shaded) return;
-  material.userData.shaded = true; // Meshes share materials.
+  if (!(material instanceof THREE.MeshStandardMaterial) || !data.shader) return material;
   if (data.shader === 'lightshaft.shpk') {
-    material.transparent = true;
-    material.blending = THREE.AdditiveBlending;
-    material.depthWrite = false;
+    // Unlit: a lit material would add the arena lights' highlights on top of the glow.
     const mask = material.emissiveMap;
-    material.emissive.setRGB(...rgb(data.color ?? [1, 1, 1]));
-    material.emissiveMap = material.map;
-    material.color.set(0x000000);
+    const glow = new THREE.MeshBasicMaterial({
+      name: material.name, map: material.map, side: material.side,
+      transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
+      // UNVERIFIED: the glows' strength against the arena lights, tuned by eye against retail.
+      color: new THREE.Color(...rgb(data.color ?? [1, 1, 1])).multiplyScalar(0.35),
+    });
+    glow.userData = material.userData;
     // Additive blending scales by alpha, so the mask as alpha map lights only where both are bright.
     if (mask) {
       mask.colorSpace = THREE.NoColorSpace;
       mask.wrapS = mask.wrapT = THREE.RepeatWrapping;
-      material.alphaMap = mask;
+      glow.alphaMap = mask;
       const speed = data.scroll1 ?? [0, 0, 0];
       if (speed[0] || speed[1]) scrolling.push({ texture: mask, u: speed[0], v: speed[1] });
     }
-    material.needsUpdate = true;
-    return;
+    material.dispose();
+    return glow;
   }
+  // bg.shpk's emissive colour is not drawn as a glow: lit that way the floors come out far
+  // brighter and greener than retail.
   if (data.diffuse) material.color.multiply(new THREE.Color(...rgb(data.diffuse)));
-  if (data.emissive && Math.max(...data.emissive.slice(0, 3)) > 0) {
-    const peak = Math.max(...data.emissive.slice(0, 3));
-    const glow = rgb(data.emissive).map((v) => (v / Math.max(1, peak)) * 0.6) as [number, number, number];
-    material.emissive.setRGB(...glow);
-    material.emissiveMap = material.map;
-  }
+  return material;
+}
+
+// A light placed in the territory's layout (tools/Extract), named like the models so the layer
+// filter switches it with its piece. Only the spotlights over the arena are kept: each light costs
+// every lit material a shader pass, and those carry the floor's colour.
+type LayoutLight = { name: string; type: string; position: number[]; direction: number[]; color: number[]; intensity: number; cone: number };
+function layoutLight(l: LayoutLight, origin: THREE.Vector3): THREE.Object3D | null {
+  if (l.type !== 'Spot') return null;
+  if (Math.hypot(l.position[0] - origin.x, l.position[2] - origin.z) > 30) return null;
+  const color = new THREE.Color().setRGB(l.color[0] / 255, l.color[1] / 255, l.color[2] / 255, THREE.SRGBColorSpace);
+  // UNVERIFIED: the game's intensity scale and cone, matched by eye to retail's floor colour.
+  const spot = new THREE.SpotLight(color, l.intensity * 0.4, 0, THREE.MathUtils.degToRad(l.cone), 0.3, 0);
+  spot.name = THREE.PropertyBinding.sanitizeNodeName(l.name);
+  spot.userData.light = true;
+  spot.position.fromArray(l.position);
+  spot.target.position.fromArray(l.direction).multiplyScalar(10);
+  spot.add(spot.target);
+  return spot;
 }
 
 function rgb(v: number[]): [number, number, number] { return [v[0] ?? 1, v[1] ?? v[0] ?? 1, v[2] ?? v[0] ?? 1]; }
