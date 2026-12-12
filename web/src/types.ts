@@ -1,0 +1,88 @@
+// The snapshot SimHost.Frame returns, in world coordinates (+X east, +Z south, rotation 0 = +Z).
+export interface Cast {
+  action: number;
+  name: string;
+  current: number;
+  total: number;
+  rot: number;
+  x: number; y: number; z: number;
+  castType?: number;
+  range?: number;
+  width?: number;
+  omen?: string;
+  targetArea?: boolean;
+  target?: number;
+}
+
+export interface Status {
+  id: number;
+  name: string;
+  param: number;
+  remaining: number;
+  source: number;
+}
+
+export interface Actor {
+  id: number;
+  name: string;
+  player: boolean;
+  role?: string;
+  job: number;
+  x: number; y: number; z: number;
+  rot: number;
+  hidden: boolean;
+  hp: number;
+  maxHp: number;
+  radius: number;
+  targetable: boolean;
+  bnpcBase?: number;
+  modelChara?: number;
+  displayName?: string;
+  hostile?: boolean;
+  cast?: Cast;
+  statuses: Status[];
+}
+
+export interface EventObject {
+  id: number; eobj: number;
+  x: number; y: number; z: number; rot: number;
+  hidden: boolean;
+}
+
+export interface Vfx {
+  path: string;
+  x: number; y: number; z: number; rot: number;
+  sx: number; sy: number; sz: number;
+  age: number;
+}
+
+export interface Tether { id: number; a: number; b: number; }
+
+export interface Snapshot {
+  clock: number;
+  t?: number;
+  status?: string;
+  paused?: boolean;
+  scenario?: string;
+  origin?: [number, number, number];
+  actors?: Actor[];
+  eobjs?: EventObject[];
+  vfx?: Vfx[];
+  tethers?: Tether[];
+  territory?: number;
+  waymarks?: Waymark[];
+  events: string[];
+}
+
+export interface CatalogEntry {
+  id: string;
+  name: string;
+  phase: string;
+  zone: string;
+  type: string;
+  strats: string[];
+}
+
+export interface Waymark { slot: string; x: number; y: number; z: number; }
+
+export interface ZoneInfo { territory: number; origin: [number, number, number]; waymarks: Waymark[]; }

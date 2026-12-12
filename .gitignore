@@ -1,0 +1,11 @@
+# Build output
+bin/
+obj/
+node_modules/
+web/dist/
+# Produced locally by tools/ from the FluffySim checkout and the user's own game install.
+# Game data and assets are Square Enix property: never commit or publish them.
+web/public/_framework/
+web/public/data/
+web/public/assets/
+*.log

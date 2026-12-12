@@ -1,0 +1,59 @@
+import type { CatalogEntry, Snapshot } from './types';
+
+// The sheets DataminingGameData reads; tools/sync-sheets copies them into public/data/sheets.
+const SHEETS = [
+  'Action', 'BNpcBase', 'BNpcName', 'CharaMakeCustomize', 'CharaMakeType', 'ClassJob', 'ClassJobCategory',
+  'ContentFinderCondition', 'Knockback', 'ModelChara', 'ModelSkeleton', 'Omen', 'Status', 'TerritoryType',
+  'Transformation', 'Weather',
+];
+
+interface HostExports {
+  AddSheet(name: string, csv: string): void;
+  Boot(): void;
+  Catalog(): string;
+  Start(id: string, strat: number, seed: number, role: number, botControlsPlayer: boolean): string;
+  Stop(): void;
+  SetPaused(paused: boolean): void;
+  SetBotControl(enabled: boolean): void;
+  Frame(dt: number, moveX: number, moveZ: number, facing: number): string;
+}
+
+export class Sim {
+  private constructor(private readonly host: HostExports) {}
+
+  static async load(progress: (text: string) => void): Promise<Sim> {
+    progress('Loading .NET runtime…');
+    const frameworkUrl = `${import.meta.env.BASE_URL}_framework/dotnet.js`;
+    // Imported outside Vite's module graph: _framework is a static public folder, and Vite's dev
+    // server refuses to transform public files that are imported as modules.
+    const importStatic = new Function('url', 'return import(url)') as (url: string) => Promise<{ dotnet: any }>;
+    const { dotnet } = await importStatic(new URL(frameworkUrl, location.href).href);
+    const runtime = await dotnet.withApplicationArguments().create();
+    const exports = await runtime.getAssemblyExports('FluffySim.Web.Sim');
+    const host = exports.FluffySim.Web.Host.SimHost as HostExports;
+    let done = 0;
+    await Promise.all(SHEETS.map(async (name) => {
+      const response = await fetch(`${import.meta.env.BASE_URL}data/sheets/${name}.csv`);
+      if (!response.ok) throw new Error(`Sheet ${name}.csv missing (${response.status}); run tools/sync-sheets.sh`);
+      host.AddSheet(name, await response.text());
+      progress(`Loading game data… ${++done}/${SHEETS.length}`);
+    }));
+    progress('Booting simulator…');
+    host.Boot();
+    return new Sim(host);
+  }
+
+  catalog(): CatalogEntry[] { return JSON.parse(this.host.Catalog()); }
+
+  start(id: string, strat: number, seed: number, role: number, bot: boolean): string {
+    return this.host.Start(id, strat, seed, role, bot);
+  }
+
+  stop(): void { this.host.Stop(); }
+  setPaused(paused: boolean): void { this.host.SetPaused(paused); }
+  setBotControl(enabled: boolean): void { this.host.SetBotControl(enabled); }
+
+  frame(dt: number, moveX: number, moveZ: number, facing: number): Snapshot {
+    return JSON.parse(this.host.Frame(dt, moveX, moveZ, facing));
+  }
+}

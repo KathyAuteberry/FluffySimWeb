@@ -1,0 +1,298 @@
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import type { Actor, Snapshot, Waymark } from './types';
+import { buildOmen, disposeGroup, shapeForAction, shapeForVfx } from './omen';
+import { ROLE_SHORT, roleColor } from './roles';
+
+interface ActorView {
+  root: THREE.Group;
+  body: THREE.Mesh;
+  ring: THREE.Mesh | null;
+  label: HTMLDivElement;
+  marker: HTMLImageElement | null;
+}
+
+interface KeyedView { key: string; group: THREE.Group; }
+
+// Draws a Snapshot. Everything here is a view: no sim state lives in the scene.
+export class SceneView {
+  readonly renderer: THREE.WebGLRenderer;
+  readonly scene = new THREE.Scene();
+  readonly camera = new THREE.PerspectiveCamera(50, 1, 0.1, 2000);
+  private readonly actors = new Map<number, ActorView>();
+  private readonly castOmens = new Map<number, KeyedView>();
+  private readonly vfxOmens = new Map<string, KeyedView>();
+  private readonly tethers = new THREE.Group();
+  private readonly eobjs = new THREE.Group();
+  private readonly waymarks = new THREE.Group();
+  private arena: THREE.Object3D | null = null;
+  private arenaKey = '';
+  private waymarkKey = '';
+
+  constructor(private readonly canvas: HTMLCanvasElement, private readonly overlay: HTMLElement) {
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+    this.renderer.setPixelRatio(window.devicePixelRatio);
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.scene.background = new THREE.Color(0x0d1020);
+    this.scene.fog = new THREE.Fog(0x0d1020, 60, 160);
+    const hemi = new THREE.HemisphereLight(0xbfd4ff, 0x202030, 1.6);
+    const sun = new THREE.DirectionalLight(0xffffff, 1.8);
+    sun.position.set(30, 60, 20);
+    this.scene.add(hemi, sun, this.tethers, this.eobjs, this.waymarks);
+    this.resize();
+    window.addEventListener('resize', () => this.resize());
+  }
+
+  resize(): void {
+    const w = this.canvas.clientWidth, h = this.canvas.clientHeight;
+    this.renderer.setSize(w, h, false);
+    this.camera.aspect = w / Math.max(1, h);
+    this.camera.updateProjectionMatrix();
+  }
+
+  // The arena: the territory's extracted geometry when present, else a plain disc.
+  async setArena(territory: number, origin: THREE.Vector3, radius: number): Promise<void> {
+    const key = `${territory}`;
+    if (this.arenaKey === key) return;
+    this.arenaKey = key;
+    if (this.arena) { this.scene.remove(this.arena); disposeGroup(this.arena); }
+    const group = new THREE.Group();
+    this.arena = group;
+    this.scene.add(group);
+    try {
+      const url = `${import.meta.env.BASE_URL}assets/territory/${territory}/arena.glb`;
+      const head = await fetch(url, { method: 'HEAD' });
+      if (head.ok && head.headers.get('content-type')?.includes('html') !== true) {
+        const gltf = await new GLTFLoader().loadAsync(url);
+        group.add(gltf.scene);
+        return;
+      }
+    } catch { /* fall back */ }
+    group.add(proceduralArena(origin, radius));
+  }
+
+  setWaymarks(marks: Waymark[]): void {
+    const key = JSON.stringify(marks);
+    if (key === this.waymarkKey) return;
+    this.waymarkKey = key;
+    this.waymarks.clear();
+    for (const m of marks) this.waymarks.add(waymarkMesh(m));
+  }
+
+  update(snap: Snapshot, focus: number | null): void {
+    const live = new Set<number>();
+    for (const a of snap.actors ?? []) {
+      live.add(a.id);
+      let view = this.actors.get(a.id);
+      if (!view) { view = this.createActor(a); this.actors.set(a.id, view); }
+      view.root.visible = !a.hidden;
+      view.root.position.set(a.x, a.y, a.z);
+      view.root.rotation.y = a.rot;
+      (view.body.material as THREE.MeshStandardMaterial).opacity = a.hp > 0 || !a.role ? 1 : 0.35;
+      this.updateCastOmen(a);
+    }
+    for (const [id, view] of this.actors) {
+      if (live.has(id)) continue;
+      this.scene.remove(view.root);
+      disposeGroup(view.root);
+      view.label.remove();
+      this.actors.delete(id);
+    }
+    for (const [id, omen] of this.castOmens) {
+      if (live.has(id) && snap.actors?.find((a) => a.id === id)?.cast) continue;
+      this.scene.remove(omen.group); disposeGroup(omen.group); this.castOmens.delete(id);
+    }
+    this.updateVfx(snap);
+    this.updateTethers(snap);
+    this.updateEventObjects(snap);
+    this.updateLabels(snap, focus);
+  }
+
+  render(): void { this.renderer.render(this.scene, this.camera); }
+
+  private createActor(a: Actor): ActorView {
+    const root = new THREE.Group();
+    const isParty = !!a.role || a.player;
+    const radius = isParty ? 0.35 : Math.max(0.5, Math.min(a.radius * 0.25, 1.6));
+    const height = isParty ? 1.7 : Math.max(2.4, radius * 3);
+    const color = isParty ? roleColor(a.role ?? '') : (a.hostile === false ? 0x6fd08c : 0xb04ad8);
+    const body = new THREE.Mesh(
+      new THREE.CapsuleGeometry(radius, Math.max(0.1, height - radius * 2), 6, 16),
+      new THREE.MeshStandardMaterial({ color, roughness: 0.55, metalness: 0.1, transparent: true }),
+    );
+    body.position.y = height / 2;
+    const nose = new THREE.Mesh(new THREE.ConeGeometry(radius * 0.45, radius * 0.9, 12), new THREE.MeshStandardMaterial({ color: 0xffffff }));
+    nose.rotation.x = Math.PI / 2;
+    nose.position.set(0, height * 0.75, radius + radius * 0.3);
+    root.add(body, nose);
+    let ring: THREE.Mesh | null = null;
+    if (!isParty && a.radius > 0) {
+      ring = new THREE.Mesh(
+        new THREE.RingGeometry(a.radius - 0.08, a.radius, 64),
+        new THREE.MeshBasicMaterial({ color: a.hostile === false ? 0x8fe0a0 : 0xff5050, side: THREE.DoubleSide, transparent: true, opacity: 0.8 }),
+      );
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.y = 0.03;
+      root.add(ring);
+    }
+    if (a.player) {
+      const halo = new THREE.Mesh(new THREE.RingGeometry(0.5, 0.6, 32), new THREE.MeshBasicMaterial({ color: 0xfff27a, side: THREE.DoubleSide }));
+      halo.rotation.x = -Math.PI / 2; halo.position.y = 0.04;
+      root.add(halo);
+    }
+    this.scene.add(root);
+    const label = document.createElement('div');
+    label.className = 'nameplate' + (isParty ? ' party' : ' enemy');
+    this.overlay.appendChild(label);
+    return { root, body, ring, label, marker: null };
+  }
+
+  private updateCastOmen(a: Actor): void {
+    const cast = a.cast;
+    if (!cast || cast.castType === undefined || cast.castType === 1) return;
+    const key = `${cast.action}:${cast.x.toFixed(2)}:${cast.z.toFixed(2)}:${cast.rot.toFixed(3)}`;
+    const existing = this.castOmens.get(a.id);
+    if (existing?.key === key) return;
+    if (existing) { this.scene.remove(existing.group); disposeGroup(existing.group); }
+    const shape = shapeForAction(cast.castType, cast.range ?? 0, cast.width ?? 0, cast.omen, a.radius);
+    if (!shape || !cast.omen) { this.castOmens.delete(a.id); return; }
+    const group = buildOmen(shape);
+    group.position.set(cast.x, cast.y + 0.05, cast.z);
+    group.rotation.y = cast.rot;
+    this.scene.add(group);
+    this.castOmens.set(a.id, { key, group });
+  }
+
+  private updateVfx(snap: Snapshot): void {
+    const live = new Set<string>();
+    for (const v of snap.vfx ?? []) {
+      const key = `${v.path}@${v.x.toFixed(2)},${v.z.toFixed(2)},${v.rot.toFixed(3)},${v.sx.toFixed(2)}`;
+      live.add(key);
+      if (this.vfxOmens.has(key)) continue;
+      const shape = shapeForVfx(v.path, v.sx, v.sz);
+      if (!shape) continue;
+      const group = buildOmen(shape);
+      group.position.set(v.x, v.y + 0.06, v.z);
+      group.rotation.y = v.rot;
+      this.scene.add(group);
+      this.vfxOmens.set(key, { key, group });
+    }
+    for (const [key, view] of this.vfxOmens) {
+      if (live.has(key)) continue;
+      this.scene.remove(view.group); disposeGroup(view.group); this.vfxOmens.delete(key);
+    }
+  }
+
+  private updateTethers(snap: Snapshot): void {
+    this.tethers.children.forEach((c) => disposeGroup(c));
+    this.tethers.clear();
+    const byId = new Map((snap.actors ?? []).map((a) => [a.id, a]));
+    for (const t of snap.tethers ?? []) {
+      const a = byId.get(t.a), b = byId.get(t.b);
+      if (!a || !b) continue;
+      const geo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(a.x, a.y + 1.2, a.z), new THREE.Vector3(b.x, b.y + 1.2, b.z)]);
+      this.tethers.add(new THREE.Line(geo, new THREE.LineBasicMaterial({ color: tetherColor(t.id), linewidth: 2 })));
+    }
+  }
+
+  private updateEventObjects(snap: Snapshot): void {
+    this.eobjs.children.forEach((c) => disposeGroup(c));
+    this.eobjs.clear();
+    for (const o of snap.eobjs ?? []) {
+      if (o.hidden) continue;
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 0.08, 24), new THREE.MeshStandardMaterial({ color: 0x55c8ff, emissive: 0x114466, transparent: true, opacity: 0.75 }));
+      m.position.set(o.x, o.y + 0.04, o.z);
+      this.eobjs.add(m);
+    }
+  }
+
+  private updateLabels(snap: Snapshot, focus: number | null): void {
+    const w = this.canvas.clientWidth, h = this.canvas.clientHeight;
+    const v = new THREE.Vector3();
+    for (const a of snap.actors ?? []) {
+      const view = this.actors.get(a.id);
+      if (!view) continue;
+      const isParty = !!a.role || a.player;
+      const show = !a.hidden && (isParty || a.targetable || !!a.cast);
+      if (!show) { view.label.style.display = 'none'; continue; }
+      v.set(a.x, a.y + (isParty ? 2.2 : Math.max(3, a.radius * 1.5)), a.z).project(this.camera);
+      if (v.z > 1) { view.label.style.display = 'none'; continue; }
+      view.label.style.display = '';
+      view.label.style.transform = `translate(-50%, -100%) translate(${((v.x + 1) / 2) * w}px, ${((1 - v.y) / 2) * h}px)`;
+      const text = isParty ? (a.role ? shortRole(a.role) : 'You') : (a.displayName || a.name);
+      if (view.label.textContent !== text) view.label.textContent = text;
+      view.label.classList.toggle('focus', a.id === focus);
+      view.label.classList.toggle('dead', a.hp === 0 && isParty);
+    }
+  }
+}
+
+function shortRole(role: string): string { return ROLE_SHORT[role] ?? role; }
+
+function tetherColor(id: number): number {
+  const palette = [0x7fd4ff, 0xff7f7f, 0xffe07f, 0xb57fff, 0x7fffaa];
+  return palette[id % palette.length];
+}
+
+function proceduralArena(origin: THREE.Vector3, radius: number): THREE.Group {
+  const g = new THREE.Group();
+  const floor = new THREE.Mesh(
+    new THREE.CircleGeometry(radius, 128),
+    new THREE.MeshStandardMaterial({ color: 0x5d6b8a, roughness: 0.85, metalness: 0.05 }),
+  );
+  floor.rotation.x = -Math.PI / 2;
+  floor.position.copy(origin);
+  g.add(floor);
+  const grid = new THREE.Group();
+  const lineMat = new THREE.LineBasicMaterial({ color: 0x8796b8, transparent: true, opacity: 0.35 });
+  for (let r = 5; r < radius; r += 5) {
+    const pts: THREE.Vector3[] = [];
+    for (let i = 0; i <= 128; i++) { const t = (i / 128) * Math.PI * 2; pts.push(new THREE.Vector3(Math.sin(t) * r, 0.01, Math.cos(t) * r)); }
+    grid.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), lineMat));
+  }
+  for (let i = 0; i < 8; i++) {
+    const t = (i / 8) * Math.PI * 2;
+    grid.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0.01, 0), new THREE.Vector3(Math.sin(t) * radius, 0.01, Math.cos(t) * radius)]), lineMat));
+  }
+  grid.position.copy(origin);
+  g.add(grid);
+  const edge = new THREE.Mesh(
+    new THREE.CylinderGeometry(radius, radius, 1.2, 128, 1, true),
+    new THREE.MeshBasicMaterial({ color: 0x9fd8ff, transparent: true, opacity: 0.12, side: THREE.DoubleSide }),
+  );
+  edge.position.copy(origin).add(new THREE.Vector3(0, 0.6, 0));
+  g.add(edge);
+  const below = new THREE.Mesh(new THREE.CircleGeometry(400, 64), new THREE.MeshBasicMaterial({ color: 0x090b16 }));
+  below.rotation.x = -Math.PI / 2;
+  below.position.copy(origin).add(new THREE.Vector3(0, -2, 0));
+  g.add(below);
+  return g;
+}
+
+const WAYMARK_COLORS: Record<string, number> = { A: 0xff4d4d, B: 0xffe14d, C: 0x4da6ff, D: 0xc77dff, One: 0xff4d4d, Two: 0xffe14d, Three: 0x4da6ff, Four: 0xc77dff };
+const WAYMARK_TEXT: Record<string, string> = { A: 'A', B: 'B', C: 'C', D: 'D', One: '1', Two: '2', Three: '3', Four: '4' };
+
+function waymarkMesh(m: Waymark): THREE.Object3D {
+  const g = new THREE.Group();
+  const color = WAYMARK_COLORS[m.slot] ?? 0xffffff;
+  const letter = m.slot.length === 1;
+  const geo = letter ? new THREE.RingGeometry(1.05, 1.25, 48) : new THREE.RingGeometry(0.95, 1.15, 4, 1, Math.PI / 4);
+  const ring = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, transparent: true, opacity: 0.9 }));
+  ring.rotation.x = -Math.PI / 2;
+  ring.position.y = 0.03;
+  g.add(ring);
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 128;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = `#${color.toString(16).padStart(6, '0')}`;
+  ctx.font = 'bold 96px sans-serif';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(WAYMARK_TEXT[m.slot] ?? m.slot, 64, 70);
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(canvas), transparent: true, depthWrite: false }));
+  sprite.scale.set(1.4, 1.4, 1);
+  sprite.position.y = 1.4;
+  g.add(sprite);
+  g.position.set(m.x, m.y, m.z);
+  return g;
+}

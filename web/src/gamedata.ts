@@ -1,0 +1,60 @@
+// Client-side reads of the same sheets the sim uses, for what only the HUD needs (status icons,
+// descriptions). Icons come from public/assets/icons when tools/extract has produced them.
+interface StatusInfo { name: string; description: string; icon: number; visible: boolean; maxStacks: number; }
+
+const statuses = new Map<number, StatusInfo>();
+let iconsAvailable = false;
+
+export async function loadGameData(): Promise<void> {
+  const text = await (await fetch(`${import.meta.env.BASE_URL}data/sheets/Status.csv`)).text();
+  const rows = parseCsv(text);
+  const header = rows.find((r) => r.includes('Name') && r.includes('Icon')) ?? rows[0];
+  const col = (name: string) => header.indexOf(name);
+  const iName = col('Name'), iDesc = col('Description'), iIcon = col('Icon'), iStack = col('MaxStacks'), iHide = col('IsPermanent');
+  for (const row of rows.slice(rows.indexOf(header) + 1)) {
+    const id = Number(row[0]);
+    if (!Number.isFinite(id)) continue;
+    statuses.set(id, {
+      name: row[iName] ?? '', description: row[iDesc] ?? '', icon: Number(row[iIcon] ?? 0),
+      maxStacks: Number(row[iStack] ?? 0), visible: !!row[iName],
+    });
+    void iHide;
+  }
+  try {
+    const probe = await fetch(`${import.meta.env.BASE_URL}assets/icons/manifest.json`);
+    iconsAvailable = probe.ok && (probe.headers.get('content-type') ?? '').includes('json');
+  } catch { iconsAvailable = false; }
+}
+
+export function statusInfo(id: number): StatusInfo | undefined { return statuses.get(id); }
+
+export function iconUrl(icon: number): string | null {
+  if (!iconsAvailable || icon <= 0) return null;
+  return `${import.meta.env.BASE_URL}assets/icons/${icon.toString().padStart(6, '0')}.png`;
+}
+
+// Stacking statuses use consecutive icons, one per stack count.
+export function statusIconUrl(id: number, param: number): string | null {
+  const info = statuses.get(id);
+  if (!info) return null;
+  const stack = info.maxStacks > 0 && param > 0 ? Math.min(param, info.maxStacks) - 1 : 0;
+  return iconUrl(info.icon + stack);
+}
+
+// xivapi/ffxiv-datamining CSV: a header row of column names, then data rows keyed by row id.
+export function parseCsv(text: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [], field = '', quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (quoted) {
+      if (c === '"') { if (text[i + 1] === '"') { field += '"'; i++; } else quoted = false; }
+      else field += c;
+    } else if (c === '"') quoted = true;
+    else if (c === ',') { row.push(field); field = ''; }
+    else if (c === '\n') { row.push(field); rows.push(row); row = []; field = ''; }
+    else if (c !== '\r') field += c;
+  }
+  if (field || row.length) { row.push(field); rows.push(row); }
+  return rows;
+}

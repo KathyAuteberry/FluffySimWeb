@@ -1,0 +1,342 @@
+using System.Numerics;
+using System.Runtime.InteropServices.JavaScript;
+using System.Text;
+using System.Text.Json;
+using AnoMech;
+using AnoMech.Core.Game;
+using AnoMech.Core.Game.Party;
+using AnoMech.Core.Native.Interfaces;
+using AnoMech.Core.SimObjects;
+using AnoMech.Scenarios;
+using AnoMech.Tests;
+
+namespace FluffySim.Web.Host;
+
+// The JavaScript-facing entry points: the page boots the sim once, starts runs, and calls Frame
+// every animation frame with the player's movement input, getting back what to draw.
+public static partial class SimHost
+{
+    private const float RunSpeed = 6f;
+
+    private static FakeGame? fake;
+    private static Game? game;
+    private static IScenario? scenario;
+    private static readonly List<string> events = [];
+    private static readonly Dictionary<(uint Entity, ushort Status, uint Source), (float Remaining, float SeenAt)> statusClock = new();
+    private static readonly Dictionary<FakeVfxHandle, float> vfxBorn = new();
+    private static float clock;
+    private static readonly WebWaymarks waymarks = new();
+
+    [JSExport]
+    public static void AddSheet(string name, string csv)
+    {
+        var dir = Path.Combine(AppContext.BaseDirectory, "datamining");
+        Directory.CreateDirectory(dir);
+        File.WriteAllText(Path.Combine(dir, name + ".csv"), csv);
+    }
+
+    [JSExport]
+    public static void Boot()
+    {
+        WebServices.Install();
+        fake = FakeGame.Install();
+        Natives.Waymarks = waymarks;
+        DalamudServices.Install(nameof(Plugin.Config), new Configuration());
+        game = new Game();
+        DalamudServices.Install(nameof(Plugin.Game), game);
+        game.PartyMemberKilled += (role, cause, _, _) => events.Add($"{role} died: {cause}");
+        game.MechanicFailed += reason => events.Add($"Mechanic failed: {reason}");
+    }
+
+    // Scenarios and their strats, for the page's menu.
+    [JSExport]
+    public static string Catalog()
+    {
+        using var stream = new MemoryStream();
+        using (var w = new Utf8JsonWriter(stream))
+        {
+            w.WriteStartArray();
+            foreach (var s in game!.Catalog.Scenarios)
+            {
+                w.WriteStartObject();
+                w.WriteString("id", s.FullName());
+                w.WriteString("name", s.DisplayName());
+                w.WriteString("phase", s.Phase.Name);
+                w.WriteString("zone", s.Phase.Zone.Name);
+                w.WriteString("type", s.GetType().FullName);
+                w.WriteStartArray("strats");
+                foreach (var ai in s.AiStrats) w.WriteStringValue(ai.Name);
+                w.WriteEndArray();
+                w.WriteEndObject();
+            }
+            w.WriteEndArray();
+        }
+        return Encoding.UTF8.GetString(stream.ToArray());
+    }
+
+    [JSExport]
+    public static string Start(string scenarioId, int strat, int seed, int role, bool botControlsPlayer)
+    {
+        try
+        {
+            Stop();
+            scenario = game!.Catalog.Scenarios.First(s => s.FullName() == scenarioId);
+            fake!.BattleCharas.Player.ClassJob = PartyPresets.Standard[role].ClassJob;
+            fake.BattleCharas.Player.Health = fake.BattleCharas.Player.MaxHealth;
+            DebugBotControl.Enabled = botControlsPlayer;
+            game.ZoneIn(scenario.Phase.Zone, SessionMode.Local);
+            fake.Frame(0, game.Tick);
+            game.StartScenario(new RunScenarioParams(scenario, new LocalPartyProvider { RoleOverride = (PartyRole)role }, strat, 0, seed));
+            fake.Frame(1f / 60f, game.Tick);
+            return game.Status < SessionStatus.Running ? "did not start" : "";
+        }
+        catch (Exception e)
+        {
+            Console.WriteLine(e);
+            return e.ToString();
+        }
+    }
+
+    [JSExport]
+    public static void Stop()
+    {
+        if (game is null) return;
+        if (game.Status >= SessionStatus.InZone) game.Leave();
+        statusClock.Clear();
+        vfxBorn.Clear();
+        fake!.Vfx.StaticSpawns.Clear();
+    }
+
+    [JSExport]
+    public static void SetPaused(bool paused) => game!.Paused = paused;
+
+    [JSExport]
+    public static void SetBotControl(bool enabled) => DebugBotControl.Enabled = enabled;
+
+    // moveX/moveZ: the wished world-space direction (length <= 1); facing: radians, or NaN to keep.
+    [JSExport]
+    public static string Frame(double dt, double moveX, double moveZ, double facing)
+    {
+        var delta = (float)Math.Clamp(dt, 0, 0.1);
+        clock += delta;
+        try
+        {
+            if (game is { Status: >= SessionStatus.InZone })
+            {
+                WalkPlayer(delta, new Vector2((float)moveX, (float)moveZ), (float)facing);
+                fake!.Frame(delta, game.Tick);
+            }
+        }
+        catch (Exception e)
+        {
+            events.Add("Sim threw: " + e.Message);
+            Console.WriteLine(e);
+        }
+        return Snapshot();
+    }
+
+    private static void WalkPlayer(float delta, Vector2 move, float facing)
+    {
+        if (DebugBotControl.Enabled || game!.World.Party.Player is not { } player) return;
+        var input = fake!.PlayerInput;
+        var conditions = fake.PlayerConditions;
+        var actor = fake.BattleCharas.Player;
+        if (input.PauseInput || input.TransitionInput || conditions.StatusAffliction || conditions.ControlAffliction) return;
+        if (player.ConfusedChaseHeld || actor.Health == 0) return;
+        input.MovementInputActive = move.LengthSquared() > 0.0001f;
+        if (input.MovementInputActive)
+        {
+            if (move.LengthSquared() > 1f) move = Vector2.Normalize(move);
+            var step = move * RunSpeed * delta;
+            actor.Position += new Vector3(step.X, 0f, step.Y);
+            actor.Rotation = MathF.Atan2(move.X, move.Y);
+        }
+        else if (!float.IsNaN(facing))
+            actor.Rotation = facing;
+    }
+
+    private static string Snapshot()
+    {
+        using var stream = new MemoryStream();
+        using (var w = new Utf8JsonWriter(stream))
+        {
+            w.WriteStartObject();
+            w.WriteNumber("clock", clock);
+            if (game is not null)
+            {
+                w.WriteNumber("t", game.World.Events.Elapsed);
+                w.WriteString("status", game.Status.ToString());
+                w.WriteBoolean("paused", game.Paused);
+                w.WriteString("scenario", scenario?.FullName());
+                var origin = game.World.ScenarioOrigin;
+                w.WriteStartArray("origin"); w.WriteNumberValue(origin.X); w.WriteNumberValue(origin.Y); w.WriteNumberValue(origin.Z); w.WriteEndArray();
+                if (scenario is not null) w.WriteNumber("territory", scenario.Phase.Zone.TerritoryId);
+                w.WriteStartArray("waymarks");
+                foreach (var (slot, p) in waymarks.Placed)
+                {
+                    w.WriteStartObject();
+                    w.WriteString("slot", slot.ToString());
+                    w.WriteNumber("x", p.X); w.WriteNumber("y", p.Y); w.WriteNumber("z", p.Z);
+                    w.WriteEndObject();
+                }
+                w.WriteEndArray();
+                WriteActors(w);
+                WriteEventObjects(w);
+                WriteVfx(w);
+                WriteTethers(w);
+            }
+            w.WriteStartArray("events");
+            foreach (var e in events) w.WriteStringValue(e);
+            lock (ConsoleLog.Pending)
+            {
+                foreach (var e in ConsoleLog.Pending) w.WriteStringValue(e);
+                ConsoleLog.Pending.Clear();
+            }
+            events.Clear();
+            w.WriteEndArray();
+            w.WriteEndObject();
+        }
+        return Encoding.UTF8.GetString(stream.ToArray());
+    }
+
+    private static void WriteActors(Utf8JsonWriter w)
+    {
+        var world = game!.World;
+        var roles = new Dictionary<uint, PartyRole>();
+        foreach (var (role, member) in world.Party.FilledSlots())
+            if (member.EntityId != 0) roles[member.EntityId] = role;
+        var enemies = world.Children.OfType<SimEnemy>().Where(e => e.EntityId != 0).ToDictionary(e => e.EntityId);
+        var seen = new HashSet<(uint, ushort, uint)>();
+
+        w.WriteStartArray("actors");
+        for (var slot = -1; slot < 100; ++slot)
+        {
+            var a = fake!.BattleCharas.ActorAt(slot);
+            if (a is null) continue;
+            w.WriteStartObject();
+            w.WriteNumber("id", a.EntityId);
+            w.WriteString("name", a.Name);
+            w.WriteBoolean("player", slot < 0);
+            if (roles.TryGetValue(a.EntityId, out var role)) w.WriteString("role", role.ToString());
+            w.WriteNumber("job", a.ClassJob);
+            w.WriteNumber("x", a.Position.X);
+            w.WriteNumber("y", a.Position.Y);
+            w.WriteNumber("z", a.Position.Z);
+            w.WriteNumber("rot", a.Rotation);
+            w.WriteBoolean("hidden", a.ModelHidden || !a.IsDrawObjectVisible && slot >= 0);
+            w.WriteNumber("hp", a.Health);
+            w.WriteNumber("maxHp", a.MaxHealth);
+            w.WriteNumber("radius", a.HitboxRadius);
+            w.WriteBoolean("targetable", (a.TargetableStatus & 0x02) != 0);
+            if (enemies.TryGetValue(a.EntityId, out var enemy))
+            {
+                w.WriteNumber("bnpcBase", enemy.BNpcBaseId);
+                w.WriteNumber("modelChara", enemy.SpawnConfig.ModelCharaId);
+                w.WriteString("displayName", enemy.DisplayName);
+                w.WriteBoolean("hostile", enemy.SpawnConfig.IsHostile);
+            }
+            if (a.IsCasting && a.ActorCasts.Count > 0)
+            {
+                var cast = a.ActorCasts[^1];
+                var row = Natives.Data.Action(cast.ActionId);
+                w.WriteStartObject("cast");
+                w.WriteNumber("action", cast.ActionId);
+                w.WriteString("name", row?.Name ?? "");
+                w.WriteNumber("current", a.CurrentCastTime);
+                w.WriteNumber("total", a.TotalCastTime);
+                w.WriteNumber("rot", cast.Rotation);
+                w.WriteNumber("x", cast.Position.X);
+                w.WriteNumber("y", cast.Position.Y);
+                w.WriteNumber("z", cast.Position.Z);
+                if (row is not null)
+                {
+                    w.WriteNumber("castType", (int)row.CastType);
+                    w.WriteNumber("range", row.EffectRange);
+                    w.WriteNumber("width", row.XAxisModifier);
+                    if (row.OmenPath is { } omen) w.WriteString("omen", omen);
+                    w.WriteBoolean("targetArea", row.TargetArea);
+                }
+                if (cast.Target is { } target) w.WriteNumber("target", target.ObjectId);
+                w.WriteEndObject();
+            }
+            w.WriteStartArray("statuses");
+            foreach (var (key, s) in a.Statuses)
+            {
+                var k = (a.EntityId, key.StatusId, key.Source);
+                seen.Add(k);
+                if (!statusClock.TryGetValue(k, out var entry) || Math.Abs(entry.Remaining - s.RemainingTime) > 0.01f)
+                    statusClock[k] = entry = (s.RemainingTime, clock);
+                w.WriteStartObject();
+                w.WriteNumber("id", key.StatusId);
+                w.WriteString("name", Natives.Data.Status(key.StatusId)?.Name ?? "");
+                w.WriteNumber("param", s.Param);
+                w.WriteNumber("remaining", s.RemainingTime <= 0 ? 0 : Math.Max(0, entry.Remaining - (clock - entry.SeenAt)));
+                w.WriteNumber("source", key.Source);
+                w.WriteEndObject();
+            }
+            w.WriteEndArray();
+            w.WriteEndObject();
+        }
+        w.WriteEndArray();
+        foreach (var stale in statusClock.Keys.Where(k => !seen.Contains(k)).ToList()) statusClock.Remove(stale);
+    }
+
+    private static void WriteEventObjects(Utf8JsonWriter w)
+    {
+        w.WriteStartArray("eobjs");
+        foreach (var o in fake!.EventObjects.Objects.Where(o => o.Exists))
+        {
+            w.WriteStartObject();
+            w.WriteNumber("id", o.EntityId);
+            w.WriteNumber("eobj", o.SpawnConfig.EObjId);
+            w.WriteNumber("x", o.Position.X);
+            w.WriteNumber("y", o.Position.Y);
+            w.WriteNumber("z", o.Position.Z);
+            w.WriteNumber("rot", o.Rotation);
+            w.WriteBoolean("hidden", o.SpawnConfig.Hidden);
+            w.WriteEndObject();
+        }
+        w.WriteEndArray();
+    }
+
+    private const float FireAndForgetSeconds = 6f;
+
+    private static void WriteVfx(Utf8JsonWriter w)
+    {
+        w.WriteStartArray("vfx");
+        foreach (var s in fake!.Vfx.StaticSpawns)
+        {
+            if (s.Handle.RemoveCalls > 0) continue;
+            if (!vfxBorn.TryGetValue(s.Handle, out var born)) vfxBorn[s.Handle] = born = clock;
+            var age = clock - born;
+            if (!s.Path.Contains("omen") && age > FireAndForgetSeconds) continue;
+            w.WriteStartObject();
+            w.WriteString("path", s.Path);
+            w.WriteNumber("x", s.Placement.Position.X);
+            w.WriteNumber("y", s.Placement.Position.Y);
+            w.WriteNumber("z", s.Placement.Position.Z);
+            w.WriteNumber("rot", s.Placement.Rotation);
+            w.WriteNumber("sx", s.Scale.X);
+            w.WriteNumber("sy", s.Scale.Y);
+            w.WriteNumber("sz", s.Scale.Z);
+            w.WriteNumber("age", age);
+            w.WriteEndObject();
+        }
+        w.WriteEndArray();
+    }
+
+    private static void WriteTethers(Utf8JsonWriter w)
+    {
+        w.WriteStartArray("tethers");
+        foreach (var t in game!.World.Children.OfType<SimTether>().Where(t => t.IsActive))
+        {
+            if (t.A is not { EntityId: not 0 } a || t.B is not { EntityId: not 0 } b) continue;
+            w.WriteStartObject();
+            w.WriteNumber("id", t.TetherId);
+            w.WriteNumber("a", a.EntityId);
+            w.WriteNumber("b", b.EntityId);
+            w.WriteEndObject();
+        }
+        w.WriteEndArray();
+    }
+}
