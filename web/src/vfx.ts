@@ -483,12 +483,13 @@ export class Effect {
     if (pt.material.map && uv) {
       const s = uv.scale.sample(f, v1), o = uv.scroll.sample(f, v2);
       // UNVERIFIED: texture coordinates are scaled and turned about the texture's centre, then
-      // scrolled; it puts both of a circle omen's rings at its edge.
+      // scrolled; it puts both of a circle omen's rings at its edge. three.js turns the other
+      // way: unflipped, a line AoE's glow sat on its centre line instead of its edges.
       const map = pt.material.map;
       map.center.set(0.5, 0.5);
       map.repeat.set(s.x || 1, s.y || 1);
       map.offset.set(o.x, o.y);
-      map.rotation = uv.rot?.value(f) ?? 0;
+      map.rotation = -(uv.rot?.value(f) ?? 0);
     }
     const local = def.pos.sample(f, v1).add(pt.origin);
     const scale = def.scl.sample(f, v3);
