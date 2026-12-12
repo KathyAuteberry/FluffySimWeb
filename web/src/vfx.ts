@@ -108,7 +108,7 @@ interface ParticleDef {
   kind: number;
   additive: boolean;
   billboard: boolean;
-  outward: boolean;
+  axisY: boolean;
   life: number; lifeRandom: number;
   loop: [number, number];
   pos: Vec3Curve; rot: Vec3Curve; scl: Vec3Curve;
@@ -198,11 +198,10 @@ class EffectDef {
         // UNVERIFIED: draw mode 0 blends by alpha, the others add; light models always add (a
         // status clock's dark crystal is a faint glow in game, not an opaque purple ball).
         additive: rmt !== 0 || num(p, 'PrVT') === Kind.LightModel,
-        // UNVERIFIED: these rotation bases turn with the camera; the rest with the world.
-        billboard: [5, 6, 8, 9, 10].includes(rbdt),
-        // UNVERIFIED: this base turns a particle about Y to face away from its emitter's centre
-        // (the arena rim's shurikens, spawned on a model's points, face out of the arena).
-        outward: rbdt === 4,
+        // Rotation bases: 5 screen, 6 camera, 7 move-direction and 9 tree billboards face the
+        // camera; 4 and 8 turn only about Y to face it; the rest follow the world.
+        billboard: [5, 6, 7, 9].includes(rbdt),
+        axisY: rbdt === 4 || rbdt === 8,
         life: num(life, 'Val', -1), lifeRandom: num(life, 'ValR'),
         loop: [num(p, 'LpSt'), num(p, 'LpEd')] as [number, number],
         pos: new Vec3Curve(get(p, 'Pos'), 0), rot: new Vec3Curve(get(p, 'Rot'), 0), scl: new Vec3Curve(get(p, 'Scl'), 1),
@@ -508,7 +507,10 @@ export class Effect {
       o.quaternion.copy(camera.quaternion).multiply(pt.emitter.rotation).multiply(q1.setFromEuler(e1.set(rot.x, rot.y, rot.z)));
     } else {
       o.quaternion.copy(q2);
-      if (def.outward && (pt.origin.x || pt.origin.z)) o.quaternion.multiply(q1.setFromAxisAngle(UP, Math.atan2(pt.origin.x, pt.origin.z)));
+      if (def.axisY) {
+        camera.getWorldPosition(v8).sub(world);
+        o.quaternion.premultiply(q1.setFromAxisAngle(UP, Math.atan2(v8.x, v8.z)));
+      }
       o.quaternion.multiply(q1.setFromEuler(e1.set(rot.x, rot.y, rot.z)));
     }
     // A decal ring's WID isn't read yet.
@@ -585,7 +587,9 @@ function patchMap(material: THREE.MeshBasicMaterial, border: [boolean, boolean] 
   material.customProgramCacheKey = () => `map${border ? `${+border[0]}${+border[1]}` : ''}${shade ? 's' : ''}`;
 }
 
-// UNVERIFIED: 0 repeats, 1 clamps, 2 clamps to a clear border (drawn clamped), 3 mirrors.
+// The format's border types are 0 repeat, 1 clamp, 2 mirror. Mirrored, a circle omen grows extra
+// rings the game doesn't draw, so the page's texture transform likely overshoots; until that is
+// found, 2 is drawn as a clear border, which matches the game's omens.
 function wrapMode(type: number): THREE.Wrapping {
   return type === 0 ? THREE.RepeatWrapping : type === 3 ? THREE.MirroredRepeatWrapping : THREE.ClampToEdgeWrapping;
 }
