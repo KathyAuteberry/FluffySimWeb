@@ -20,18 +20,18 @@
 ## Known gaps and UNVERIFIED choices
 
 - **Arena shading.** Pieces on lightshaft.shpk (most of FRU's P4 floor) are drawn additive and
-  unlit, without depth writes; their brightness and colour are unchecked against the game.
-  bg.shpk pieces use only their diffuse texture.
+  unlit, without depth writes. They come out white where the game's CT floor is cyan-blue: the
+  material's colour constants aren't read yet. bg.shpk pieces use only their diffuse texture;
+  the hourglasses come out black where the game's are glossy teal.
 
 - **VFX.** `web/src/vfx.ts` plays AVFX files (`tools/Extract/Vfx.cs` turns them into JSON and PNG):
   tethers, effects attached to characters, status loops, head markers and VFX-sheet ground
   effects. Frame rate (30), blend modes, billboarding, edge modes, quad size and curve
   interpolation are UNVERIFIED readings of the format; effectors, child emitters and texture
-  palettes are ignored. `vfx.html?path=…&only=…` views one effect. Waymark effects still render
-  wrong (the letter floats metres up), so the icons stay unless `?waymarkfx`. The game's omens
-  (`?omenfx`) have the cast's shape and size but come out far fainter than in game; the drawn
-  omens stay the default until one is compared with a game screenshot. Decal-ring scale (/60)
-  and texture-coordinate conventions are UNVERIFIED. The Fragment of Fate and other layout VFX,
+  palettes are ignored; distortion-map particles are skipped. `vfx.html?path=…&only=…` views one
+  effect. Waymarks and omens play the game's effects (`?waymarkicons`, `?omenshapes` bring back
+  the stand-ins). Quad size (1.5 m a unit), decal-ring scale (/60), omen mask shading and the
+  texture-coordinate conventions are UNVERIFIED, tuned against game screenshots. The Fragment of Fate and other layout VFX,
   and the arena wall are still stand-ins.
 - **Tether colours** (133 purple, 134 yellow) are UNVERIFIED guesses.
 - **Donut inner radius** comes from the omen path and is UNVERIFIED.

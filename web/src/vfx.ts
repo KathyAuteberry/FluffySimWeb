@@ -150,7 +150,7 @@ class EffectDef {
   readonly modelVertices: Float32Array[];
   private readonly loaded = new Map<number, { source: THREE.Texture; copies: THREE.Texture[]; ready: boolean }>();
 
-  constructor(tree: Tree, private readonly base: string) {
+  constructor(tree: Tree, private readonly base: string, readonly omen = false) {
     const root = get<Tree>(tree, 'AVFX')!;
     const schd = all<Tree>(root, 'Schd')[0];
     this.starts = groups(all<Tree>(schd, 'Item'), 'bEna')
@@ -398,6 +398,9 @@ export class Effect {
       if (!item.enabled || item.target < 0 || Math.random() * 100 >= item.probability) continue;
       const def = this.def.particles[item.target];
       if (!def || (def.life < 0 && !first) || (debug.only && !debug.only.has(item.target))) continue;
+      // Distortion maps bend what is behind them (heat haze); the page has no refraction pass,
+      // and drawn as colour they make dark slabs.
+      if (/\/dist_[^/]*$/.test(this.def.textures[def.texture] ?? '')) continue;
       for (let n = 0; n < count; n++) run.pending.push({ def, at: run.age + item.delay });
     }
   }
@@ -421,7 +424,8 @@ export class Effect {
       vertexColors: def.kind === Kind.Model || def.kind === Kind.LightModel,
     });
     const object = this.makeObject(def, material);
-    if (map && (def.border[0] || def.border[1])) clearBorder(material, def.border);
+    patchMap(material, map && (def.border[0] || def.border[1]) ? def.border : null,
+      !!map && this.def.omen && (def.kind === Kind.Decal || def.kind === Kind.DecalRing));
     object.renderOrder = def.priority; // Higher draw priority draws later, over the rest.
     this.group.add(object);
     const life = def.life >= 0 ? def.life + def.lifeRandom * Math.random() : -1;
@@ -437,8 +441,8 @@ export class Effect {
       case Kind.Decal: case Kind.Disc: return new THREE.Mesh(flat, material);
       case Kind.DecalRing: return new THREE.Mesh(radialDisk, material);
       case Kind.Polyline: case Kind.Laser: case Kind.Line: return new THREE.Mesh(strip(16), material);
-      // UNVERIFIED: a quad lies in the XZ plane until rotated.
-      default: return new THREE.Mesh(def.kind === Kind.Quad || def.kind === Kind.Windmill ? flat : quad, material);
+      // A quad stands upright until rotated: a waymark's letter floats upright, turning about Y.
+      default: return new THREE.Mesh(quad, material);
     }
   }
 
@@ -481,7 +485,10 @@ export class Effect {
     // UNVERIFIED: a decal ring's scale counts sixtieths of its owner's radius (a circle omen's
     // ring sits at 58.8, its pulse grows to 70); its WID isn't read yet.
     if (def.kind === Kind.DecalRing) o.scale.set(scale.x / 60, 1, scale.x / 60);
-    else o.scale.copy(scale); // UNVERIFIED: a unit quad spans a metre.
+    // UNVERIFIED: a unit quad spans 1.5 m, between what a waymark letter beside an hourglass and a
+    // status clock over its holder suggest in game screenshots.
+    else if (def.kind === Kind.Quad || def.kind === Kind.Powder || def.kind === Kind.Windmill) o.scale.copy(scale).multiplyScalar(1.5);
+    else o.scale.copy(scale);
     o.scale.multiply(v6);
   }
 
@@ -535,13 +542,20 @@ function strip(rows: number): THREE.BufferGeometry {
 }
 
 // Texture coordinates past the edge on a bordered axis sample nothing.
-function clearBorder(material: THREE.MeshBasicMaterial, [u, v]: [boolean, boolean]): void {
-  const test = [u ? 'vMapUv.x < 0.0 || vMapUv.x > 1.0' : '', v ? 'vMapUv.y < 0.0 || vMapUv.y > 1.0' : ''].filter(Boolean).join(' || ');
+// `border`: edges that clamp to a clear border. `shade`: the mask's alpha shades the colour
+// instead of fading it, as a telegraph's gradient does (UNVERIFIED; matches an omen's fill and
+// brighter rim in game screenshots).
+function patchMap(material: THREE.MeshBasicMaterial, border: [boolean, boolean] | null, shade: boolean): void {
+  if (!border && !shade) return;
+  const test = border ? [border[0] ? 'vMapUv.x < 0.0 || vMapUv.x > 1.0' : '', border[1] ? 'vMapUv.y < 0.0 || vMapUv.y > 1.0' : ''].filter(Boolean).join(' || ') : '';
   material.onBeforeCompile = (shader) => {
+    const mapPart = shade
+      ? '#ifdef USE_MAP\nvec4 maskTexel = texture2D(map, vMapUv);\ndiffuseColor.rgb *= maskTexel.rgb * (0.4 + maskTexel.a);\n#endif'
+      : '#include <map_fragment>';
     shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>',
-      `#include <map_fragment>\n#ifdef USE_MAP\nif (${test}) diffuseColor.a = 0.0;\n#endif`);
+      `${mapPart}\n#ifdef USE_MAP\n${test ? `if (${test}) diffuseColor.a = 0.0;` : ''}\n#endif`);
   };
-  material.customProgramCacheKey = () => `border${+u}${+v}`;
+  material.customProgramCacheKey = () => `map${border ? `${+border[0]}${+border[1]}` : ''}${shade ? 's' : ''}`;
 }
 
 // UNVERIFIED: 0 repeats, 1 clamps, 2 clamps to a clear border (drawn clamped), 3 mirrors.
@@ -581,7 +595,7 @@ export class VfxSystem {
     if (!p) {
       p = fetch(`${this.base}${path.replace(/\.avfx$/, '.json')}`)
         .then((r) => (r.ok ? r.json() : null))
-        .then((tree) => (tree ? new EffectDef(tree as Tree, this.base) : null))
+        .then((tree) => (tree ? new EffectDef(tree as Tree, this.base, path.startsWith('vfx/omen/')) : null))
         .catch(() => null);
       this.defs.set(path, p);
     }

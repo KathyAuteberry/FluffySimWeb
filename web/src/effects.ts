@@ -4,10 +4,11 @@ import type { Actor, Snapshot, Waymark } from './types';
 import { VfxSystem, type Effect } from './vfx';
 
 const WAYMARK_FILES: Record<string, string> = { A: 'a', B: 'b', C: 'c', D: 'd', One: '1', Two: '2', Three: '3', Four: '4' };
-const WAYMARK_EFFECTS = new URLSearchParams(location.search).has('waymarkfx');
-// The game's omens come out the right shape and size but far fainter than in game, too faint to
-// read on the floor; the drawn omens stay unless `?omenfx`.
-const OMEN_EFFECTS = new URLSearchParams(location.search).has('omenfx');
+// The game's waymarks (a glow on the ground, the letter high above it); `?waymarkicons` keeps the
+// flat icons instead.
+const WAYMARK_EFFECTS = !new URLSearchParams(location.search).has('waymarkicons');
+// The game's omens; `?omenshapes` draws the page's own flat shapes instead.
+const OMEN_EFFECTS = !new URLSearchParams(location.search).has('omenshapes');
 const GROUND_SECONDS = 8; // UNVERIFIED: how long a placed ground effect plays before it is let go.
 
 interface Live { effect: Effect | null; pending: boolean; seen: number }
@@ -41,7 +42,6 @@ export class SceneEffects {
       const lockonPath = lockon ? this.vfx.lockonPath(lockon.id) : null;
       if (lockonPath) this.keep(`lockon:${a.id}:${lockon!.id}`, lockonPath, this.actorAnchor(a.id, headHeight(a)));
     }
-    // The game's waymark effects don't render right yet (the letter floats metres up); the icons stay.
     if (WAYMARK_EFFECTS) for (const m of waymarks) {
       const file = WAYMARK_FILES[m.slot];
       if (file) this.keep(`waymark:${m.slot}:${m.x}:${m.z}`, `vfx/common/eff/fld_mark_${file}0f.avfx`, fixed(m.x, m.y, m.z, 0));
