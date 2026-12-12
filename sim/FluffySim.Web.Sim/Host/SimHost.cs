@@ -26,6 +26,10 @@ public static partial class SimHost
     private static readonly Dictionary<FakeVfxHandle, float> vfxBorn = new();
     private static float clock;
     private static readonly WebWaymarks waymarks = new();
+    // The host side of FluffySim multiplayer: every Natives call the sim makes, as the packets a
+    // peer would receive. The page reads them for what the fakes keep no state for (tether
+    // targets, lockons, battle talk), and they are the wire a web peer will consume.
+    private static AnoMech.Multiplayer.PacketRecorder? recorder;
 
     [JSExport]
     public static void AddSheet(string name, string csv)
@@ -41,6 +45,7 @@ public static partial class SimHost
         WebServices.Install();
         fake = FakeGame.Install();
         Natives.Waymarks = waymarks;
+        recorder = AnoMech.Multiplayer.PacketRecorder.Install();
         DalamudServices.Install(nameof(Plugin.Config), new Configuration());
         game = new Game();
         DalamudServices.Install(nameof(Plugin.Game), game);
@@ -86,6 +91,8 @@ public static partial class SimHost
             DebugBotControl.Enabled = botControlsPlayer;
             game.ZoneIn(scenario.Phase.Zone, SessionMode.Local);
             fake.Frame(0, game.Tick);
+            recorder!.Drain();
+            recorder.Recording = true;
             game.StartScenario(new RunScenarioParams(scenario, new LocalPartyProvider { RoleOverride = (PartyRole)role }, strat, 0, seed));
             fake.Frame(1f / 60f, game.Tick);
             return game.Status < SessionStatus.Running ? "did not start" : "";
@@ -102,6 +109,7 @@ public static partial class SimHost
     {
         if (game is null) return;
         if (game.Status >= SessionStatus.InZone) game.Leave();
+        if (recorder is not null) { recorder.Recording = false; recorder.Drain(); }
         statusClock.Clear();
         vfxBorn.Clear();
         fake!.Vfx.StaticSpawns.Clear();
@@ -188,6 +196,11 @@ public static partial class SimHost
                 WriteEventObjects(w);
                 WriteVfx(w);
                 WriteTethers(w);
+            }
+            if (recorder is { HasPending: true })
+            {
+                w.WritePropertyName("packets");
+                w.WriteRawValue(JsonSerializer.Serialize(recorder.Drain()));
             }
             w.WriteStartArray("events");
             foreach (var e in events) w.WriteStringValue(e);

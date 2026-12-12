@@ -1,4 +1,5 @@
 import type { Actor, Snapshot, Status } from './types';
+import type { PacketClient } from './client';
 import { ROLES, ROLE_SHORT } from './roles';
 import { statusIconUrl, statusInfo } from './gamedata';
 
@@ -11,8 +12,11 @@ export class Hud {
   private readonly clock = document.getElementById('clock')!;
   private readonly banner = document.getElementById('banner')!;
   private lastBanner = '';
+  private readonly talkEl = document.getElementById('talk')!;
 
-  update(snap: Snapshot): void {
+  update(snap: Snapshot, client?: PacketClient): void {
+    const talk = client?.talk?.text ?? '';
+    if (this.talkEl.textContent !== talk) { this.talkEl.textContent = talk; this.talkEl.style.display = talk ? '' : 'none'; }
     const actors = snap.actors ?? [];
     this.clock.textContent = snap.t !== undefined ? `${snap.status ?? ''} · t=${snap.t.toFixed(1)}s${snap.paused ? ' · paused' : ''}` : '';
     this.renderParty(actors);

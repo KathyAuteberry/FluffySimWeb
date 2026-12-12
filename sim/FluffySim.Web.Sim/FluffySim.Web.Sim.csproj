@@ -15,6 +15,8 @@
     <Src>$(FluffySimDir)AnoMech/</Src>
     <Tests>$(FluffySimDir)tests/AnoMech.Tests/</Tests>
     <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- The multiplayer protocol serializes its packets with reflection-based System.Text.Json. -->
+    <JsonSerializerIsReflectionEnabledByDefault>true</JsonSerializerIsReflectionEnabledByDefault>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="$(Src)**/*.cs" Exclude="$(Src)obj/**;$(Src)bin/**" LinkBase="FluffySim" />

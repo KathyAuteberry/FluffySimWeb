@@ -73,7 +73,11 @@ export interface Snapshot {
   phase?: string;
   waymarks?: Waymark[];
   events: string[];
+  packets?: Packet[];
 }
+
+// FluffySim's multiplayer GamePacket, discriminated by k (see AnoMech.Multiplayer.GamePackets).
+export interface Packet { k: string; [field: string]: unknown; }
 
 export interface CatalogEntry {
   id: string;

@@ -6,7 +6,8 @@ import { Hud } from './hud';
 import { loadGameData } from './gamedata';
 import { ROLES, ROLE_SHORT } from './roles';
 import { hiddenLayers } from './arenas';
-import type { CatalogEntry, Snapshot } from './types';
+import type { CatalogEntry, Packet, Snapshot } from './types';
+import { PacketClient } from './client';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const status = $('load-status');
@@ -72,6 +73,7 @@ function fillStrats(): void {
 function start(): void {
   if (!sim) return;
   hud.clearLog();
+  client.reset();
   const error = sim.start(scenarioSelect.value, Number(stratSelect.value || 0), Number(seedInput.value) | 0, Number(roleSelect.value), autopilot.checked);
   if (error) { hud.addLog(`Start failed: ${error}`); return; }
   paused = false;
@@ -98,7 +100,9 @@ function togglePause(): void {
 
 // Per-frame costs in ms, readable from the console as __fsw.timing.
 const timing = { sim: 0, render: 0, total: 0 };
-(window as unknown as { __fsw: unknown }).__fsw = { timing, view, controls, focus, get sim() { return sim; }, get last() { return last; } };
+const client = new PacketClient();
+const packetLog: Packet[] = [];
+(window as unknown as { __fsw: unknown }).__fsw = { timing, client, packetLog, view, controls, focus, get sim() { return sim; }, get last() { return last; } };
 
 let previous = performance.now();
 function loop(now: number): void {
@@ -110,6 +114,7 @@ function loop(now: number): void {
     const t0 = performance.now();
     last = sim.frame(dt, move.x, move.y, NaN);
     timing.sim = performance.now() - t0;
+    if (last.packets) { client.apply(last.packets, last.clock); packetLog.push(...last.packets); if (packetLog.length > 2000) packetLog.splice(0, packetLog.length - 2000); }
     if (last.territory && last.origin) {
       void view.setArena(last.territory, new THREE.Vector3(...last.origin), 20);
       view.setHiddenLayers(hiddenLayers(last.territory, last.phase));
@@ -117,8 +122,8 @@ function loop(now: number): void {
     view.setWaymarks(last.waymarks ?? []);
     const me = last.actors?.find((a) => a.player);
     if (me) focus.lerp(new THREE.Vector3(me.x, me.y, me.z), Math.min(1, dt * 20));
-    view.update(last, me?.id ?? null);
-    hud.update(last);
+    view.update(last, me?.id ?? null, client);
+    hud.update(last, client);
   }
   controls.apply(view.camera, focus);
   const t1 = performance.now();

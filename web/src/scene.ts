@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { Actor, Snapshot, Waymark } from './types';
 import { buildOmen, disposeGroup, shapeForAction, shapeForVfx } from './omen';
 import { ROLE_SHORT, roleColor } from './roles';
+import type { PacketClient } from './client';
 
 interface ActorView {
   root: THREE.Group;
@@ -104,7 +105,7 @@ export class SceneView {
     for (const m of marks) this.waymarks.add(waymarkMesh(m));
   }
 
-  update(snap: Snapshot, focus: number | null): void {
+  update(snap: Snapshot, focus: number | null, client?: PacketClient): void {
     const live = new Set<number>();
     for (const a of snap.actors ?? []) {
       live.add(a.id);
@@ -128,9 +129,9 @@ export class SceneView {
       this.scene.remove(omen.group); disposeGroup(omen.group); this.castOmens.delete(id);
     }
     this.updateVfx(snap);
-    this.updateTethers(snap);
+    this.updateTethers(snap, client);
     this.updateEventObjects(snap);
-    this.updateLabels(snap, focus);
+    this.updateLabels(snap, focus, client);
   }
 
   render(): void { this.renderer.render(this.scene, this.camera); }
@@ -208,11 +209,15 @@ export class SceneView {
     }
   }
 
-  private updateTethers(snap: Snapshot): void {
+  private updateTethers(snap: Snapshot, client?: PacketClient): void {
     this.tethers.children.forEach((c) => disposeGroup(c));
     this.tethers.clear();
     const byId = new Map((snap.actors ?? []).map((a) => [a.id, a]));
-    for (const t of snap.tethers ?? []) {
+    const all = [...(snap.tethers ?? [])];
+    for (const [actor, t] of client?.tethers ?? []) {
+      if (!all.some((x) => (x.a === actor && x.b === t.target) || (x.b === actor && x.a === t.target))) all.push({ id: t.id, a: actor, b: t.target });
+    }
+    for (const t of all) {
       const a = byId.get(t.a), b = byId.get(t.b);
       if (!a || !b) continue;
       const geo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(a.x, a.y + 1.2, a.z), new THREE.Vector3(b.x, b.y + 1.2, b.z)]);
@@ -231,7 +236,7 @@ export class SceneView {
     }
   }
 
-  private updateLabels(snap: Snapshot, focus: number | null): void {
+  private updateLabels(snap: Snapshot, focus: number | null, client?: PacketClient): void {
     const w = this.canvas.clientWidth, h = this.canvas.clientHeight;
     const v = new THREE.Vector3();
     for (const a of snap.actors ?? []) {
@@ -244,7 +249,8 @@ export class SceneView {
       if (v.z > 1) { view.label.style.display = 'none'; continue; }
       view.label.style.display = '';
       view.label.style.transform = `translate(-50%, -100%) translate(${((v.x + 1) / 2) * w}px, ${((1 - v.y) / 2) * h}px)`;
-      const text = isParty ? (a.role ? shortRole(a.role) : 'You') : (a.displayName || a.name);
+      const lockon = client?.lockons.get(a.id);
+      const text = (isParty ? (a.role ? shortRole(a.role) : 'You') : (a.displayName || a.name)) + (lockon ? ` ◎${lockon.id}` : '');
       if (view.label.textContent !== text) view.label.textContent = text;
       view.label.classList.toggle('focus', a.id === focus);
       view.label.classList.toggle('dead', a.hp === 0 && isParty);
@@ -254,7 +260,12 @@ export class SceneView {
 
 function shortRole(role: string): string { return ROLE_SHORT[role] ?? role; }
 
+// Channeling sheet ids the encounters use; the rest cycle a palette. UNVERIFIED colours: the
+// game draws these from the Channeling row's VFX.
+const TETHER_COLORS: Record<number, number> = { 133: 0xb070ff, 134: 0xffe040 };
+
 function tetherColor(id: number): number {
+  if (TETHER_COLORS[id]) return TETHER_COLORS[id];
   const palette = [0x7fd4ff, 0xff7f7f, 0xffe07f, 0xb57fff, 0x7fffaa];
   return palette[id % palette.length];
 }
