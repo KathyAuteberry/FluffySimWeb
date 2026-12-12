@@ -1,45 +1,15 @@
 <Project Sdk="Microsoft.NET.Sdk.WebAssembly">
+  <Import Project="../FluffySim.Sources.props" />
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
-    <Nullable>enable</Nullable>
-    <LangVersion>preview</LangVersion>
-    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>FluffySim.Web</RootNamespace>
     <AssemblyName>FluffySim.Web.Sim</AssemblyName>
     <OutputType>Exe</OutputType>
-    <NoWarn>$(NoWarn);CS1591;CS8618;CS0618;CA1416;CS8602;CS8604;CS8600;CS8601;CS8603;CS8619;CS8620;CS8625;CS0162;CS0168;CS0219;CS0414;CS0649;CS0169;CS9113;CS0067;CS8981;CS8509;CS8524;CS8321;CS0108;WASM0001;IL2026;IL2075;IL2072;IL2070;IL2067;IL2090;IL2111;IL3050</NoWarn>
-    <!-- Where the FluffySim checkout and Dalamud's managed assemblies live. -->
-    <FluffySimDir Condition="'$(FluffySimDir)'==''">$(MSBuildThisFileDirectory)../../../FluffySim/</FluffySimDir>
-    <DalamudLibPath Condition="'$(DalamudLibPath)'==''">$(HOME)/.local/share/dev.goats.xivlauncher/dalamud/Hooks/dev/</DalamudLibPath>
-    <Src>$(FluffySimDir)AnoMech/</Src>
-    <Tests>$(FluffySimDir)tests/AnoMech.Tests/</Tests>
     <InvariantGlobalization>true</InvariantGlobalization>
     <!-- The multiplayer protocol serializes its packets with reflection-based System.Text.Json. -->
     <JsonSerializerIsReflectionEnabledByDefault>true</JsonSerializerIsReflectionEnabledByDefault>
+    <!-- A Debug configuration (never Release, per FluffySim policy) but optimized, with the wasm
+         debugger off: debug level > 0 disables the interpreter's jiterpreter tiers, several times slower. -->
+    <Optimize>true</Optimize>
+    <WasmDebugLevel>0</WasmDebugLevel>
   </PropertyGroup>
-  <ItemGroup>
-    <Compile Include="$(Src)**/*.cs" Exclude="$(Src)obj/**;$(Src)bin/**" LinkBase="FluffySim" />
-    <Compile Include="$(FluffySimDir)AnoMech.Relay/**/*.cs" Exclude="$(FluffySimDir)AnoMech.Relay/obj/**;$(FluffySimDir)AnoMech.Relay/bin/**" LinkBase="Relay" />
-    <Compile Include="$(Tests)Core/Native/Fakes/*.cs" Exclude="$(Tests)Core/Native/Fakes/*Tests.cs" LinkBase="Fakes" />
-    <Compile Include="$(Tests)Support/FakeFramework.cs;$(Tests)Support/SimTimeline.cs" LinkBase="Fakes" />
-  </ItemGroup>
-  <ItemGroup>
-    <Reference Include="Dalamud" HintPath="$(DalamudLibPath)Dalamud.dll" />
-    <Reference Include="Dalamud.Common" HintPath="$(DalamudLibPath)Dalamud.Common.dll" />
-    <Reference Include="Dalamud.Bindings.ImGui" HintPath="$(DalamudLibPath)Dalamud.Bindings.ImGui.dll" />
-    <Reference Include="Dalamud.Bindings.ImPlot" HintPath="$(DalamudLibPath)Dalamud.Bindings.ImPlot.dll" />
-    <Reference Include="Dalamud.Bindings.ImGuizmo" HintPath="$(DalamudLibPath)Dalamud.Bindings.ImGuizmo.dll" />
-    <Reference Include="FFXIVClientStructs" HintPath="$(DalamudLibPath)FFXIVClientStructs.dll" />
-    <Reference Include="InteropGenerator.Runtime" HintPath="$(DalamudLibPath)InteropGenerator.Runtime.dll" />
-    <Reference Include="Newtonsoft.Json" HintPath="$(DalamudLibPath)Newtonsoft.Json.dll" />
-    <Reference Include="Lumina" HintPath="$(DalamudLibPath)Lumina.dll" />
-    <Reference Include="Lumina.Excel" HintPath="$(DalamudLibPath)Lumina.Excel.dll" />
-    <Reference Include="Serilog" HintPath="$(DalamudLibPath)Serilog.dll" />
-    <Reference Include="Microsoft.Extensions.ObjectPool" HintPath="$(DalamudLibPath)Microsoft.Extensions.ObjectPool.dll" />
-    <Reference Include="HexaGen.Runtime" HintPath="$(DalamudLibPath)HexaGen.Runtime.dll" />
-    <PackageReference Include="NAudio.Core" Version="2.2.1" />
-    <PackageReference Include="NAudio.WinMM" Version="2.2.1" />
-    <PackageReference Include="NVorbis" Version="0.10.5" />
-  </ItemGroup>
 </Project>

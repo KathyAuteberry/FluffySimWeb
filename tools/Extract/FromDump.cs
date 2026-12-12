@@ -1,0 +1,41 @@
+using System.Text.Json;
+using Lumina;
+
+// Extracts what a FluffySim.Dump output names: each scenario's arena, battle NPCs, party jobs and
+// status icons. --filter limits it to scenarios whose id contains the text.
+static class FromDump
+{
+    // UNVERIFIED as a fit for every arena: wide enough for the ultimates' floors, small enough to
+    // leave most of the surrounding scenery out.
+    private const float ArenaRadius = 50f;
+
+    public static void Run(GameData game, Options opts)
+    {
+        var dir = opts.Positional[0];
+        using var index = JsonDocument.Parse(File.ReadAllText(Path.Combine(dir, "index.json")));
+        var bnpcs = new SortedSet<uint>();
+        var jobs = new SortedSet<uint>();
+        var arenas = new SortedDictionary<uint, (float X, float Z)>();
+        foreach (var entry in index.RootElement.GetProperty("scenarios").EnumerateArray())
+        {
+            if (opts.Filter is { } f && !entry.GetProperty("id").GetString()!.Contains(f, StringComparison.OrdinalIgnoreCase)) continue;
+            using var doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(dir, entry.GetProperty("file").GetString()!)));
+            var assets = doc.RootElement.GetProperty("assets");
+            foreach (var id in Ids(assets, "bnpcBase")) bnpcs.Add(id);
+            foreach (var id in Ids(assets, "classJob")) jobs.Add(id);
+            var origin = doc.RootElement.GetProperty("runs")[0].GetProperty("origin");
+            foreach (var t in Ids(assets, "territory"))
+                arenas.TryAdd(t, (origin[0].GetSingle(), origin[2].GetSingle()));
+        }
+        Console.WriteLine($"dump: {arenas.Count} arenas, {bnpcs.Count} battle NPCs, {jobs.Count} jobs");
+
+        Icons.Run(game, opts);
+        foreach (var (territory, center) in arenas)
+            Arena.Run(game, opts.With(territory.ToString(), center: new(center.X, center.Z), radius: ArenaRadius));
+        if (bnpcs.Count > 0) Bnpc.Run(game, opts.With(string.Join(',', bnpcs)));
+        if (jobs.Count > 0) Human.Run(game, opts.With(string.Join(',', jobs)));
+    }
+
+    private static IEnumerable<uint> Ids(JsonElement assets, string kind)
+        => assets.TryGetProperty(kind, out var list) ? list.EnumerateArray().Select(e => e.GetUInt32()) : [];
+}

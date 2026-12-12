@@ -13,6 +13,7 @@ using static Lumina.Data.Parsing.Layer.LayerCommon;
 //   extract [--game <sqpack>] [--out <dir>] arena <territoryId> [--center x,z] [--radius r] [--layers a,b] [--list]
 //   extract [--game <sqpack>] [--out <dir>] bnpc <BNpcBase id,...>
 //   extract [--game <sqpack>] [--out <dir>] human <ClassJob id,...>
+//   extract [--game <sqpack>] [--out <dir>] dump <FluffySim.Dump output dir> [--filter text]
 //   extract [--list] debug <game path>...
 //   extract probe <TypeSuffix>...
 
@@ -27,6 +28,7 @@ switch (opts.Command)
     case "arena": Arena.Run(game, opts); break;
     case "bnpc": Bnpc.Run(game, opts); break;
     case "human": Human.Run(game, opts); break;
+    case "dump": FromDump.Run(game, opts); break;
     case "debug": DebugCmd.Run(game, opts); break;
     default: Console.Error.WriteLine("usage: extract [--game dir] [--out dir] icons | arena <territory> [--list]"); return 1;
 }
@@ -45,6 +47,16 @@ sealed class Options
     public HashSet<string> SkipLayers = [];
     public bool List;
     public int MaxTexture = 1024;
+    public string? Filter;
+
+    public Options With(string positional, System.Numerics.Vector2? center = null, float? radius = null)
+    {
+        var o = (Options)MemberwiseClone();
+        o.Positional = [positional];
+        o.Center = center ?? Center;
+        o.Radius = radius ?? Radius;
+        return o;
+    }
 
     public static Options Parse(string[] args)
     {
@@ -61,6 +73,7 @@ sealed class Options
                 case "--skip-layers": o.SkipLayers = args[++i].Split(',').ToHashSet(); break;
                 case "--max-texture": o.MaxTexture = int.Parse(args[++i]); break;
                 case "--list": o.List = true; break;
+                case "--filter": o.Filter = args[++i]; break;
                 default: if (o.Command == "") o.Command = args[i]; else o.Positional.Add(args[i]); break;
             }
         }

@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Compiles the same FluffySim sources as the browser sim, as a native console. -->
+  <Import Project="../../sim/FluffySim.Sources.props" />
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>FluffySim.Dump</AssemblyName>
+    <RootNamespace>FluffySim.Dump</RootNamespace>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../sim/FluffySim.Web.Sim/Host/DalamudServices.cs;../../sim/FluffySim.Web.Sim/Host/WebServices.cs;../../sim/FluffySim.Web.Sim/Host/WebWaymarks.cs" LinkBase="Host" />
+    <None Include="../../web/public/data/sheets/*.csv" Link="datamining/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>
