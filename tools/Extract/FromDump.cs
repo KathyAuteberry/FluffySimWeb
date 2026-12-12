@@ -15,6 +15,7 @@ static class FromDump
         using var index = JsonDocument.Parse(File.ReadAllText(Path.Combine(dir, "index.json")));
         var bnpcs = new SortedSet<uint>();
         var jobs = new SortedSet<uint>();
+        var actions = new SortedSet<uint>();
         var arenas = new SortedDictionary<uint, (float X, float Z)>();
         foreach (var entry in index.RootElement.GetProperty("scenarios").EnumerateArray())
         {
@@ -23,6 +24,7 @@ static class FromDump
             var assets = doc.RootElement.GetProperty("assets");
             foreach (var id in Ids(assets, "bnpcBase")) bnpcs.Add(id);
             foreach (var id in Ids(assets, "classJob")) jobs.Add(id);
+            foreach (var id in Ids(assets, "action")) actions.Add(id);
             var origin = doc.RootElement.GetProperty("runs")[0].GetProperty("origin");
             foreach (var t in Ids(assets, "territory"))
                 arenas.TryAdd(t, (origin[0].GetSingle(), origin[2].GetSingle()));
@@ -32,6 +34,7 @@ static class FromDump
         Icons.Run(game, opts);
         foreach (var (territory, center) in arenas)
             Arena.Run(game, opts.With(territory.ToString(), center: new(center.X, center.Z), radius: ArenaRadius));
+        opts.Actions = [.. actions];
         if (bnpcs.Count > 0) Bnpc.Run(game, opts.With(string.Join(',', bnpcs)));
         if (jobs.Count > 0) Human.Run(game, opts.With(string.Join(',', jobs)));
     }

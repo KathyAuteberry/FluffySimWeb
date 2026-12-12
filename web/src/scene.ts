@@ -19,28 +19,53 @@ interface ActorView {
   speed: number;
 }
 
-// Plays the resident battle animations: the idle loop, and the death once HP reaches zero.
+// Plays an actor's battle animations: idle, run and death from the resident set, the cast loop
+// a cast bar names, and an action's release once it resolves.
 class ActorAnimation {
   private readonly mixer: THREE.AnimationMixer;
   private current: string | null = null;
+  private oneShot: string | null = null;
+  private castStage: 'start' | 'loop' | null = null;
+
   constructor(object: THREE.Object3D, private readonly clips: THREE.AnimationClip[]) {
     this.mixer = new THREE.AnimationMixer(object);
+    this.mixer.addEventListener('finished', () => {
+      if (this.current === '_ded') return;
+      if (this.oneShot) this.oneShot = null;
+      else if (this.castStage === 'start') this.castStage = 'loop';
+      this.current = null;
+    });
   }
 
   private clip(suffix: string): THREE.AnimationClip | undefined {
     return this.clips.find((c) => c.name.endsWith(suffix));
   }
 
-  update(dead: boolean, moving: boolean, dt: number): void {
-    const want = dead ? '_ded' : moving ? '_02f_lp0' : '_id0';
+  // The action's release animation, when the extractor found one for this skeleton.
+  play(action: number): void {
+    if (!this.clip(`act_${action}`)) return;
+    this.oneShot = `act_${action}`;
+    this.castStage = null;
+    this.current = null;
+  }
+
+  update(dead: boolean, moving: boolean, dt: number, cast: string | null): void {
+    if (!cast) this.castStage = null;
+    else if (!this.castStage && !this.oneShot) this.castStage = this.clip(`_sp_${cast}_1`) ? 'start' : 'loop';
+    let want: string, once = false;
+    if (dead) { want = '_ded'; once = true; }
+    else if (this.oneShot) { want = this.oneShot; once = true; }
+    else if (cast && this.castStage === 'start') { want = `_sp_${cast}_1`; once = true; }
+    else if (cast && this.clip(`_sp_${cast}_2lp`)) want = `_sp_${cast}_2lp`;
+    else want = moving ? '_02f_lp0' : '_id0';
     if (want !== this.current) {
       this.current = want;
       this.mixer.stopAllAction();
       const clip = this.clip(want) ?? this.clip('_id0');
       if (clip) {
         const action = this.mixer.clipAction(clip);
-        if (dead && clip.name.endsWith('_ded')) { action.setLoop(THREE.LoopOnce, 1); action.clampWhenFinished = true; }
-        action.play();
+        if (once && clip.name.endsWith(want)) { action.setLoop(THREE.LoopOnce, 1); action.clampWhenFinished = dead; }
+        action.reset().play();
       }
     }
     this.mixer.update(dt);
@@ -192,7 +217,8 @@ export class SceneView {
       view.root.position.set(a.x, a.y, a.z);
       view.root.rotation.y = a.rot;
       (view.body.material as THREE.MeshStandardMaterial).opacity = a.hp > 0 || !a.role ? 1 : 0.35;
-      view.anim?.update(a.hp <= 0 && a.maxHp > 0, view.speed > 1.5, dt);
+      for (const action of client?.takeActions(a.id) ?? []) view.anim?.play(action);
+      view.anim?.update(a.hp <= 0 && a.maxHp > 0, view.speed > 1.5, dt, a.cast && a.bnpcBase ? this.models.castLoop(a.bnpcBase, a.cast.action) : null);
       this.updateCastOmen(a);
     }
     for (const [id, view] of this.actors) if (!live.has(id)) this.removeActor(id, view);

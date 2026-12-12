@@ -18,9 +18,18 @@ export class PacketClient {
   // Map-effect slot → its state bits (FluffySim's MapEffect: 4 hidden, anything else shown).
   readonly mapEffects = new Map<number, number>();
   mapVersion = 0;
+  // Actions each actor resolved since the scene last looked, for their release animations.
+  private readonly actions = new Map<number, number[]>();
+
+  takeActions(actor: number): number[] {
+    const list = this.actions.get(actor);
+    if (!list) return [];
+    this.actions.delete(actor);
+    return list;
+  }
   clock = 0;
 
-  reset(): void { this.tethers.clear(); this.lockons.clear(); this.signs.clear(); this.mapEffects.clear(); this.mapVersion++; this.talk = null; }
+  reset(): void { this.tethers.clear(); this.lockons.clear(); this.signs.clear(); this.mapEffects.clear(); this.actions.clear(); this.mapVersion++; this.talk = null; }
 
   // FluffySim's PacketActor: 1-8 are party seats in PartyRole order, 9 the receiving player,
   // anything above a spawned object's own id.
@@ -43,6 +52,13 @@ export class PacketClient {
         case 'control': this.control(this.id(p.Actor as number), p.Category as number, p.Args as number[], this.id(p.ArgActor as number)); break;
         case 'controlTarget': this.control(this.id(p.Actor as number), p.Category as number, p.Args as number[], this.id(p.Target as number)); break;
         case 'despawn': this.tethers.delete(this.id(p.Actor as number)); this.lockons.delete(this.id(p.Actor as number)); break;
+        case 'effect': {
+          const actor = this.id(p.Actor as number);
+          const list = this.actions.get(actor) ?? [];
+          list.push(p.ActionId as number);
+          this.actions.set(actor, list.slice(-4));
+          break;
+        }
         case 'mapSnapshot':
           this.mapEffects.clear();
           (p.States as number[]).forEach((state, slot) => this.mapEffects.set(slot, state));

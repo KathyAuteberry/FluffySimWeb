@@ -49,6 +49,7 @@ sealed class Options
     public bool List;
     public int MaxTexture = 1024;
     public string? Filter;
+    public List<uint> Actions = [];
 
     public Options With(string positional, System.Numerics.Vector2? center = null, float? radius = null)
     {

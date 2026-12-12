@@ -33,11 +33,12 @@ static class Bnpc
             var skin = skeleton is null ? ((int, int[])?)null : glb.Skeleton(skeleton);
             foreach (var path in paths)
                 if (MeshExport.Build(game, glb, path, mc.Variant, textures, opts.MaxTexture, bones) is { } mesh) { glb.Node(Path.GetFileNameWithoutExtension(path), mesh, Matrix4x4.Identity, skin?.Item1); meshes++; }
-            if (skeleton is not null && skin is { } sk) AddAnimations(game, glb, mc.Type, mc.Model, skeleton, sk.Item2);
+            var casts = new Dictionary<string, string>();
+            if (skeleton is not null && skin is { } sk) { AddAnimations(game, glb, mc.Type, mc.Model, skeleton, sk.Item2); AddActionAnimations(game, glb, mc.Type, mc.Model, skeleton, sk.Item2, opts.Actions, casts); }
             if (meshes == 0) { Console.WriteLine($"bnpc {id}: no model at {paths[0]}"); manifest[id.ToString()] = new(null, bnpc.Scale, mc.Type); continue; }
             var file = $"{id}.glb";
             File.WriteAllBytes(Path.Combine(dir, file), glb.Build());
-            manifest[id.ToString()] = new(file, bnpc.Scale, mc.Type);
+            manifest[id.ToString()] = new(file, bnpc.Scale, mc.Type, Casts: casts.Count > 0 ? casts : null);
             Console.WriteLine($"bnpc {id}: {paths[0]} v{mc.Variant} scale {bnpc.Scale} → {file}");
         }
         File.WriteAllText(manifestPath, JsonSerializer.Serialize(manifest, new JsonSerializerOptions { WriteIndented = true }));
@@ -70,7 +71,35 @@ static class Bnpc
         }
     }
 
-    public sealed record Entry(string? File, float Scale, byte Type, bool Invisible = false);
+    // Per action: its release animation (Action.AnimationEnd, a mon_sp file of this skeleton) as
+    // clip "act_<id>", and which resident cast loop its cast bar plays (Action.AnimationStart →
+    // "battle/mon_sp_<x>_start", the resident "<…>_sp_<x>_1" then "_sp_<x>_2lp").
+    private static void AddActionAnimations(GameData game, Glb glb, byte type, ushort model, Skeleton skeleton, int[] joints, List<uint> actions, Dictionary<string, string> casts)
+    {
+        var sheet = game.GetExcelSheet<Lumina.Excel.Sheets.Action>()!;
+        foreach (var id in actions)
+        {
+            if (sheet.GetRowOrDefault(id) is not { } action) continue;
+            var start = action.AnimationStart.ValueNullable?.Name.ValueNullable?.Key.ToString() ?? "";
+            if (System.Text.RegularExpressions.Regex.Match(start, @"^battle/mon_sp_([a-z0-9]+)_start$") is { Success: true } m) casts[id.ToString()] = m.Groups[1].Value;
+            var key = action.AnimationEnd.ValueNullable?.Key.ToString() ?? "";
+            if (!key.Contains("[SKL_ID]")) continue;
+            var path = $"chara/{Kind(type)}/{Prefix(type, model)}/animation/a0001/bt_common/{key.Replace("[SKL_ID]", Prefix(type, model))}.pap";
+            if (game.GetFile(path) is not { } file) continue;
+            try
+            {
+                var tf = Pap.Havok(file.Data);
+                var info = Pap.Animations(file.Data).First();
+                var sampled = Pap.Sample(tf, info, skeleton);
+                sampled.Name = $"act_{id}";
+                glb.Animation(sampled, joints, skeleton);
+                Console.WriteLine($"  action {id} {action.Name}: {key}");
+            }
+            catch (Exception e) { Console.Error.WriteLine($"  action {id} {path}: {e.Message}"); }
+        }
+    }
+
+    public sealed record Entry(string? File, float Scale, byte Type, bool Invisible = false, Dictionary<string, string>? Casts = null);
 
     private static List<string> ModelPaths(byte type, ushort model, byte @base) => type switch
     {
