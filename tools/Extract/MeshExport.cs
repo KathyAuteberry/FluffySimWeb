@@ -5,7 +5,7 @@ using Lumina.Data.Files;
 // One .mdl as a glTF mesh: its LOD 0 meshes in bind pose, each with its base-colour texture.
 static class MeshExport
 {
-    public static int? Build(GameData game, Glb glb, string path, int variant, Dictionary<string, byte[]?> textures, int maxTexture, IReadOnlyDictionary<string, int>? skeletonBones = null)
+    public static int? Build(GameData game, Glb glb, string path, int variant, Dictionary<string, byte[]?> textures, int maxTexture, IReadOnlyDictionary<string, int>? skeletonBones = null, Func<string, Matrix4x4>? deform = null, int[]? bodyRaces = null)
     {
         MdlReader model;
         try
@@ -21,14 +21,43 @@ static class MeshExport
         {
             if (mesh.Positions.Length == 0 || mesh.Indices.Length == 0) continue;
             var materialPath = ResolveMaterial(path, mesh.Material, variant);
+            // Skin shows the wearer's body, whichever race's model the gear borrowed.
+            if (bodyRaces is not null && System.Text.RegularExpressions.Regex.IsMatch(mesh.Material, @"^/mt_c\d{4}b"))
+                materialPath = bodyRaces.Select(r => System.Text.RegularExpressions.Regex.Replace(materialPath, @"c\d{4}(?=/obj/body/|b\d{4})", $"c{r:D4}")).FirstOrDefault(game.FileExists) ?? materialPath;
             // Races without their own material for a piece borrow the base race's.
             if (!game.FileExists(materialPath)) materialPath = System.Text.RegularExpressions.Regex.Replace(materialPath, @"mt_c\d{4}", "mt_c0101");
             var baked = Materials.Bake(game, materialPath, maxTexture);
             var material = glb.Material(baked.Key, baked.Png, baked.Cutout, baked.Factor ?? (baked.Png is null ? new Vector4(0.55f, 0.58f, 0.65f, 1f) : null), baked.Shader, baked.Constants, baked.Mask);
             var (joints, weights) = skeletonBones is null ? (null, null) : Skinning(mesh, model.BoneNames, skeletonBones);
-            prims.Add(new(mesh.Positions, mesh.Normals, mesh.Uvs, null, mesh.Indices, material, joints, weights));
+            var (positions, normals) = deform is null ? (mesh.Positions, mesh.Normals) : Deform(mesh, model.BoneNames, deform);
+            prims.Add(new(positions, normals, mesh.Uvs, null, mesh.Indices, material, joints, weights));
         }
         return prims.Count == 0 ? null : glb.Mesh(Path.GetFileName(path), prims);
+    }
+
+    // Each vertex moved by its bones' deforms, blended by weight.
+    private static (Vector3[], Vector3[]) Deform(MdlReader.MeshData mesh, string[] boneNames, Func<string, Matrix4x4> deform)
+    {
+        if (mesh.Joints is null || mesh.Weights is null) return (mesh.Positions, mesh.Normals);
+        var cache = new Dictionary<int, Matrix4x4>();
+        var positions = new Vector3[mesh.Positions.Length];
+        var normals = new Vector3[mesh.Normals.Length];
+        for (var i = 0; i < positions.Length; i++)
+        {
+            Vector3 p = default, n = default; float total = 0;
+            var js = mesh.Joints[i] ?? []; var ws = mesh.Weights[i] ?? [];
+            for (var k = 0; k < Math.Min(js.Length, ws.Length); k++)
+            {
+                if (ws[k] <= 0 || js[k] >= boneNames.Length) continue;
+                if (!cache.TryGetValue(js[k], out var m)) cache[js[k]] = m = deform(boneNames[js[k]]);
+                p += Vector3.Transform(mesh.Positions[i], m) * ws[k];
+                if (i < normals.Length) n += Vector3.TransformNormal(mesh.Normals[i], m) * ws[k];
+                total += ws[k];
+            }
+            positions[i] = total > 0 ? p / total : mesh.Positions[i];
+            if (i < normals.Length) normals[i] = total > 0 && n != Vector3.Zero ? Vector3.Normalize(n) : mesh.Normals[i];
+        }
+        return (positions, normals);
     }
 
     // The four heaviest influences per vertex, re-indexed from the model's bone names to the skeleton.

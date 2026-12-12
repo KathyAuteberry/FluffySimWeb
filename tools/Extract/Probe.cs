@@ -76,3 +76,45 @@ static class MdlProbe
         foreach (var me in r.Meshes) Console.WriteLine($"  read pos={me.Positions.Length} idx={me.Indices.Length}");
     }
 }
+
+// How far a race's deformer moves each listed parent race's bind pose from the race's own.
+static class PbdProbe
+{
+    public static void Run(Lumina.GameData game, int race, int[] parents)
+    {
+        var pbd = new Pbd(game.GetFile("chara/xls/boneDeformer/human.pbd")!.Data);
+        Console.WriteLine($"c{race:D4} parent c{pbd.Parent(race):D4}");
+        System.Numerics.Vector3[] World(int r)
+        {
+            var sk = Skeleton.FromSklb(game.GetFile($"chara/human/c{r:D4}/skeleton/base/b0001/skl_c{r:D4}b0001.sklb")!.Data);
+            var w = new System.Numerics.Matrix4x4[sk.Names.Length];
+            for (var i = 0; i < w.Length; i++)
+            {
+                var l = System.Numerics.Matrix4x4.CreateScale(sk.Scales[i]) * System.Numerics.Matrix4x4.CreateFromQuaternion(sk.Rotations[i]) * System.Numerics.Matrix4x4.CreateTranslation(sk.Translations[i]);
+                w[i] = sk.Parents[i] >= 0 ? l * w[sk.Parents[i]] : l;
+            }
+            return w.Select(m => m.Translation).ToArray();
+        }
+        var target = Skeleton.FromSklb(game.GetFile($"chara/human/c{race:D4}/skeleton/base/b0001/skl_c{race:D4}b0001.sklb")!.Data);
+        var tw = World(race);
+        foreach (var p in parents)
+        {
+            var sk = Skeleton.FromSklb(game.GetFile($"chara/human/c{p:D4}/skeleton/base/b0001/skl_c{p:D4}b0001.sklb")!.Data);
+            var pw = World(p);
+            var chain = pbd.Path(p, race);
+            if (chain is null) { Console.WriteLine($"  from c{p:D4}: not an ancestor"); continue; }
+            var index = sk.Names.Select((n, i) => (n, i)).GroupBy(x => x.n).ToDictionary(g => g.Key, g => g.First().i);
+            double before = 0, after = 0; var n = 0;
+            foreach (var bone in new[] { "j_kosi", "j_te_l", "j_te_r", "j_asi_d_l", "j_asi_e_l", "j_kubi", "j_kao", "j_ude_b_l" })
+            {
+                var ti = Array.IndexOf(target.Names, bone); var pi = Array.IndexOf(sk.Names, bone);
+                if (ti < 0 || pi < 0) continue;
+                var v = pw[pi];
+                foreach (var d in chain) v = System.Numerics.Vector3.Transform(v, Pbd.For(d, bone, sk, index));
+                before += (pw[pi] - tw[ti]).Length(); after += (v - tw[ti]).Length(); n++;
+                Console.WriteLine($"  {bone}: parent {pw[pi]:F3} deformed {v:F3} own {tw[ti]:F3}");
+            }
+            Console.WriteLine($"  from c{p:D4}: mean miss {before / n:F3} -> {after / n:F3}");
+        }
+    }
+}

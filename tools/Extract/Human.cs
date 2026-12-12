@@ -5,7 +5,8 @@ using Lumina.Excel.Sheets;
 
 // Party members: a female Miqo'te (c0801) with the plugin's look and gear for the job, or, for a
 // job it has no preset for, the job's highest-level gear from the Item sheet; skinned to the race
-// skeleton with its idle and run animations. Skin, hair and eye colours aren't applied yet.
+// skeleton with its idle and run animations. Gear made only for another race is deformed to fit,
+// as the game does. Skin, hair and eye colours aren't applied yet.
 static class Human
 {
     private static readonly string[] Slots = ["met", "top", "glv", "dwn", "sho"];
@@ -37,6 +38,7 @@ static class Human
             var tail = Existing(game, race, "tail", "t", "til", preset?.Look.TailShape ?? 1);
             Console.WriteLine($"job {jobId} {abbreviation} c{race}: {string.Join(", ", gear.Select(g => $"{g.Key} e{g.Value.Model:D4} v{g.Value.Variant}"))}");
 
+            var pbd = new Pbd(game.GetFile("chara/xls/boneDeformer/human.pbd")!.Data);
             var skeleton = Skeleton.FromSklb(game.GetFile($"chara/human/c{race}/skeleton/base/b0001/skl_c{race}b0001.sklb")!.Data);
             foreach (var (kind, prefix, set) in new[] { ("face", "f", face), ("hair", "h", hair), ("met", "m", gear.GetValueOrDefault("met").Model), ("top", "t", gear.GetValueOrDefault("top").Model) })
                 if (ExtraSkeleton(game, race, kind, prefix, set) is { } extra) skeleton.Merge(extra);
@@ -44,18 +46,22 @@ static class Human
             var glb = new Glb();
             var (skin, joints) = glb.Skeleton(skeleton);
             var textures = new Dictionary<string, byte[]?>();
-            void Part(string path, int variant)
+            void Part(string path, int variant, int from = 0)
             {
-                if (MeshExport.Build(game, glb, path, variant, textures, opts.MaxTexture, bones) is { } mesh) glb.Node(Path.GetFileNameWithoutExtension(path), mesh, Matrix4x4.Identity, skin);
+                Func<string, Matrix4x4>? deform = null;
+                if (from != 0 && pbd.Path(from, int.Parse(race)) is { } chain)
+                    deform = bone => chain.Aggregate(Matrix4x4.Identity, (m, d) => m * Pbd.For(d, bone, skeleton, bones));
+                if (MeshExport.Build(game, glb, path, variant, textures, opts.MaxTexture, bones, deform, [.. Ancestors(pbd, int.Parse(race))]) is { } mesh) glb.Node(Path.GetFileNameWithoutExtension(path), mesh, Matrix4x4.Identity, skin);
                 else Console.WriteLine($"  missing {path}");
             }
             foreach (var slot in Slots)
             {
                 if (!gear.TryGetValue(slot, out var g)) continue;
-                // Most gear has no Miqo'te model: retail draws the Midlander female one, deformed to the
-                // race's skeleton (human.pbd). The deform isn't applied here. UNVERIFIED how far that shows.
-                var path = new[] { race, "0201" }.Select(r => $"chara/equipment/e{g.Model:D4}/model/c{r}e{g.Model:D4}_{slot}.mdl").FirstOrDefault(game.FileExists);
-                if (path is not null) Part(path, g.Variant);
+                // Gear without a model for the race borrows the nearest ancestor race's, deformed to fit.
+                var from = Ancestors(pbd, int.Parse(race)).FirstOrDefault(r => game.FileExists(GearPath(r, g.Model, slot)));
+                if (from == 0) { Console.WriteLine($"  no {slot} e{g.Model:D4}"); continue; }
+                if (from != int.Parse(race)) Console.WriteLine($"  {slot} from c{from:D4}");
+                Part(GearPath(from, g.Model, slot), g.Variant, from);
             }
             Part($"chara/human/c{race}/obj/face/f{face:D4}/model/c{race}f{face:D4}_fac.mdl", 1);
             Part($"chara/human/c{race}/obj/hair/h{hair:D4}/model/c{race}h{hair:D4}_hir.mdl", 1);
@@ -77,6 +83,13 @@ static class Human
             manifest[jobId.ToString()] = name;
         }
         File.WriteAllText(manifestPath, JsonSerializer.Serialize(manifest, new JsonSerializerOptions { WriteIndented = true }));
+    }
+
+    private static string GearPath(int race, int model, string slot) => $"chara/equipment/e{model:D4}/model/c{race:D4}e{model:D4}_{slot}.mdl";
+
+    private static IEnumerable<int> Ancestors(Pbd pbd, int race)
+    {
+        for (var r = race; r != 0; r = pbd.Parent(r)) yield return r;
     }
 
     // chara/xls/charadb/*.est: which partial skeleton a race's face, hair or gear piece uses.
