@@ -31,7 +31,7 @@ static class Arena
         }
 
         var layerSets = new SortedDictionary<string, uint[]>();
-        foreach (var lgbName in new[] { "bg", "planmap", "planevent", "planlive" })
+        foreach (var lgbName in new[] { "bg", "planmap", "planevent", "planlive", "vfx" })
         {
             var lgb = game.GetFile<LgbFile>($"{bgRoot}/level/{lgbName}.lgb");
             if (lgb is null) continue;

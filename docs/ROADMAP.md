@@ -29,7 +29,10 @@
   and the scenery doesn't animate (the rings around the arena stand still). Scenery reaches 130 m
   from the arena centre. Layout effects are exported and play while their layer or map-effect
   group shows; the ones CT's layer holds are short bursts, likely started by the layout's own
-  timelines, which the page doesn't run.
+  timelines, which the page doesn't run. The territory's `vfx.lgb` effects play always: one draws
+  the rim's chain with its crystal shards and the eight shurikens, from a model emitter's own
+  emit points. Vite lists `public/` at start-up: restart it after an extraction adds files, or
+  new textures come back as the HTML page.
 - **VFX.** `web/src/vfx.ts` plays AVFX files (`tools/Extract/Vfx.cs` turns them into JSON and PNG):
   tethers, effects attached to characters, status loops, head markers and VFX-sheet ground
   effects. Frame rate (30), blend modes, billboarding, edge modes, quad size and curve

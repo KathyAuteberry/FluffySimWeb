@@ -148,6 +148,8 @@ class EffectDef {
   readonly textures: string[];
   readonly models: THREE.BufferGeometry[];
   readonly modelVertices: Float32Array[];
+  // A model emitter's own points, each a position and normal: its particles start on them.
+  readonly emitPoints: Float32Array[];
   // The file's own offset and scale for the whole effect, inside its owner's: a circle omen's
   // rings count fiftieths of the radius, a waymark is drawn at 0.8.
   readonly revised: THREE.Matrix4;
@@ -222,10 +224,12 @@ class EffectDef {
     });
     this.textures = all<string>(root, 'Tex');
     this.modelVertices = [];
+    this.emitPoints = [];
     this.models = all<Tree>(root, 'Modl').map((m) => {
       const v = get<{ pos: number[]; nrm: number[]; col: number[]; uv: number[] }>(m, 'VDrw');
       const idx = get<number[]>(m, 'VIdx');
       const g = new THREE.BufferGeometry();
+      this.emitPoints.push(emitPoints(get<string>(m, 'VEmt')));
       if (!v || !idx) { this.modelVertices.push(new Float32Array()); return g; }
       const pos = new Float32Array(v.pos);
       this.modelVertices.push(pos);
@@ -297,7 +301,7 @@ interface EmitterRun {
   binder: BinderDef | null;
   done: boolean;
   emissions: number;
-  pending: { def: ParticleDef; at: number }[];
+  pending: { def: ParticleDef; at: number; point?: number }[];
 }
 
 const quad = new THREE.PlaneGeometry(1, 1);
@@ -359,7 +363,7 @@ export class Effect {
       if (this.stopped) continue;
       for (let i = run.pending.length - 1; i >= 0; i--) {
         if (run.age < run.pending[i].at) continue;
-        if (this.particles.length < MAX_PARTICLES) this.spawn(run.pending[i].def, run, f);
+        if (this.particles.length < MAX_PARTICLES) this.spawn(run.pending[i].def, run, f, run.pending[i].point);
         run.pending.splice(i, 1);
       }
       while (run.age >= run.next) {
@@ -372,8 +376,9 @@ export class Effect {
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const pt = this.particles[i];
       pt.age += step;
-      const emitterGone = pt.emitter.done || this.stopped;
-      if ((pt.life >= 0 && pt.age > pt.life) || (pt.life < 0 && emitterGone)) {
+      // UNVERIFIED: a particle without a lifetime outlives its emitter and ends with the effect;
+      // the arena rim's chain is emitted in the first 60 frames and stays.
+      if ((pt.life >= 0 && pt.age > pt.life) || (pt.life < 0 && this.stopped)) {
         this.group.remove(pt.object); pt.material.map?.dispose(); pt.material.dispose(); this.particles.splice(i, 1); continue;
       }
       this.draw(pt, camera, origin);
@@ -402,7 +407,7 @@ export class Effect {
     }
   }
 
-  // A particle that lives as long as its emitter is created once, not on every interval.
+  // A particle without a lifetime is created once, not on every interval.
   private emit(run: EmitterRun, frame: number): void {
     const count = Math.max(1, Math.round(run.def.count?.value(frame) ?? 1));
     const first = run.emissions++ === 0;
@@ -413,14 +418,20 @@ export class Effect {
       // Distortion maps bend what is behind them (heat haze); the page has no refraction pass,
       // and drawn as colour they make dark slabs.
       if (/\/dist_[^/]*$/.test(this.def.textures[def.texture] ?? '')) continue;
-      for (let n = 0; n < count; n++) run.pending.push({ def, at: run.age + item.delay });
+      // UNVERIFIED: a model emitter with emit points sends its count from every point.
+      const points = run.def.kind === 5 && run.def.model >= 0 ? this.def.emitPoints[run.def.model]?.length / 6 || 0 : 0;
+      for (let n = 0; n < count; n++) {
+        if (points) for (let i = 0; i < points; i++) run.pending.push({ def, at: run.age + item.delay, point: i });
+        else run.pending.push({ def, at: run.age + item.delay });
+      }
     }
   }
 
-  private spawn(def: ParticleDef, run: EmitterRun, frame: number): void {
+  private spawn(def: ParticleDef, run: EmitterRun, frame: number, point?: number): void {
     const origin = new THREE.Vector3();
     const radius = run.def.radius?.value(frame) ?? 0;
-    if (run.def.kind === 3 && radius > 0) origin.randomDirection().multiplyScalar(radius * Math.cbrt(Math.random()));
+    if (point !== undefined) origin.fromArray(this.def.emitPoints[run.def.model], point * 6);
+    else if (run.def.kind === 3 && radius > 0) origin.randomDirection().multiplyScalar(radius * Math.cbrt(Math.random()));
     else if (run.def.kind === 4 && radius > 0) {
       const a = Math.random() * Math.PI * 2;
       origin.set(Math.cos(a) * radius, (Math.random() - 0.5) * (run.def.length?.value(frame) ?? 0), Math.sin(a) * radius);
@@ -571,6 +582,16 @@ function patchMap(material: THREE.MeshBasicMaterial, border: [boolean, boolean] 
 // UNVERIFIED: 0 repeats, 1 clamps, 2 clamps to a clear border (drawn clamped), 3 mirrors.
 function wrapMode(type: number): THREE.Wrapping {
   return type === 0 ? THREE.RepeatWrapping : type === 3 ? THREE.MirroredRepeatWrapping : THREE.ClampToEdgeWrapping;
+}
+
+// Each point is a position, a normal and a packed colour, 28 bytes.
+function emitPoints(base64: string | undefined): Float32Array {
+  if (!base64) return new Float32Array();
+  const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+  const view = new DataView(bytes.buffer);
+  const n = Math.floor(bytes.length / 28), out = new Float32Array(n * 6);
+  for (let i = 0; i < n * 6; i++) out[i] = view.getFloat32(Math.floor(i / 6) * 28 + (i % 6) * 4, true);
+  return out;
 }
 
 function loopFrame(age: number, loop: [number, number]): number {
