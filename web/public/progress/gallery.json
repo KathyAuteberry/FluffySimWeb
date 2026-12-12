@@ -1,0 +1,862 @@
+[
+ {
+  "title": "First light",
+  "shots": [
+   {
+    "file": "shots/2026-12-12-001.webp",
+    "time": "2026-12-12T05:19:18.662Z",
+    "caption": "The very first run: the real FluffySim sim in WebAssembly, casting Crystallize Time on a placeholder disc with capsule bots."
+   },
+   {
+    "file": "shots/2026-12-12-002.webp",
+    "time": "2026-12-12T05:19:38.262Z",
+    "caption": "Same run a moment later, with waymarks, debuff text and the party list already working."
+   },
+   {
+    "file": "shots/2026-12-12-003.webp",
+    "time": "2026-12-12T05:26:24.230Z",
+    "caption": "First real arena geometry from the game files, every layer at once, seen from above."
+   },
+   {
+    "file": "shots/2026-12-12-004.webp",
+    "time": "2026-12-12T05:26:29.758Z",
+    "caption": "Hiding arena layers one by one to find which ones belong to phase 4."
+   },
+   {
+    "file": "shots/2026-12-12-005.webp",
+    "time": "2026-12-12T05:26:34.296Z",
+    "caption": "Fewer layers, the magic-circle floor starting to show through."
+   },
+   {
+    "file": "shots/2026-12-12-006.webp",
+    "time": "2026-12-12T05:28:13.574Z",
+    "caption": "Real status icons and debuffs arrive in the party list."
+   },
+   {
+    "file": "shots/2026-12-12-007.webp",
+    "time": "2026-12-12T05:38:37.757Z",
+    "caption": "The bosses render from game files for the first time, still in their bind pose."
+   },
+   {
+    "file": "shots/2026-12-12-008.webp",
+    "time": "2026-12-12T05:39:01.902Z",
+    "caption": "The menu as it looked on day one."
+   },
+   {
+    "file": "shots/2026-12-12-009.webp",
+    "time": "2026-12-12T05:39:34.356Z",
+    "caption": "A red AoE telegraph under the bosses."
+   },
+   {
+    "file": "shots/2026-12-12-010.webp",
+    "time": "2026-12-12T05:39:40.612Z",
+    "caption": "Close-up of the boss, with the party list's first real icons beside it."
+   }
+  ]
+ },
+ {
+  "title": "Skinned and posed",
+  "shots": [
+   {
+    "file": "shots/2026-12-12-011.webp",
+    "time": "2026-12-12T05:49:27.590Z",
+    "caption": "Skinned, posed models over the grey arena."
+   },
+   {
+    "file": "shots/2026-12-12-012.webp",
+    "time": "2026-12-12T05:49:34.214Z",
+    "caption": "The boss over the capsule party, the arena still grey."
+   },
+   {
+    "file": "shots/2026-12-12-013.webp",
+    "time": "2026-12-12T05:49:36.926Z",
+    "caption": "Zoom on the boss and the capsule party with role labels."
+   },
+   {
+    "file": "shots/2026-12-12-014.webp",
+    "time": "2026-12-12T05:54:05.625Z",
+    "caption": "The player in job gear, seen from behind."
+   },
+   {
+    "file": "shots/2026-12-12-015.webp",
+    "time": "2026-12-12T05:54:09.502Z",
+    "caption": "The first job gear, with stretched spikes from bones the base skeleton lacks."
+   },
+   {
+    "file": "shots/2026-12-12-016.webp",
+    "time": "2026-12-12T05:55:16.781Z",
+    "caption": "Still spiky: the cause turned out to be more than missing bones."
+   },
+   {
+    "file": "shots/2026-12-12-017.webp",
+    "time": "2026-12-12T05:58:08.418Z",
+    "caption": "Fixed: a Dragoon in job gear standing in its idle pose."
+   },
+   {
+    "file": "shots/2026-12-12-018.webp",
+    "time": "2026-12-12T05:58:15.077Z",
+    "caption": "Party, bosses, debuff icons and hourglasses all in one shot."
+   },
+   {
+    "file": "shots/2026-12-12-019.webp",
+    "time": "2026-12-12T05:59:04.931Z",
+    "caption": "Wider view of the whole fight in progress."
+   },
+   {
+    "file": "shots/2026-12-12-020.webp",
+    "time": "2026-12-12T07:41:56.046Z",
+    "caption": "A late-night check while the relay work was going on."
+   }
+  ]
+ },
+ {
+  "title": "Finding phase 4",
+  "shots": [
+   {
+    "file": "shots/2026-12-12-021.webp",
+    "time": "2026-12-12T10:18:31.954Z",
+    "caption": "The player gets a real model and the labels switch to JP role names."
+   },
+   {
+    "file": "shots/2026-12-12-022.webp",
+    "time": "2026-12-12T10:19:35.710Z",
+    "caption": "Head markers show over the bots."
+   },
+   {
+    "file": "shots/2026-12-12-023.webp",
+    "time": "2026-12-12T10:25:32.313Z",
+    "caption": "Hourglasses arrive; the floor still has the phase-1 petal look."
+   },
+   {
+    "file": "shots/2026-12-12-024.webp",
+    "time": "2026-12-12T10:27:30.498Z",
+    "caption": "Testing whether the petals come from a layer or from the floor texture."
+   },
+   {
+    "file": "shots/2026-12-12-025.webp",
+    "time": "2026-12-12T10:28:13.423Z",
+    "caption": "The arena finally looks like P4: the teal tiled Oracle floor and real hourglass models."
+   },
+   {
+    "file": "shots/2026-12-12-026.webp",
+    "time": "2026-12-12T10:36:03.919Z",
+    "caption": "An edge glow at the sim's 20 y boundary, and waymarks with the game's icons."
+   },
+   {
+    "file": "shots/2026-12-12-027.webp",
+    "time": "2026-12-12T11:14:49.788Z",
+    "caption": "The player up close on the teal tiled floor, the boss behind."
+   },
+   {
+    "file": "shots/2026-12-12-028.webp",
+    "time": "2026-12-12T11:59:53.097Z",
+    "caption": "The P4 magic-circle floor, with one model per hourglass."
+   }
+  ]
+ },
+ {
+  "title": "Effects from the game",
+  "shots": [
+   {
+    "file": "shots/2026-12-12-031.webp",
+    "time": "2026-12-12T12:10:41.639Z",
+    "caption": "The first game effect drawing in the effect viewer: a tether with its clock face."
+   },
+   {
+    "file": "shots/2026-12-12-032.webp",
+    "time": "2026-12-12T12:11:37.457Z",
+    "caption": "Chains and glow on the tether after fixing texture edge handling."
+   },
+   {
+    "file": "shots/2026-12-12-033.webp",
+    "time": "2026-12-12T12:12:02.464Z",
+    "caption": "The clock face vanishes when the texture coordinates change."
+   },
+   {
+    "file": "shots/2026-12-12-034.webp",
+    "time": "2026-12-12T12:13:43.296Z",
+    "caption": "A chain link drawing, with stray pale shapes left to hunt down."
+   },
+   {
+    "file": "shots/2026-12-12-037.webp",
+    "time": "2026-12-12T12:14:27.472Z",
+    "caption": "Clock tether in the viewer, almost there."
+   },
+   {
+    "file": "shots/2026-12-12-038.webp",
+    "time": "2026-12-12T12:15:07.436Z",
+    "caption": "The clock face is back, golden this time."
+   },
+   {
+    "file": "shots/2026-12-12-039.webp",
+    "time": "2026-12-12T12:15:24.302Z",
+    "caption": "One pale wedge left to isolate."
+   },
+   {
+    "file": "shots/2026-12-12-041.webp",
+    "time": "2026-12-12T12:16:00.866Z",
+    "caption": "The tether with its lit backdrop."
+   },
+   {
+    "file": "shots/2026-12-12-043.webp",
+    "time": "2026-12-12T12:20:12.478Z",
+    "caption": "Game waymarks on the arena, much too big at first."
+   },
+   {
+    "file": "shots/2026-12-12-044.webp",
+    "time": "2026-12-12T12:21:11.205Z",
+    "caption": "Waymarks at their real size on the black-and-white floor."
+   },
+   {
+    "file": "shots/2026-12-12-045.webp",
+    "time": "2026-12-12T12:21:15.584Z",
+    "caption": "A waymark seen from the arena edge."
+   },
+   {
+    "file": "shots/2026-12-12-046.webp",
+    "time": "2026-12-12T12:21:25.982Z",
+    "caption": "The waymark's spawn flash pillars in the viewer."
+   },
+   {
+    "file": "shots/2026-12-12-047.webp",
+    "time": "2026-12-12T12:27:01.574Z",
+    "caption": "The floor in colour for the first time, with a game omen on it."
+   },
+   {
+    "file": "shots/2026-12-12-048.webp",
+    "time": "2026-12-12T12:27:49.728Z",
+    "caption": "A circle omen drawing at 1 m because its owner's scale wasn't reaching it."
+   },
+   {
+    "file": "shots/2026-12-12-049.webp",
+    "time": "2026-12-12T12:27:58.003Z",
+    "caption": "The same omen at the cast's real radius."
+   },
+   {
+    "file": "shots/2026-12-12-050.webp",
+    "time": "2026-12-12T12:28:11.664Z",
+    "caption": "The omen's edge ring with texture rotation fixed."
+   },
+   {
+    "file": "shots/2026-12-12-051.webp",
+    "time": "2026-12-12T12:29:11.192Z",
+    "caption": "The circle omen filled in."
+   },
+   {
+    "file": "shots/2026-12-12-052.webp",
+    "time": "2026-12-12T12:29:31.890Z",
+    "caption": "The omen rim sitting at the right edge."
+   },
+   {
+    "file": "shots/2026-12-12-053.webp",
+    "time": "2026-12-12T12:30:17.163Z",
+    "caption": "Checking the omen on the real floor during a run."
+   },
+   {
+    "file": "shots/2026-12-12-054.webp",
+    "time": "2026-12-12T12:30:22.898Z",
+    "caption": "The tether clock still working after the texture-coordinate change."
+   },
+   {
+    "file": "shots/2026-12-12-056.webp",
+    "time": "2026-12-12T12:30:52.112Z",
+    "caption": "The tether in the viewer after the change."
+   },
+   {
+    "file": "shots/2026-12-12-057.webp",
+    "time": "2026-12-12T12:40:30.600Z",
+    "caption": "Positioning an emitter at its binder's start point."
+   },
+   {
+    "file": "shots/2026-12-12-059.webp",
+    "time": "2026-12-12T12:41:25.453Z",
+    "caption": "The status clock 2.55 m above the head, rings turning."
+   },
+   {
+    "file": "shots/2026-12-12-060.webp",
+    "time": "2026-12-12T12:43:35.568Z",
+    "caption": "A run with the first round of effects, the floor bright and busy."
+   }
+  ]
+ },
+ {
+  "title": "Your screenshots, round one",
+  "shots": [
+   {
+    "file": "shots/2026-12-12-073.webp",
+    "time": "2026-12-12T12:57:42.074Z",
+    "caption": "The status clock shape matches your screenshot, but faint and small."
+   },
+   {
+    "file": "shots/2026-12-12-075.webp",
+    "time": "2026-12-12T12:58:22.984Z",
+    "caption": "The waymark letter standing upright, high above the base."
+   },
+   {
+    "file": "shots/2026-12-12-076.webp",
+    "time": "2026-12-12T12:58:38.322Z",
+    "caption": "The letter in colour, with a dark rectangle still behind it."
+   },
+   {
+    "file": "shots/2026-12-12-077.webp",
+    "time": "2026-12-12T12:58:48.960Z",
+    "caption": "The rectangle gone."
+   },
+   {
+    "file": "shots/2026-12-12-079.webp",
+    "time": "2026-12-12T12:59:10.351Z",
+    "caption": "A waymark letter and base together."
+   },
+   {
+    "file": "shots/2026-12-12-080.webp",
+    "time": "2026-12-12T13:00:04.817Z",
+    "caption": "The circle omen filling with colour."
+   },
+   {
+    "file": "shots/2026-12-12-081.webp",
+    "time": "2026-12-12T13:00:46.753Z",
+    "caption": "A CT run with the new waymarks and the floor glaring white."
+   },
+   {
+    "file": "shots/2026-12-12-082.webp",
+    "time": "2026-12-12T13:01:34.875Z",
+    "caption": "Another angle on the same run."
+   },
+   {
+    "file": "shots/2026-12-12-083.webp",
+    "time": "2026-12-12T13:28:58.527Z",
+    "caption": "The floor turns cyan using colours read from the game's material files."
+   },
+   {
+    "file": "shots/2026-12-12-084.webp",
+    "time": "2026-12-12T13:29:24.169Z",
+    "caption": "Same floor while the sim crawled at a few frames per second."
+   }
+  ]
+ },
+ {
+  "title": "Clocks, omens and colour",
+  "shots": [
+   {
+    "file": "shots/2026-12-12-088.webp",
+    "time": "2026-12-12T15:57:33.663Z",
+    "caption": "The line omen as a glow in the viewer."
+   },
+   {
+    "file": "shots/2026-12-12-089.webp",
+    "time": "2026-12-12T15:57:38.850Z",
+    "caption": "The line omen at its real 40 m by 10 m size."
+   },
+   {
+    "file": "shots/2026-12-12-090.webp",
+    "time": "2026-12-12T15:58:00.161Z",
+    "caption": "The spell-in-waiting clock in the viewer, rings and all."
+   },
+   {
+    "file": "shots/2026-12-12-091.webp",
+    "time": "2026-12-12T15:58:09.700Z",
+    "caption": "The same clock a moment later in its colours."
+   },
+   {
+    "file": "shots/2026-12-12-093.webp",
+    "time": "2026-12-12T16:03:03.920Z",
+    "caption": "Too bright again: a mask that could only darken made it worse."
+   },
+   {
+    "file": "shots/2026-12-12-094.webp",
+    "time": "2026-12-12T16:03:13.444Z",
+    "caption": "With the light-shaft layers off: the base floor is a teal diamond pattern."
+   },
+   {
+    "file": "shots/2026-12-12-095.webp",
+    "time": "2026-12-12T16:03:23.472Z",
+    "caption": "The same base floor, closer to the edge."
+   },
+   {
+    "file": "shots/2026-12-12-096.webp",
+    "time": "2026-12-12T16:03:34.846Z",
+    "caption": "Materials were shaded twice; the floor washes out to white."
+   },
+   {
+    "file": "shots/2026-12-12-097.webp",
+    "time": "2026-12-12T16:04:10.653Z",
+    "caption": "Fixed double shading: the busy teal floor is back."
+   },
+   {
+    "file": "shots/2026-12-12-098.webp",
+    "time": "2026-12-12T16:04:24.732Z",
+    "caption": "Hourglasses and bosses on the teal floor."
+   }
+  ]
+ },
+ {
+  "title": "Scenery",
+  "shots": [
+   {
+    "file": "shots/2026-12-12-100.webp",
+    "time": "2026-12-12T16:13:37.973Z",
+    "caption": "Layout effects placed around the arena for the first time."
+   },
+   {
+    "file": "shots/2026-12-12-101.webp",
+    "time": "2026-12-12T16:14:24.646Z",
+    "caption": "All layout effects hidden by the layer filter."
+   },
+   {
+    "file": "shots/2026-12-12-102.webp",
+    "time": "2026-12-12T16:15:16.018Z",
+    "caption": "The eight CT scenery effects switched on."
+   },
+   {
+    "file": "shots/2026-12-12-103.webp",
+    "time": "2026-12-12T16:17:31.309Z",
+    "caption": "Large runic rings stand around the arena."
+   },
+   {
+    "file": "shots/2026-12-12-114.webp",
+    "time": "2026-12-12T16:30:24.996Z",
+    "caption": "The end of a run: the floor turns blue and purple, and the fight is cleared."
+   },
+   {
+    "file": "shots/2026-12-12-115.webp",
+    "time": "2026-12-12T16:30:55.583Z",
+    "caption": "Looking for the arena barrier from the floor."
+   },
+   {
+    "file": "shots/2026-12-12-116.webp",
+    "time": "2026-12-12T16:32:17.390Z",
+    "caption": "Everything placed near the rim, checked layer by layer."
+   },
+   {
+    "file": "shots/2026-12-12-117.webp",
+    "time": "2026-12-12T16:36:13.333Z",
+    "caption": "The rim effects playing but drawing nothing yet."
+   },
+   {
+    "file": "shots/2026-12-12-118.webp",
+    "time": "2026-12-12T16:36:23.802Z",
+    "caption": "Looking at the rim from the party's side."
+   },
+   {
+    "file": "shots/2026-12-12-119.webp",
+    "time": "2026-12-12T16:37:54.912Z",
+    "caption": "The chain ring spawned around the edge."
+   },
+   {
+    "file": "shots/2026-12-12-120.webp",
+    "time": "2026-12-12T16:38:13.714Z",
+    "caption": "Pointing the camera at the ring."
+   },
+   {
+    "file": "shots/2026-12-12-121.webp",
+    "time": "2026-12-12T16:38:20.567Z",
+    "caption": "The ring's models without their textures."
+   },
+   {
+    "file": "shots/2026-12-12-122.webp",
+    "time": "2026-12-12T16:38:27.544Z",
+    "caption": "A debug cone over the player while hunting the ring's textures."
+   },
+   {
+    "file": "shots/2026-12-12-125.webp",
+    "time": "2026-12-12T16:39:07.069Z",
+    "caption": "Crystal shards forced to a plain material along the rim."
+   },
+   {
+    "file": "shots/2026-12-12-126.webp",
+    "time": "2026-12-12T16:39:22.067Z",
+    "caption": "The shards seen against the dark background."
+   },
+   {
+    "file": "shots/2026-12-12-128.webp",
+    "time": "2026-12-12T16:39:46.901Z",
+    "caption": "Shards along the rim with the textures still missing."
+   },
+   {
+    "file": "shots/2026-12-12-129.webp",
+    "time": "2026-12-12T16:40:58.257Z",
+    "caption": "The chain-and-crystal ring at the rim, as in your screenshots."
+   },
+   {
+    "file": "shots/2026-12-12-130.webp",
+    "time": "2026-12-12T16:42:15.765Z",
+    "caption": "Eight shurikens sit evenly around the rim."
+   },
+   {
+    "file": "shots/2026-12-12-131.webp",
+    "time": "2026-12-12T16:42:22.624Z",
+    "caption": "The chain, crystal shards and shurikens on the rim."
+   },
+   {
+    "file": "shots/2026-12-12-132.webp",
+    "time": "2026-12-12T16:45:09.260Z",
+    "caption": "The ring reads well in the foreground; the MT is a Miqo'te in red-and-black gear."
+   },
+   {
+    "file": "shots/2026-12-12-133.webp",
+    "time": "2026-12-12T16:45:12.520Z",
+    "caption": "The party lined up under the boss's wings."
+   },
+   {
+    "file": "shots/2026-12-12-134.webp",
+    "time": "2026-12-12T16:45:18.642Z",
+    "caption": "A wing filling the screen while I tried to frame a portrait."
+   },
+   {
+    "file": "shots/2026-12-12-135.webp",
+    "time": "2026-12-12T16:45:24.389Z",
+    "caption": "The party in full, bosses hidden."
+   }
+  ]
+ },
+ {
+  "title": "Polish",
+  "shots": [
+   {
+    "file": "shots/2026-12-12-136.webp",
+    "time": "2026-12-12T17:22:18.466Z",
+    "caption": "A clean start: only the rim's three effects play."
+   },
+   {
+    "file": "shots/2026-12-12-137.webp",
+    "time": "2026-12-12T17:23:55.238Z",
+    "caption": "The start of CT on the teal floor."
+   },
+   {
+    "file": "shots/2026-12-12-138.webp",
+    "time": "2026-12-12T17:24:50.999Z",
+    "caption": "A diagonal shuriken now faces the centre."
+   },
+   {
+    "file": "shots/2026-12-12-139.webp",
+    "time": "2026-12-12T17:24:56.187Z",
+    "caption": "The shuriken flat to the chain."
+   },
+   {
+    "file": "shots/2026-12-12-140.webp",
+    "time": "2026-12-12T17:25:49.850Z",
+    "caption": "The Tidal Light omen: the right size, invisible on the bright floor."
+   },
+   {
+    "file": "shots/2026-12-12-141.webp",
+    "time": "2026-12-12T17:26:01.594Z",
+    "caption": "Tidal Light from the top."
+   },
+   {
+    "file": "shots/2026-12-12-142.webp",
+    "time": "2026-12-12T17:26:15.590Z",
+    "caption": "The Exaline omen in the viewer."
+   },
+   {
+    "file": "shots/2026-12-12-144.webp",
+    "time": "2026-12-12T17:26:54.772Z",
+    "caption": "The Exaline's glowing strip."
+   },
+   {
+    "file": "shots/2026-12-12-145.webp",
+    "time": "2026-12-12T17:27:39.967Z",
+    "caption": "Three edges of the Exaline gradient."
+   },
+   {
+    "file": "shots/2026-12-12-146.webp",
+    "time": "2026-12-12T17:29:03.063Z",
+    "caption": "A filled circle omen in the viewer."
+   },
+   {
+    "file": "shots/2026-12-12-147.webp",
+    "time": "2026-12-12T17:30:17.627Z",
+    "caption": "The clock's rings drawn as wide ellipses."
+   },
+   {
+    "file": "shots/2026-12-12-148.webp",
+    "time": "2026-12-12T17:30:39.010Z",
+    "caption": "The clock over the player's head in a run."
+   },
+   {
+    "file": "shots/2026-12-12-149.webp",
+    "time": "2026-12-12T17:31:01.964Z",
+    "caption": "The clock's gears and hands on their own."
+   },
+   {
+    "file": "shots/2026-12-12-151.webp",
+    "time": "2026-12-12T17:31:29.635Z",
+    "caption": "The rings as 3 to 4 m circles."
+   },
+   {
+    "file": "shots/2026-12-12-152.webp",
+    "time": "2026-12-12T17:32:56.581Z",
+    "caption": "The clock without the dark disc behind it."
+   },
+   {
+    "file": "shots/2026-12-12-153.webp",
+    "time": "2026-12-12T17:33:19.031Z",
+    "caption": "The clock in a run, hands and rings in place."
+   }
+  ]
+ },
+ {
+  "title": "Bots that look like people",
+  "shots": [
+   {
+    "file": "shots/2026-12-12-154.webp",
+    "time": "2026-12-12T17:38:12.955Z",
+    "caption": "Bots' gear borrowed from the nearest race and fitted to the Miqo'te body."
+   },
+   {
+    "file": "shots/2026-12-12-155.webp",
+    "time": "2026-12-12T17:38:19.185Z",
+    "caption": "The Paladin whole, feet included."
+   },
+   {
+    "file": "shots/2026-12-12-156.webp",
+    "time": "2026-12-12T17:38:24.574Z",
+    "caption": "Scholar with a proper female body."
+   },
+   {
+    "file": "shots/2026-12-12-157.webp",
+    "time": "2026-12-12T17:38:25.145Z",
+    "caption": "Another bot from behind."
+   },
+   {
+    "file": "shots/2026-12-12-158.webp",
+    "time": "2026-12-12T17:38:29.181Z",
+    "caption": "A bot's face reads as a face, colours still untinted."
+   },
+   {
+    "file": "shots/2026-12-12-159.webp",
+    "time": "2026-12-12T17:40:21.600Z",
+    "caption": "The Tidal Light band in a run."
+   },
+   {
+    "file": "shots/2026-12-12-160.webp",
+    "time": "2026-12-12T17:41:19.133Z",
+    "caption": "The band spans 10 m between two glowing edges."
+   },
+   {
+    "file": "shots/2026-12-12-161.webp",
+    "time": "2026-12-12T17:42:07.837Z",
+    "caption": "Both edges of the band."
+   },
+   {
+    "file": "shots/2026-12-12-162.webp",
+    "time": "2026-12-12T17:42:46.717Z",
+    "caption": "The first 10 m strip at the west of the arena, 40 m long."
+   },
+   {
+    "file": "shots/2026-12-12-163.webp",
+    "time": "2026-12-12T17:44:36.500Z",
+    "caption": "Skin colour read from the game's colour table."
+   },
+   {
+    "file": "shots/2026-12-12-164.webp",
+    "time": "2026-12-12T17:46:22.082Z",
+    "caption": "Hair with a colour, suspiciously pale."
+   },
+   {
+    "file": "shots/2026-12-12-165.webp",
+    "time": "2026-12-12T17:47:29.162Z",
+    "caption": "Natural skin tones on a bot's face and hands."
+   },
+   {
+    "file": "shots/2026-12-12-166.webp",
+    "time": "2026-12-12T17:47:36.188Z",
+    "caption": "A White Mage from close up."
+   },
+   {
+    "file": "shots/2026-12-12-167.webp",
+    "time": "2026-12-12T17:47:59.113Z",
+    "caption": "A bot next to a leftover capsule placeholder."
+   },
+   {
+    "file": "shots/2026-12-12-168.webp",
+    "time": "2026-12-12T17:48:28.087Z",
+    "caption": "A hourglass from below."
+   },
+   {
+    "file": "shots/2026-12-12-169.webp",
+    "time": "2026-12-12T18:05:56.664Z",
+    "caption": "A bot under a floating waymark letter."
+   }
+  ]
+ },
+ {
+  "title": "Targeting and multiplayer",
+  "shots": [
+   {
+    "file": "shots/2026-12-12-170.webp",
+    "time": "2026-12-12T18:07:13.007Z",
+    "caption": "Tab targets the Usurper: name, HP and her Crystallize Time cast."
+   },
+   {
+    "file": "shots/2026-12-12-171.webp",
+    "time": "2026-12-12T18:25:09.492Z",
+    "caption": "The page running only from assets the browser extracted itself."
+   },
+   {
+    "file": "shots/2026-12-12-172.webp",
+    "time": "2026-12-12T18:33:40.765Z",
+    "caption": "A second browser tab joins as a peer and draws the host's fight."
+   }
+  ]
+ },
+ {
+  "title": "The blue floor",
+  "shots": [
+   {
+    "file": "shots/2026-12-12-173.webp",
+    "time": "2026-12-12T21:40:48.072Z",
+    "caption": "The floor was washed-out cyan where retail is deep blue."
+   },
+   {
+    "file": "shots/2026-12-12-174.webp",
+    "time": "2026-12-12T21:41:11.431Z",
+    "caption": "Pinned top-down to measure the floor."
+   },
+   {
+    "file": "shots/2026-12-12-175.webp",
+    "time": "2026-12-12T21:41:33.476Z",
+    "caption": "Top-down with a layer off."
+   },
+   {
+    "file": "shots/2026-12-12-176.webp",
+    "time": "2026-12-12T21:41:39.069Z",
+    "caption": "The outer rim alone."
+   },
+   {
+    "file": "shots/2026-12-12-178.webp",
+    "time": "2026-12-12T21:42:16.069Z",
+    "caption": "Everything except the base layers."
+   },
+   {
+    "file": "shots/2026-12-12-179.webp",
+    "time": "2026-12-12T21:42:19.857Z",
+    "caption": "The circle ornaments drawn bright white."
+   },
+   {
+    "file": "shots/2026-12-12-181.webp",
+    "time": "2026-12-12T21:43:15.688Z",
+    "caption": "Testing the floor without its glow."
+   },
+   {
+    "file": "shots/2026-12-12-182.webp",
+    "time": "2026-12-12T21:47:42.858Z",
+    "caption": "Global lights down: the dark ring ornaments show through."
+   },
+   {
+    "file": "shots/2026-12-12-183.webp",
+    "time": "2026-12-12T21:47:49.364Z",
+    "caption": "A stronger spotlight: the floor turns blue."
+   },
+   {
+    "file": "shots/2026-12-12-184.webp",
+    "time": "2026-12-12T21:48:21.658Z",
+    "caption": "Too strong: the additive layers saturate."
+   },
+   {
+    "file": "shots/2026-12-12-185.webp",
+    "time": "2026-12-12T21:48:40.690Z",
+    "caption": "Royal blue instead of teal."
+   },
+   {
+    "file": "shots/2026-12-12-187.webp",
+    "time": "2026-12-12T21:49:20.704Z",
+    "caption": "Additive layers at half strength."
+   },
+   {
+    "file": "shots/2026-12-12-188.webp",
+    "time": "2026-12-12T21:49:57.772Z",
+    "caption": "The base floor alone, with its bright squares."
+   },
+   {
+    "file": "shots/2026-12-12-189.webp",
+    "time": "2026-12-12T21:50:42.436Z",
+    "caption": "The arena in its own render pass, lit by its layout spotlights."
+   },
+   {
+    "file": "shots/2026-12-12-190.webp",
+    "time": "2026-12-12T21:50:47.688Z",
+    "caption": "The light-shaft layers drawn unlit."
+   },
+   {
+    "file": "shots/2026-12-12-191.webp",
+    "time": "2026-12-12T21:52:21.221Z",
+    "caption": "A dark floor: no spotlight had reached it yet."
+   },
+   {
+    "file": "shots/2026-12-12-192.webp",
+    "time": "2026-12-12T21:52:52.492Z",
+    "caption": "The final CT floor: royal blue with faint cyan lines."
+   }
+  ]
+ },
+ {
+  "title": "Faces",
+  "shots": [
+   {
+    "file": "shots/2026-12-12-193.webp",
+    "time": "2026-12-12T21:53:27.727Z",
+    "caption": "Before: a bot's face dark grey with a blue band under the eyes."
+   },
+   {
+    "file": "shots/2026-12-12-194.webp",
+    "time": "2026-12-12T21:53:31.849Z",
+    "caption": "Closer: the face-paint band and white crescents under the eyes."
+   },
+   {
+    "file": "shots/2026-12-12-195.webp",
+    "time": "2026-12-12T21:54:28.549Z",
+    "caption": "The blue band gone; the white crescents remain."
+   },
+   {
+    "file": "shots/2026-12-12-196.webp",
+    "time": "2026-12-12T21:54:36.241Z",
+    "caption": "Zoom on the eyes before fixing lashes."
+   },
+   {
+    "file": "shots/2026-12-12-197.webp",
+    "time": "2026-12-12T21:54:42.443Z",
+    "caption": "The same face with the lashes hidden."
+   },
+   {
+    "file": "shots/2026-12-12-199.webp",
+    "time": "2026-12-12T21:55:26.006Z",
+    "caption": "The flat lash plates covering the eyes."
+   },
+   {
+    "file": "shots/2026-12-12-200.webp",
+    "time": "2026-12-12T21:56:12.468Z",
+    "caption": "The face lighting changes as the bot turns."
+   },
+   {
+    "file": "shots/2026-12-12-203.webp",
+    "time": "2026-12-12T21:56:36.915Z",
+    "caption": "A close look at the eye and the white rim under it."
+   },
+   {
+    "file": "shots/2026-12-12-204.webp",
+    "time": "2026-12-12T21:56:43.564Z",
+    "caption": "Occlusion fixed: before and after."
+   },
+   {
+    "file": "shots/2026-12-12-206.webp",
+    "time": "2026-12-12T21:58:47.997Z",
+    "caption": "With brighter fill and a camera light, the face reads peach."
+   },
+   {
+    "file": "shots/2026-12-12-207.webp",
+    "time": "2026-12-12T21:58:54.863Z",
+    "caption": "Real lashes and brows, hair with strands."
+   },
+   {
+    "file": "shots/2026-12-12-208.webp",
+    "time": "2026-12-12T21:59:00.828Z",
+    "caption": "After: the finished face."
+   },
+   {
+    "file": "shots/2026-12-12-209.webp",
+    "time": "2026-12-12T21:59:15.492Z",
+    "caption": "The whole arena with the new lighting and faces."
+   }
+  ]
+ }
+]

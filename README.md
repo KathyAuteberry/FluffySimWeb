@@ -92,3 +92,9 @@ committed, published or bundled. A public build would ask each user to run the e
 against their own install, or point the page at their game folder.
 
 See [docs/ROADMAP.md](docs/ROADMAP.md) for status, known gaps and next steps.
+
+## Development progress gallery
+
+`web/public/progress/` is a page of screenshots from development, linked from the menu. To add
+shots, put them in `shots/` as WebP (named `<date>-<n>.webp`) and add them to `gallery.json`, which
+lists chapters in order, each with its shots (`file`, ISO `time`, one-sentence `caption`).

@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>FluffySim Web · Development progress</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #0d1020; color: #e8ecf5; font: 15px/1.45 "Segoe UI", system-ui, sans-serif; }
+  header { padding: 48px 24px 20px; max-width: 1280px; margin: 0 auto; }
+  header a { color: #8fa6ff; text-decoration: none; font-size: 13px; }
+  header a:hover { text-decoration: underline; }
+  h1 { margin: 14px 0 6px; font-size: 34px; letter-spacing: -.01em; }
+  h1 span { color: #ffb86b; }
+  header p { margin: 0; color: #99a3c0; max-width: 640px; }
+  #stats { margin-top: 10px; font-size: 13px; color: #6f7a9c; }
+  nav { position: sticky; top: 0; z-index: 2; background: #0d1020e8; backdrop-filter: blur(6px);
+    border-bottom: 1px solid #1f2640; }
+  nav div { max-width: 1280px; margin: 0 auto; padding: 8px 24px; display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
+  nav a { flex: none; color: #b9c4e6; text-decoration: none; font-size: 12px; padding: 4px 10px;
+    border: 1px solid #2c3558; border-radius: 99px; white-space: nowrap; }
+  nav a:hover, nav a.on { border-color: #ffb86b; color: #ffd9ad; }
+  main { max-width: 1280px; margin: 0 auto; padding: 0 24px 80px; }
+  section { position: relative; padding: 34px 0 0 26px; border-left: 2px solid #232b4a; margin-left: 6px; }
+  section::before { content: ""; position: absolute; left: -8px; top: 42px; width: 14px; height: 14px; border-radius: 50%;
+    background: #0d1020; border: 2px solid #ffb86b; }
+  section h2 { margin: 0; font-size: 20px; }
+  section .when { color: #6f7a9c; font-size: 12px; margin: 2px 0 14px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
+  figure { margin: 0; background: #151a2e; border: 1px solid #252e50; border-radius: 8px;
+    overflow: hidden; cursor: zoom-in; transition: border-color .15s, transform .15s; }
+  figure:hover { border-color: #4d5d99; transform: translateY(-2px); }
+  figure img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: contain; background: #0a0c18; }
+  figcaption { padding: 8px 10px 10px; font-size: 13px; color: #cdd5ee; }
+  figcaption time { display: block; font-size: 11px; color: #6f7a9c; margin-bottom: 2px; font-variant-numeric: tabular-nums; }
+  #box { position: fixed; inset: 0; z-index: 10; background: #05060ef2; display: none; flex-direction: column;
+    align-items: center; justify-content: center; padding: 24px 70px; }
+  #box.open { display: flex; }
+  #box img { max-width: 100%; max-height: calc(100vh - 120px); border-radius: 6px; box-shadow: 0 10px 50px #000; }
+  #box p { margin: 14px 0 0; max-width: 820px; text-align: center; color: #dfe6ff; }
+  #box p small { display: block; color: #6f7a9c; margin-top: 3px; }
+  #box button { position: absolute; background: #151a2ecc; color: #fff; border: 1px solid #3b4670; border-radius: 50%;
+    width: 44px; height: 44px; font-size: 20px; cursor: pointer; }
+  #box button:hover { border-color: #ffb86b; }
+  #prev { left: 14px; top: 50%; } #next { right: 14px; top: 50%; } #close { right: 14px; top: 14px; }
+  footer { text-align: center; color: #4d5778; font-size: 12px; padding-bottom: 40px; }
+</style>
+</head>
+<body>
+<header>
+  <a href="../">← Back to the simulator</a>
+  <h1>FluffySim <span>Web</span> · development progress</h1>
+  <p>Every screenshot taken while building the browser port, oldest first: from capsules on a flat disc
+    to the real arena, effects and party. Click any shot to see it full size.</p>
+  <div id="stats"></div>
+</header>
+<nav><div id="chapters"></div></nav>
+<main id="gallery"></main>
+<footer>Screenshots from development builds. FINAL FANTASY XIV © SQUARE ENIX.</footer>
+<div id="box" role="dialog" aria-modal="true">
+  <button id="close" title="Close (Esc)">✕</button>
+  <button id="prev" title="Previous (←)">‹</button>
+  <button id="next" title="Next (→)">›</button>
+  <img alt="" />
+  <p></p>
+</div>
+<script type="module">
+const chapters = await (await fetch('gallery.json')).json();
+const fmt = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+const day = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
+const all = [];
+const main = document.getElementById('gallery');
+const nav = document.getElementById('chapters');
+const esc = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+
+chapters.forEach((ch, ci) => {
+  const id = 'c' + ci;
+  const first = new Date(ch.shots[0].time), last = new Date(ch.shots.at(-1).time);
+  const span = day.format(first) === day.format(last) ? day.format(first) : `${day.format(first)} – ${day.format(last)}`;
+  const sec = document.createElement('section');
+  sec.id = id;
+  sec.innerHTML = `<h2>${esc(ch.title)}</h2><div class="when">${span} · ${ch.shots.length} shots</div><div class="grid"></div>`;
+  const grid = sec.querySelector('.grid');
+  for (const s of ch.shots) {
+    const i = all.push(s) - 1;
+    const f = document.createElement('figure');
+    f.innerHTML = `<img loading="lazy" src="${s.file}" alt="${esc(s.caption)}"><figcaption><time>${fmt.format(new Date(s.time))}</time>${esc(s.caption)}</figcaption>`;
+    f.onclick = () => show(i);
+    grid.append(f);
+  }
+  main.append(sec);
+  const a = document.createElement('a');
+  a.href = '#' + id; a.textContent = ch.title;
+  nav.append(a);
+});
+document.getElementById('stats').textContent =
+  `${all.length} screenshots · ${day.format(new Date(all[0].time))} to ${day.format(new Date(all.at(-1).time))}`;
+
+const links = [...nav.children];
+const io = new IntersectionObserver(es => {
+  for (const e of es) if (e.isIntersecting) links.forEach(l => l.classList.toggle('on', l.hash === '#' + e.target.id));
+}, { rootMargin: '-40% 0px -55% 0px' });
+document.querySelectorAll('section').forEach(s => io.observe(s));
+
+const box = document.getElementById('box'), img = box.querySelector('img'), cap = box.querySelector('p');
+let at = 0;
+function show(i) {
+  at = (i + all.length) % all.length;
+  const s = all[at];
+  img.src = s.file; img.alt = s.caption;
+  cap.innerHTML = `${esc(s.caption)}<small>${fmt.format(new Date(s.time))} · ${at + 1} / ${all.length}</small>`;
+  box.classList.add('open');
+}
+const close = () => box.classList.remove('open');
+document.getElementById('prev').onclick = e => { e.stopPropagation(); show(at - 1); };
+document.getElementById('next').onclick = e => { e.stopPropagation(); show(at + 1); };
+document.getElementById('close').onclick = close;
+box.onclick = e => { if (e.target === box) close(); };
+addEventListener('keydown', e => {
+  if (!box.classList.contains('open')) return;
+  if (e.key === 'Escape') close();
+  else if (e.key === 'ArrowLeft') show(at - 1);
+  else if (e.key === 'ArrowRight') show(at + 1);
+});
+</script>
+</body>
+</html>
