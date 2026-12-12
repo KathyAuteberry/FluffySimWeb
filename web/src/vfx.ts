@@ -199,7 +199,7 @@ class EffectDef {
         // status clock's dark crystal is a faint glow in game, not an opaque purple ball).
         additive: rmt !== 0 || num(p, 'PrVT') === Kind.LightModel,
         // Rotation bases: 5 screen, 6 camera, 7 move-direction and 9 tree billboards face the
-        // camera; 4 and 8 turn only about Y to face it; the rest follow the world.
+        // camera; 4 and 8 turn only about Y (see draw); the rest follow the world.
         billboard: [5, 6, 7, 9].includes(rbdt),
         axisY: rbdt === 4 || rbdt === 8,
         life: num(life, 'Val', -1), lifeRandom: num(life, 'ValR'),
@@ -290,6 +290,7 @@ interface Particle {
   def: ParticleDef;
   age: number; life: number;
   origin: THREE.Vector3;
+  onPoint: boolean;
   emitter: EmitterRun;
   object: THREE.Object3D;
   material: THREE.MeshBasicMaterial;
@@ -456,7 +457,7 @@ export class Effect {
     object.renderOrder = def.priority; // Higher draw priority draws later, over the rest.
     this.group.add(object);
     const life = def.life >= 0 ? def.life + def.lifeRandom * Math.random() : -1;
-    this.particles.push({ def, age: 0, life, origin, emitter: run, object, material });
+    this.particles.push({ def, age: 0, life, origin, onPoint: point !== undefined, emitter: run, object, material });
   }
 
   private makeObject(def: ParticleDef, material: THREE.MeshBasicMaterial): THREE.Object3D {
@@ -509,7 +510,11 @@ export class Effect {
       o.quaternion.copy(camera.quaternion).multiply(pt.emitter.rotation).multiply(q1.setFromEuler(e1.set(rot.x, rot.y, rot.z)));
     } else {
       o.quaternion.copy(q2);
-      if (def.axisY) {
+      // UNVERIFIED: on a model's emit points these face the emitter's centre instead of the camera
+      // (the arena rim's shurikens show their face to the middle of the arena, wherever you stand).
+      if (def.axisY && pt.onPoint) {
+        if (pt.origin.x || pt.origin.z) o.quaternion.multiply(q1.setFromAxisAngle(UP, Math.atan2(pt.origin.x, pt.origin.z)));
+      } else if (def.axisY) {
         camera.getWorldPosition(v8).sub(world);
         o.quaternion.premultiply(q1.setFromAxisAngle(UP, Math.atan2(v8.x, v8.z)));
       }
