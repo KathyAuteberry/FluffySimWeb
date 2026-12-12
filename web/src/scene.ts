@@ -144,6 +144,9 @@ export class SceneView {
           const r = await fetch(`${import.meta.env.BASE_URL}assets/territory/${territory}/effects.json`);
           if (r.ok && (r.headers.get('content-type') ?? '').includes('json'))
             for (const e of await r.json() as SceneryEffect[]) {
+              // An effect inside a shared group plays when the group's own timeline starts it (a
+              // phase change, a gimmick); the page runs none, so only the loose ones play.
+              if (e.name.split('|')[2] !== '0') continue;
               // A placeholder named like the models, so the layer filter shows or hides it with them.
               const node = new THREE.Object3D();
               node.name = THREE.PropertyBinding.sanitizeNodeName(e.name);
