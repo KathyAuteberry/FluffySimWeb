@@ -5,7 +5,9 @@
 | Area | State |
 |---|---|
 | Simulation | FluffySim's own `Game`/`ScenarioSession` in WebAssembly; Mana strat clears with autopilot (seed 7, Succeeded at t≈80.6) |
-| Player | Any seat, WASD movement at 6 y/s, autopilot toggle, pause, restart, seeds |
+| Player | Any seat; Standard (character-based) or Legacy (camera-based) movement at 6 y/s; autopilot toggle, pause, restart, seeds |
+| Frame rate | 90–170 fps on the dev machine through the whole run: sim step ~1–2 ms (FluffySim's own tick ~0.4 ms), render ~4–7 ms at ~230 draw calls and ~600k triangles |
+| Asset dump | `tools/Dump` runs all 134 catalog scenarios headless (every strat clears) and lists the assets each one uses |
 | Arena | Real FRU geometry and textures from the territory's LGB/SGB layout, per-phase layers hidden |
 | Bosses and NPCs | Usurper, Oracle, Gaia, drachen and the rest as skinned models with idle/death animations |
 | Party | Hyur per job in the job's top-level gear, idle and run animations |
@@ -30,6 +32,14 @@
   knockback or jump motion.
 - **Sheets** come from FluffySim's pinned xivapi download, not the local install.
 - **Sound and BGM** not played.
+- **Movement feel.** Standard's backpedal speed (40% of run) and keyboard turn rate (180°/s) are
+  UNVERIFIED; Standard's optional camera snap-behind isn't modelled; the camera can't be turned
+  from the keyboard yet.
+- **Render cost.** Each mesh is its own draw call; the arena could be merged per material if
+  weaker machines fall short of 60 fps.
+- **Dump coverage.** It records what the sim tells the client. What the client derives on its own
+  (an action's animation timeline and its VFX, a status's loop VFX, ModelChara files) has to be
+  resolved from sheets by the extractor; only BNpc models, party jobs, the arena and icons are so far.
 - **Hotbars and actions.** The player can only move. FluffySim's local actions (sprint, knockback
   immunity, …) aren't wired up yet.
 
@@ -53,11 +63,18 @@
 The page already speaks the multiplayer wire format: it receives the same `GamePacket` stream an
 in-game peer applies. Two pieces are missing:
 
-- **Browser transport.** `RelayClient` authenticates with custom HTTP headers
-  (`X-AnoMech-Relay-Token`, `X-AnoMech-Peer-Secret`, `X-AnoMech-Protocol`). Browsers can't set
-  headers on a WebSocket handshake, so the relay would need to accept the same values another way
-  (query string or `Sec-WebSocket-Protocol`). That is a change to FluffySim's relay and needs the
-  owner's go-ahead.
+- **Browser transport.** A browser can open an ordinary WebSocket to the relay, but the relay
+  refuses it twice over, both in `AnoMech.Relay/Server/RelayServer.cs`:
+  1. it answers 403 to any handshake that carries an `Origin` header, deliberately, to keep
+     arbitrary web pages out. Every browser WebSocket sends `Origin` and a page can't remove it;
+  2. it reads the protocol version, peer secret and optional access token from custom
+     `X-AnoMech-*` headers, which the browser WebSocket API can't set.
+
+  The fix is in the relay server only (the plugin keeps connecting as it does): accept an
+  `Origin` from an allow-list (the FluffySimWeb site, plus `http://localhost:5173` for
+  development), and for those connections take the same three values from the
+  `Sec-WebSocket-Protocol` list, which `new WebSocket(url, protocols)` can set. The running relay
+  then needs redeploying. Both are changes outside this repository and need the owner's go-ahead.
 - **Peer mode in the page.** As a peer the page skips its own sim and applies received packets
   (the `PeerNatives` path), sending its own pose each tick. As host it runs the sim and
   broadcasts, as the plugin does.

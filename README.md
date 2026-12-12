@@ -17,6 +17,10 @@ The first scenario is **FRU › Crystallize Time** (the FluffySim Native one, Ma
    PacketRecorder over Natives         statuses, omens, VFX, tethers, waymarks
    Game / ScenarioSession              + the GamePacket stream multiplayer peers get
         ▲
+ tools/Dump (same sources, native .NET) ──► web/public/data/dump: per scenario, every asset id
+   runs each scenario headless with bots     and path its packet stream names
+        │
+        ▼
  tools/Extract (C#, Lumina) ──► web/public/assets: arena.glb, bnpc/*.glb, humans/*.glb, icons
    reads your sqpack                    (skinned and animated glTF)
 ```
@@ -25,11 +29,19 @@ The first scenario is **FRU › Crystallize Time** (the FluffySim Native one, Ma
   they are, against the Dalamud reference assemblies. The game is replaced by FluffySim's own
   headless test fakes (`FakeGame`), the same ones `ScenarioCatalogTests` uses. Nothing in
   FluffySim is changed or forked: a FluffySim update is a rebuild.
-- **Page.** `web/` calls `Frame(dt, move, facing)` once per animation frame and draws the result.
-  The page holds no sim state. Player input walks the local seat (WASD, camera-relative).
+- **Page.** Everything runs in the browser tab: the sim is .NET compiled to WebAssembly, not a
+  server or the plugin. `web/` calls `Frame(dt, move, facing)` once per animation frame and draws
+  the result; the page holds no sim state. Player input walks the local seat with either of
+  FFXIV's movement types, Standard (character-based) or Legacy (camera-based). F3 shows the frame
+  rate and what each stage costs.
 - **Packets.** FluffySim's multiplayer `PacketRecorder` is installed over the fakes, so the page
   receives exactly the `GamePacket` stream an in-game peer receives. Tethers and lock-on markers
   are already drawn from it. That is also the way web↔game multiplayer will run (see roadmap).
+- **Dump.** `tools/Dump` compiles the same sources natively and runs every catalog scenario with
+  bots in all seats (all 134 scenarios, every strat, in about 15 seconds). It records the packet
+  stream and harvests the ids and paths in it: BNpcBase, actions, statuses, tethers, lock-ons,
+  party signs, VFX, map effects, BGM, territory and party jobs. `tools/Extract dump` turns that
+  list into the files to extract, so a new scenario needs no hand-written asset list.
 - **Assets.** `tools/Extract` reads the game install with Lumina and writes glTF. It has its
   own MDL reader (Lumina's fails on current character models), a Havok tagfile reader with a
   spline-compressed animation decoder for skeletons and animations, colour-table baking for gear,
@@ -53,7 +65,7 @@ tools/sync-sim.sh
 ```
 
 ```bash
-tools/extract-fru.sh
+tools/extract.sh
 ```
 
 ```bash
@@ -61,14 +73,15 @@ cd web && npm install && npm run dev
 ```
 
 Open http://localhost:5173. `?autostart=1&autopilot=1&seed=7` starts straight into a run with a
-bot in your seat. In the page: WASD move, drag to look, wheel zoom, Space pause, Enter restart,
-Esc menu.
+bot in your seat; `&perf=1` opens the frame-rate readout and `&movement=legacy` picks the
+movement type (also in the menu, remembered). Space pause, Enter restart, Esc menu, F3 frame rate.
 
 - `sync-sheets.sh` copies the game sheets the sim reads from FluffySim's pinned test download
   (run FluffySim's Debug tests once first).
-- `sync-sim.sh` builds the WebAssembly sim (Debug) into `web/public/_framework`.
-- `extract-fru.sh` writes the arena, models and icons into `web/public/assets`. It takes a few
-  minutes; the arena alone is ~80 MB.
+- `sync-sim.sh` builds the WebAssembly sim into `web/public/_framework`: a Debug configuration
+  (never Release), optimized and with the wasm debugger off, which makes it about 7× faster.
+- `extract.sh [filter]` dumps the scenarios matching the filter (FRU Crystallize Time by default,
+  `""` for all) and extracts what they use into `web/public/assets`. The FRU arena alone is ~80 MB.
 
 Paths: `FFXIV_SQPACK` overrides the game folder, `FLUFFYSIM_DIR` the FluffySim checkout.
 

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { Sim } from './sim';
 import { SceneView } from './scene';
-import { Controls } from './input';
+import { Controls, type MovementType } from './input';
 import { Hud } from './hud';
 import { loadGameData } from './gamedata';
 import { ROLES, ROLE_SHORT } from './roles';
@@ -9,6 +9,7 @@ import { hiddenLayers } from './arenas';
 import type { CatalogEntry, Packet, Snapshot } from './types';
 import { PacketClient } from './client';
 import { ModelLibrary } from './models';
+import { PerfOverlay } from './perf';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const status = $('load-status');
@@ -17,6 +18,7 @@ const stratSelect = $<HTMLSelectElement>('strat');
 const roleSelect = $<HTMLSelectElement>('role');
 const seedInput = $<HTMLInputElement>('seed');
 const autopilot = $<HTMLInputElement>('autopilot');
+const movementSelect = $<HTMLSelectElement>('movement');
 const menu = $('menu');
 
 const models = new ModelLibrary();
@@ -83,6 +85,8 @@ function start(): void {
 }
 
 scenarioSelect.addEventListener('change', fillStrats);
+movementSelect.value = controls.movementType;
+movementSelect.addEventListener('change', () => controls.setMovementType(movementSelect.value as MovementType));
 autopilot.addEventListener('change', () => sim?.setBotControl(autopilot.checked));
 $('start').addEventListener('click', start);
 $('stop').addEventListener('click', () => sim?.stop());
@@ -100,22 +104,22 @@ function togglePause(): void {
   sim?.setPaused(paused);
 }
 
-// Per-frame costs in ms, readable from the console as __fsw.timing.
-const timing = { sim: 0, render: 0, total: 0 };
+const perf = new PerfOverlay(view.renderer);
 const client = new PacketClient();
 const packetLog: Packet[] = [];
-(window as unknown as { __fsw: unknown }).__fsw = { timing, client, packetLog, view, controls, focus, get sim() { return sim; }, get last() { return last; } };
+(window as unknown as { __fsw: unknown }).__fsw = { perf, client, packetLog, view, controls, focus, get sim() { return sim; }, get last() { return last; } };
 
 let previous = performance.now();
 function loop(now: number): void {
   const dt = Math.min(0.1, (now - previous) / 1000);
+  const interval = now - previous;
   previous = now;
-  controls.tick(dt);
+  let update = 0;
   if (sim) {
-    const move = controls.movement();
+    const mine = last?.actors?.find((a) => a.player);
+    const move = controls.movement(dt, mine && !autopilot.checked ? mine.rot : NaN);
+    last = sim.frame(dt, move.x, move.z, move.facing);
     const t0 = performance.now();
-    last = sim.frame(dt, move.x, move.y, NaN);
-    timing.sim = performance.now() - t0;
     if (last.packets) { client.apply(last.packets, last.clock); packetLog.push(...last.packets); if (packetLog.length > 2000) packetLog.splice(0, packetLog.length - 2000); }
     if (last.territory && last.origin) {
       void view.setArena(last.territory, new THREE.Vector3(...last.origin), 20);
@@ -126,12 +130,12 @@ function loop(now: number): void {
     if (me) focus.lerp(new THREE.Vector3(me.x, me.y, me.z), Math.min(1, dt * 20));
     view.update(last, me?.id ?? null, client);
     hud.update(last, client);
+    update = performance.now() - t0;
   }
   controls.apply(view.camera, focus);
   const t1 = performance.now();
   view.render();
-  timing.render = performance.now() - t1;
-  timing.total = performance.now() - now;
+  perf.record({ interval, step: sim?.cost.step ?? 0, tick: last?.tickMs ?? 0, snapshot: last?.snapshotMs ?? 0, parse: sim?.cost.parse ?? 0, update, render: performance.now() - t1, bytes: sim?.cost.bytes ?? 0 }, now);
   requestAnimationFrame(loop);
 }
 
