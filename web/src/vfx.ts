@@ -113,7 +113,7 @@ interface ParticleDef {
   loop: [number, number];
   pos: Vec3Curve; rot: Vec3Curve; scl: Vec3Curve;
   color: ColorCurve;
-  texture: number; uvSet: number; uvSets: UvSet[]; wrap: [THREE.Wrapping, THREE.Wrapping]; border: [boolean, boolean];
+  texture: number; uvSet: number; uvSets: UvSet[]; wrap: [THREE.Wrapping, THREE.Wrapping]; border: [boolean, boolean]; colorToAlpha: boolean;
   model: number;
   width: Curve | null;
   depthTest: boolean;
@@ -210,6 +210,7 @@ class EffectDef {
         texture: tc1 && num(tc1, 'bEna') ? num(tc1, 'TLst', num(tc1, 'TxNo', 0)) : -1,
         wrap: [wrapMode(num(tc1, 'TBUT')), wrapMode(num(tc1, 'TBVT'))] as [THREE.Wrapping, THREE.Wrapping],
         border: [num(tc1, 'TBUT') === 2, num(tc1, 'TBVT') === 2] as [boolean, boolean],
+        colorToAlpha: num(tc1, 'bC2A') !== 0,
         uvSet: num(tc1, 'UvSN'),
         uvSets: all<Tree>(p, 'UvSt').map((u) => ({ scale: new Vec3Curve(get(u, 'Scl'), 1), scroll: new Vec3Curve(get(u, 'Scr'), 0), rot: Curve.of(get(u, 'Rot')) ?? Curve.of(get(get<Tree>(u, 'Rot'), 'X')) })),
         model: num(data, 'MdNo', num(data, 'MNO', -1)),
@@ -451,7 +452,7 @@ export class Effect {
     });
     const object = this.makeObject(def, material);
     patchMap(material, map && (def.border[0] || def.border[1]) ? def.border : null,
-      !!map && this.def.omen && (def.kind === Kind.Decal || def.kind === Kind.DecalRing));
+      !!map && this.def.omen && (def.kind === Kind.Decal || def.kind === Kind.DecalRing), !!map && def.colorToAlpha);
     object.renderOrder = def.priority; // Higher draw priority draws later, over the rest.
     this.group.add(object);
     const life = def.life >= 0 ? def.life + def.lifeRandom * Math.random() : -1;
@@ -573,18 +574,22 @@ function strip(rows: number): THREE.BufferGeometry {
 // Texture coordinates past the edge on a bordered axis sample nothing.
 // `border`: edges that clamp to a clear border. `shade`: the mask's alpha shades the colour
 // instead of fading it, as a telegraph's gradient does (UNVERIFIED; matches an omen's fill and
-// brighter rim in game screenshots).
-function patchMap(material: THREE.MeshBasicMaterial, border: [boolean, boolean] | null, shade: boolean): void {
-  if (!border && !shade) return;
+// brighter rim in game screenshots). `colorToAlpha`: the texture's brightness is its opacity and
+// the particle keeps its own colour (UNVERIFIED reading of the format's colour-to-alpha flag; a
+// status clock's ring textures are bright rings on black).
+function patchMap(material: THREE.MeshBasicMaterial, border: [boolean, boolean] | null, shade: boolean, colorToAlpha = false): void {
+  if (!border && !shade && !colorToAlpha) return;
   const test = border ? [border[0] ? 'vMapUv.x < 0.0 || vMapUv.x > 1.0' : '', border[1] ? 'vMapUv.y < 0.0 || vMapUv.y > 1.0' : ''].filter(Boolean).join(' || ') : '';
   material.onBeforeCompile = (shader) => {
     const mapPart = shade
       ? '#ifdef USE_MAP\nvec4 maskTexel = texture2D(map, vMapUv);\ndiffuseColor.rgb *= maskTexel.rgb * (0.4 + maskTexel.a);\n#endif'
-      : '#include <map_fragment>';
+      : colorToAlpha
+        ? '#ifdef USE_MAP\nvec4 maskTexel = texture2D(map, vMapUv);\ndiffuseColor.a *= max(max(maskTexel.r, maskTexel.g), maskTexel.b);\n#endif'
+        : '#include <map_fragment>';
     shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>',
       `${mapPart}\n#ifdef USE_MAP\n${test ? `if (${test}) diffuseColor.a = 0.0;` : ''}\n#endif`);
   };
-  material.customProgramCacheKey = () => `map${border ? `${+border[0]}${+border[1]}` : ''}${shade ? 's' : ''}`;
+  material.customProgramCacheKey = () => `map${border ? `${+border[0]}${+border[1]}` : ''}${shade ? 's' : ''}${colorToAlpha ? 'c' : ''}`;
 }
 
 // The format's border types are 0 repeat, 1 clamp, 2 mirror. Mirrored, a circle omen grows extra
