@@ -26,7 +26,8 @@ internal sealed partial class WebRelay(string peerSecret) : IRelayConnection
     public bool IsEncrypted { get; private set; }
     public bool FellBackToUnencrypted => false;
     public IReadOnlySet<string> Capabilities { get; private set; } = new HashSet<string>();
-    // Everything goes out as plain JSON: the browser build of .NET has no Brotli.
+    // Everything goes out as plain JSON: the browser build of .NET has no Brotli. Compressed frames
+    // arriving are inflated by the page (relay.ts) before they get here.
     public bool SupportsCompression => false;
     public bool SupportsSenderIdentity => Capabilities.Contains("authenticatedIdentity");
 
@@ -136,8 +137,7 @@ internal sealed partial class WebRelay(string peerSecret) : IRelayConnection
         MpMessage? message;
         if (frame[21] == 1)
         {
-            // .NET's browser build has no Brotli, and neither has this browser's DecompressionStream.
-            if (!warnedCompressed) Console.WriteLine("[WebRelay] A message came Brotli-compressed (an in-game sender); the page can't read those yet.");
+            if (!warnedCompressed) Console.WriteLine("[WebRelay] A message reached the sim still Brotli-compressed; relay.ts should have inflated it.");
             warnedCompressed = true;
             return;
         }

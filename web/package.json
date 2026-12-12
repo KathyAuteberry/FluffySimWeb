@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "brotli-dec-wasm": "^2.3.2",
     "three": "^0.187.0"
   },
   "devDependencies": {
