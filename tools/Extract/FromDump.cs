@@ -43,7 +43,10 @@ static class FromDump
         opts.Actions = [.. actions];
         if (bnpcs.Count > 0) Bnpc.Run(game, opts.With(string.Join(',', bnpcs)));
         if (music.Count > 0) Music.Run(game, opts, music);
-        if (jobs.Count > 0) Human.Run(game, opts.With(string.Join(',', jobs)));
+        var presets = index.RootElement.TryGetProperty("party", out var party)
+            ? party.EnumerateArray().Select(p => p.Deserialize<Human.Preset>()!).ToDictionary(p => (uint)p.ClassJob)
+            : [];
+        if (jobs.Count > 0) Human.Run(game, opts.With(string.Join(',', jobs)), presets);
         Vfx.Run(game, opts.With(string.Join(',', effects)));
     }
 

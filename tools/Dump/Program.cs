@@ -83,7 +83,9 @@ public static class Program
             total.Merge(assets);
         }
 
-        File.WriteAllText(Path.Combine(outDir, "index.json"), new JsonObject { ["scenarios"] = index, ["assets"] = total.ToJson() }
+        // The bots' looks and gear, so the extractor dresses each job as the plugin does.
+        var party = new JsonArray([.. PartyPresets.Standard.Select(p => (JsonNode)JsonSerializer.SerializeToNode(p)!)]);
+        File.WriteAllText(Path.Combine(outDir, "index.json"), new JsonObject { ["scenarios"] = index, ["assets"] = total.ToJson(), ["party"] = party }
             .ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
         Console.WriteLine($"wrote {index.Count} scenarios to {Path.GetFullPath(outDir)}");
         return 0;

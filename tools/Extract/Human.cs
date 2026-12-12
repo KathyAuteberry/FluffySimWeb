@@ -3,14 +3,17 @@ using System.Text.Json;
 using Lumina;
 using Lumina.Excel.Sheets;
 
-// Stand-in party members: a female Miqo'te (c0801) in the job's own highest-level gear from the Item sheet,
-// skinned to the race skeleton with its idle and run animations. Retail party members look like
-// the players behind them; the page swaps these out once real appearances reach it.
+// Party members: a female Miqo'te (c0801) with the plugin's look and gear for the job, or, for a
+// job it has no preset for, the job's highest-level gear from the Item sheet; skinned to the race
+// skeleton with its idle and run animations. Skin, hair and eye colours aren't applied yet.
 static class Human
 {
     private static readonly string[] Slots = ["met", "top", "glv", "dwn", "sho"];
 
-    public static void Run(GameData game, Options opts)
+    public sealed record Look(byte Tribe, byte Face, byte Hairstyle, byte TailShape);
+    public sealed record Preset(byte ClassJob, uint Body, uint Hands, uint Legs, uint Feet, Look Look);
+
+    public static void Run(GameData game, Options opts, IReadOnlyDictionary<uint, Preset> presets)
     {
         var jobs = game.GetExcelSheet<ClassJob>()!;
         var items = game.GetExcelSheet<Item>()!;
@@ -26,11 +29,16 @@ static class Human
             var job = jobs.GetRow(jobId);
             var abbreviation = job.Abbreviation.ToString();
             const string race = "0801";
-            var gear = PickGear(items, abbreviation);
+            var preset = presets.GetValueOrDefault(jobId);
+            var gear = preset is null ? PickGear(items, abbreviation) : PresetGear(items, preset);
+            // Keepers of the Moon wear the race's second set of faces.
+            var face = preset is null ? 1 : preset.Look.Face + (preset.Look.Tribe % 2 == 0 ? 100 : 0);
+            var hair = Existing(game, race, "hair", "h", "hir", preset?.Look.Hairstyle ?? 1);
+            var tail = Existing(game, race, "tail", "t", "til", preset?.Look.TailShape ?? 1);
             Console.WriteLine($"job {jobId} {abbreviation} c{race}: {string.Join(", ", gear.Select(g => $"{g.Key} e{g.Value.Model:D4} v{g.Value.Variant}"))}");
 
             var skeleton = Skeleton.FromSklb(game.GetFile($"chara/human/c{race}/skeleton/base/b0001/skl_c{race}b0001.sklb")!.Data);
-            foreach (var (kind, prefix, set) in new[] { ("face", "f", 1), ("hair", "h", 1), ("met", "m", gear.GetValueOrDefault("met").Model), ("top", "t", gear.GetValueOrDefault("top").Model) })
+            foreach (var (kind, prefix, set) in new[] { ("face", "f", face), ("hair", "h", hair), ("met", "m", gear.GetValueOrDefault("met").Model), ("top", "t", gear.GetValueOrDefault("top").Model) })
                 if (ExtraSkeleton(game, race, kind, prefix, set) is { } extra) skeleton.Merge(extra);
             var bones = skeleton.Names.Select((n, i) => (n, i)).GroupBy(x => x.n).ToDictionary(g => g.Key, g => g.First().i);
             var glb = new Glb();
@@ -46,12 +54,12 @@ static class Human
                 if (!gear.TryGetValue(slot, out var g)) continue;
                 // Most gear has no Miqo'te model: retail draws the Midlander female one, deformed to the
                 // race's skeleton (human.pbd). The deform isn't applied here. UNVERIFIED how far that shows.
-                var path = new[] { race, "0201", "0101" }.Select(r => $"chara/equipment/e{g.Model:D4}/model/c{r}e{g.Model:D4}_{slot}.mdl").FirstOrDefault(game.FileExists);
+                var path = new[] { race, "0201" }.Select(r => $"chara/equipment/e{g.Model:D4}/model/c{r}e{g.Model:D4}_{slot}.mdl").FirstOrDefault(game.FileExists);
                 if (path is not null) Part(path, g.Variant);
             }
-            Part($"chara/human/c{race}/obj/face/f0001/model/c{race}f0001_fac.mdl", 1);
-            Part($"chara/human/c{race}/obj/hair/h0001/model/c{race}h0001_hir.mdl", 1);
-            Part($"chara/human/c{race}/obj/tail/t0001/model/c{race}t0001_til.mdl", 1);
+            Part($"chara/human/c{race}/obj/face/f{face:D4}/model/c{race}f{face:D4}_fac.mdl", 1);
+            Part($"chara/human/c{race}/obj/hair/h{hair:D4}/model/c{race}h{hair:D4}_hir.mdl", 1);
+            Part($"chara/human/c{race}/obj/tail/t{tail:D4}/model/c{race}t{tail:D4}_til.mdl", 1);
             foreach (var pap in new[] { "idle", "move_a" })
             {
                 var file = game.GetFile($"chara/human/c{race}/animation/a0001/bt_common/resident/{pap}.pap")
@@ -90,6 +98,24 @@ static class Human
             return Skeleton.FromSklb(file.Data);
         }
         return null;
+    }
+
+    // A customize value names a model set, as long as the race has one; else the first set.
+    private static int Existing(GameData game, string race, string kind, string prefix, string suffix, int set)
+    {
+        if (game.FileExists($"chara/human/c{race}/obj/{kind}/{prefix}{set:D4}/model/c{race}{prefix}{set:D4}_{suffix}.mdl")) return set;
+        Console.WriteLine($"  no {kind} {set}, using 1");
+        return 1;
+    }
+
+    // Bareheaded, so hair and ears show.
+    private static Dictionary<string, (int Model, int Variant)> PresetGear(Lumina.Excel.ExcelSheet<Item> items, Preset preset)
+    {
+        var picked = new Dictionary<string, (int, int)>();
+        foreach (var (slot, id) in new[] { ("top", preset.Body), ("glv", preset.Hands), ("dwn", preset.Legs), ("sho", preset.Feet) })
+            if (items.GetRowOrDefault(id) is { ModelMain: not 0 } item)
+                picked[slot] = ((int)(item.ModelMain & 0xFFFF), (int)((item.ModelMain >> 16) & 0xFF));
+        return picked;
     }
 
     private static Dictionary<string, (int Model, int Variant)> PickGear(Lumina.Excel.ExcelSheet<Item> items, string job)
