@@ -108,6 +108,7 @@ interface ParticleDef {
   kind: number;
   additive: boolean;
   billboard: boolean;
+  outward: boolean;
   life: number; lifeRandom: number;
   loop: [number, number];
   pos: Vec3Curve; rot: Vec3Curve; scl: Vec3Curve;
@@ -199,6 +200,9 @@ class EffectDef {
         additive: rmt !== 0 || num(p, 'PrVT') === Kind.LightModel,
         // UNVERIFIED: these rotation bases turn with the camera; the rest with the world.
         billboard: [5, 6, 8, 9, 10].includes(rbdt),
+        // UNVERIFIED: this base turns a particle about Y to face away from its emitter's centre
+        // (the arena rim's shurikens, spawned on a model's points, face out of the arena).
+        outward: rbdt === 4,
         life: num(life, 'Val', -1), lifeRandom: num(life, 'ValR'),
         loop: [num(p, 'LpSt'), num(p, 'LpEd')] as [number, number],
         pos: new Vec3Curve(get(p, 'Pos'), 0), rot: new Vec3Curve(get(p, 'Rot'), 0), scl: new Vec3Curve(get(p, 'Scl'), 1),
@@ -503,7 +507,9 @@ export class Effect {
     } else if (def.billboard) {
       o.quaternion.copy(camera.quaternion).multiply(pt.emitter.rotation).multiply(q1.setFromEuler(e1.set(rot.x, rot.y, rot.z)));
     } else {
-      o.quaternion.copy(q2).multiply(q1.setFromEuler(e1.set(rot.x, rot.y, rot.z)));
+      o.quaternion.copy(q2);
+      if (def.outward && (pt.origin.x || pt.origin.z)) o.quaternion.multiply(q1.setFromAxisAngle(UP, Math.atan2(pt.origin.x, pt.origin.z)));
+      o.quaternion.multiply(q1.setFromEuler(e1.set(rot.x, rot.y, rot.z)));
     }
     // A decal ring's WID isn't read yet.
     if (def.kind === Kind.DecalRing) o.scale.set(scale.x, 1, scale.x);
