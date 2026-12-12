@@ -1,13 +1,21 @@
-// Which extracted layout layers to hide per territory and phase. Retail switches these with
-// layer sets and map effects the sim drives natively; until those are modelled here, the
-// arena's look per phase is a hand-picked list. UNVERIFIED against retail for every phase.
-const HIDDEN: Record<number, Record<string, string[]>> = {
-  1238: {
-    // Futures Rewritten: the P2 snowflake floor, P3/P6 stage pieces and the scattered A8 field.
-    P4: ['a8_plt', 'gimmick', 'p2-3', 'p2_1', 'p3-1', 'p3-2', 'p6-7'],
-  },
+// Which layout layer sets each phase has active. The client gets these from the server, not from
+// game files, so they are inferred from which sets each phase's own layers name.
+// UNVERIFIED: replace with what a /fluffysim capture's arena snapshots show.
+const ACTIVE_LAYER_SETS: Record<number, Record<string, number[]>> = {
+  1238: { P1: [0], P2: [2], P3: [1, 9, 15, 18], P4: [1, 11], P5: [6] },
 };
 
-export function hiddenLayers(territory: number, phase: string | undefined): string[] {
-  return HIDDEN[territory]?.[phase ?? ''] ?? HIDDEN[territory]?.['*'] ?? [];
+// Layers that name no layer set are always active in the layout, yet some belong to another
+// phase's look (the flower field under Futures Rewritten's last phase). UNVERIFIED, as above.
+const HIDDEN_OUTSIDE: Record<number, { layer: string; phases: string[] }[]> = {
+  1238: [{ layer: '_a8_', phases: ['P5'] }, { layer: 'bg_08', phases: ['P5'] }],
+};
+
+export function activeLayerSets(territory: number, phase: string | undefined): Set<number> | null {
+  const sets = ACTIVE_LAYER_SETS[territory]?.[phase ?? ''];
+  return sets ? new Set(sets) : null;
+}
+
+export function hiddenWithoutSet(territory: number, phase: string | undefined, layerName: string): boolean {
+  return (HIDDEN_OUTSIDE[territory] ?? []).some((h) => layerName.includes(h.layer) && !h.phases.includes(phase ?? ''));
 }

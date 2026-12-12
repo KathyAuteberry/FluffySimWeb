@@ -17,6 +17,7 @@ using static Lumina.Data.Parsing.Layer.LayerCommon;
 //   extract [--list] debug <game path>...
 //   extract probe <TypeSuffix>...
 
+if (args.Length > 1 && args[0] == "sheet") { SheetDump.Run(new GameData(Options.Parse([]).Game, new LuminaOptions { PanicOnSheetChecksumMismatch = false }), args[1], args.Length > 2 ? uint.Parse(args[2]) : null); return 0; }
 if (args.Length > 0 && args[0] == "probe") { foreach (var a in args.Skip(1)) Probe.Dump(a); return 0; }
 
 var opts = Options.Parse(args);
@@ -100,6 +101,15 @@ static class Icons
         }
         // Waymarks (A-D, 1-4) and the party-list role icons.
         for (uint i = 61241; i <= 61248; i++) wanted.Add(i);
+        // Party signs over heads, in Marker sheet order.
+        var markers = new SortedDictionary<uint, object>();
+        foreach (var m in game.GetExcelSheet<Lumina.Excel.Sheets.Marker>()!)
+        {
+            if (m.Icon == 0) continue;
+            wanted.Add((uint)m.Icon);
+            markers[m.RowId] = new { icon = m.Icon, name = m.Name.ToString() };
+        }
+        File.WriteAllText(Path.Combine(dir, "markers.json"), JsonSerializer.Serialize(markers));
         var written = 0;
         foreach (var icon in wanted)
         {

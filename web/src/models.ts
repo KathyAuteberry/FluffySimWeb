@@ -37,6 +37,9 @@ export class ModelLibrary {
 
   invisible(bnpcBase: number): boolean { return !!this.manifest[bnpcBase]?.Invisible; }
 
+  // ModelChara type 0 has no model at all: script helpers that retail never draws.
+  empty(bnpcBase: number): boolean { return this.manifest[bnpcBase]?.Type === 0; }
+
   instance(bnpcBase: number): Promise<ModelInstance | null> {
     const entry = this.manifest[bnpcBase];
     return entry?.File ? this.instanceOf(`bnpc/${entry.File}`) : Promise.resolve(null);

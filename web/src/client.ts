@@ -1,4 +1,7 @@
-import type { Packet } from './types';
+import type { Actor, Packet } from './types';
+import { ROLES } from './roles';
+
+const NO_TARGET = 0xE0000000;
 
 export interface NativeTether { id: number; target: number; }
 export interface Lockon { id: number; until: number; }
@@ -9,18 +12,43 @@ export interface Talk { text: string; until: number; }
 export class PacketClient {
   readonly tethers = new Map<number, NativeTether>();
   readonly lockons = new Map<number, Lockon>();
+  // Party signs: Marker sheet row - 1 (FluffySim's Sign) → the marked object.
+  readonly signs = new Map<number, number>();
   talk: Talk | null = null;
+  // Map-effect slot → its state bits (FluffySim's MapEffect: 4 hidden, anything else shown).
+  readonly mapEffects = new Map<number, number>();
+  mapVersion = 0;
   clock = 0;
 
-  reset(): void { this.tethers.clear(); this.lockons.clear(); this.talk = null; }
+  reset(): void { this.tethers.clear(); this.lockons.clear(); this.signs.clear(); this.mapEffects.clear(); this.mapVersion++; this.talk = null; }
+
+  // FluffySim's PacketActor: 1-8 are party seats in PartyRole order, 9 the receiving player,
+  // anything above a spawned object's own id.
+  private readonly seatIds = new Map<number, number>();
+
+  setParty(actors: Actor[]): void {
+    this.seatIds.clear();
+    for (const a of actors) {
+      if (a.role) this.seatIds.set(1 + ROLES.indexOf(a.role as never), a.id);
+      if (a.player) this.seatIds.set(9, a.id);
+    }
+  }
+
+  private id(actor: number): number { return this.seatIds.get(actor) ?? actor; }
 
   apply(packets: Packet[], clock: number): void {
     this.clock = clock;
     for (const p of packets) {
       switch (p.k) {
-        case 'control': this.control(p.Actor as number, p.Category as number, p.Args as number[], p.ArgActor as number); break;
-        case 'controlTarget': this.control(p.Actor as number, p.Category as number, p.Args as number[], p.Target as number); break;
-        case 'despawn': this.tethers.delete(p.Actor as number); this.lockons.delete(p.Actor as number); break;
+        case 'control': this.control(this.id(p.Actor as number), p.Category as number, p.Args as number[], this.id(p.ArgActor as number)); break;
+        case 'controlTarget': this.control(this.id(p.Actor as number), p.Category as number, p.Args as number[], this.id(p.Target as number)); break;
+        case 'despawn': this.tethers.delete(this.id(p.Actor as number)); this.lockons.delete(this.id(p.Actor as number)); break;
+        case 'mapSnapshot':
+          this.mapEffects.clear();
+          (p.States as number[]).forEach((state, slot) => this.mapEffects.set(slot, state));
+          this.mapVersion++;
+          break;
+        case 'mapEffect': this.mapEffects.set(p.Index as number, (p.PacketFlags as number) & 0xFFFF); this.mapVersion++; break;
         case 'battleTalk': this.talk = { text: `Battle talk #${p.TextId}`, until: clock + (p.DurationMs as number) / 1000 }; break;
         case 'npcYell': this.talk = { text: `Yell #${p.YellId}`, until: clock + 4 }; break;
       }
@@ -34,6 +62,12 @@ export class PacketClient {
       case 0x23: this.tethers.set(actor, { id: args[1] ?? 0, target: argActor || args[2] || 0 }); break;
       case 0x2F: this.tethers.delete(actor); break;
       case 0x22: this.lockons.set(actor, { id: args[0] ?? 0, until: this.clock + 6 }); break;
+      case 0x1F6: {
+        const sign = args[0] ?? 0;
+        if (!argActor || argActor === NO_TARGET) this.signs.delete(sign);
+        else { for (const [s, t] of this.signs) if (t === argActor) this.signs.delete(s); this.signs.set(sign, argActor); }
+        break;
+      }
     }
   }
 }

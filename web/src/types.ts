@@ -74,6 +74,7 @@ export interface Snapshot {
   territory?: number;
   phase?: string;
   waymarks?: Waymark[];
+  layers?: [number, boolean][];
   events: string[];
   packets?: Packet[];
 }

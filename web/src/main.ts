@@ -5,7 +5,6 @@ import { Controls, type MovementType } from './input';
 import { Hud } from './hud';
 import { loadGameData } from './gamedata';
 import { ROLES, ROLE_SHORT } from './roles';
-import { hiddenLayers } from './arenas';
 import type { CatalogEntry, Packet, Snapshot } from './types';
 import { PacketClient } from './client';
 import { ModelLibrary } from './models';
@@ -81,6 +80,7 @@ function start(): void {
   const error = sim.start(scenarioSelect.value, Number(stratSelect.value || 0), Number(seedInput.value) | 0, Number(roleSelect.value), autopilot.checked);
   if (error) { hud.addLog(`Start failed: ${error}`); return; }
   paused = false;
+  $('tb-pause').classList.remove('on');
   menu.classList.add('hidden');
 }
 
@@ -92,16 +92,28 @@ $('start').addEventListener('click', start);
 $('stop').addEventListener('click', () => sim?.stop());
 $('pause').addEventListener('click', () => togglePause());
 $('reroll').addEventListener('click', () => { seedInput.value = String((Math.random() * 1e6) | 0); });
+$('tb-menu').addEventListener('click', () => menu.classList.toggle('hidden'));
+$('tb-pause').addEventListener('click', () => togglePause());
+$('tb-restart').addEventListener('click', start);
+const ACTIONS: Record<string, string> = { Digit1: 'antikb', Digit2: 'rampart', Digit3: 'forty' };
+for (const kind of Object.values(ACTIONS)) $(`tb-${kind}`).addEventListener('click', () => useAction(kind));
 window.addEventListener('keydown', (e) => {
   if ((e.target as HTMLElement).tagName === 'INPUT' || (e.target as HTMLElement).tagName === 'SELECT') return;
   if (e.code === 'Escape') menu.classList.toggle('hidden');
   if (e.code === 'Space') { togglePause(); e.preventDefault(); }
   if (e.code === 'Enter') start();
+  if (ACTIONS[e.code] && !e.repeat) useAction(ACTIONS[e.code]);
 });
+
+function useAction(kind: string): void {
+  const result = sim?.useAction(kind);
+  if (result) hud.addLog(`You use ${result}.`);
+}
 
 function togglePause(): void {
   paused = !paused;
   sim?.setPaused(paused);
+  $('tb-pause').classList.toggle('on', paused);
 }
 
 const perf = new PerfOverlay(view.renderer);
@@ -120,10 +132,11 @@ function loop(now: number): void {
     const move = controls.movement(dt, mine && !autopilot.checked ? mine.rot : NaN);
     last = sim.frame(dt, move.x, move.z, move.facing);
     const t0 = performance.now();
+    if (last.actors) client.setParty(last.actors);
     if (last.packets) { client.apply(last.packets, last.clock); packetLog.push(...last.packets); if (packetLog.length > 2000) packetLog.splice(0, packetLog.length - 2000); }
     if (last.territory && last.origin) {
       void view.setArena(last.territory, new THREE.Vector3(...last.origin), 20);
-      view.setHiddenLayers(hiddenLayers(last.territory, last.phase));
+      view.setArenaState(last.phase, last.layers ?? [], client.mapEffects, client.mapVersion);
     }
     view.setWaymarks(last.waymarks ?? []);
     const me = last.actors?.find((a) => a.player);

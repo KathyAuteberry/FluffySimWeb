@@ -15,6 +15,7 @@ interface HostExports {
   Stop(): void;
   SetPaused(paused: boolean): void;
   SetBotControl(enabled: boolean): void;
+  UseAction(kind: string): string;
   Frame(dt: number, moveX: number, moveZ: number, facing: number): string;
 }
 
@@ -52,6 +53,7 @@ export class Sim {
   stop(): void { this.host.Stop(); }
   setPaused(paused: boolean): void { this.host.SetPaused(paused); }
   setBotControl(enabled: boolean): void { this.host.SetBotControl(enabled); }
+  useAction(kind: string): string { return this.host.UseAction(kind); }
 
   // Milliseconds the last frame spent inside the .NET sim and parsing its snapshot.
   readonly cost = { step: 0, parse: 0, bytes: 0 };

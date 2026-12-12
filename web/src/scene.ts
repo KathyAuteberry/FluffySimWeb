@@ -5,8 +5,11 @@ import { buildOmen, disposeGroup, shapeForAction, shapeForVfx } from './omen';
 import { ROLE_SHORT, roleColor } from './roles';
 import type { PacketClient } from './client';
 import type { ModelLibrary } from './models';
+import { markerIconUrl } from './gamedata';
+import { activeLayerSets, hiddenWithoutSet } from './arenas';
 
 interface ActorView {
+  key: string;
   root: THREE.Group;
   body: THREE.Mesh;
   ring: THREE.Mesh | null;
@@ -99,6 +102,17 @@ export class SceneView {
       if (head.ok && head.headers.get('content-type')?.includes('html') !== true) {
         const gltf = await new GLTFLoader().loadAsync(url);
         group.add(gltf.scene);
+        this.arenaTerritory = territory;
+        try {
+          const r = await fetch(`${import.meta.env.BASE_URL}assets/territory/${territory}/layersets.json`);
+          if (r.ok && (r.headers.get('content-type') ?? '').includes('json'))
+            this.layerSets = new Map(Object.entries(await r.json() as Record<string, number[]>).map(([k, v]) => [Number(k), v]));
+        } catch { this.layerSets.clear(); }
+        try {
+          const r = await fetch(`${import.meta.env.BASE_URL}assets/territory/${territory}/mapeffects.json`);
+          if (r.ok && (r.headers.get('content-type') ?? '').includes('json'))
+            this.mapEffectGroups = new Map(Object.entries((await r.json()).slots as Record<string, number>).map(([k, v]) => [Number(k), v]));
+        } catch { this.mapEffectGroups.clear(); }
         this.applyLayerFilter();
         return;
       }
@@ -113,19 +127,45 @@ export class SceneView {
     return counts;
   }
 
-  private hiddenLayers: string[] = [];
+  // Map-effect slot → the shared group (layout instance id) it switches; from tools/Extract.
+  private mapEffectGroups = new Map<number, number>();
+  private arenaState = '';
+  private heldLayers = new Map<number, boolean>();
+  private mapEffects = new Map<number, number>();
+  private layerSets = new Map<number, number[]>();
+  private arenaTerritory = 0;
+  private arenaPhase: string | undefined;
 
-  setHiddenLayers(patterns: string[]): void {
-    if (patterns.join() === this.hiddenLayers.join()) return;
-    this.hiddenLayers = patterns;
+  // What retail decides per frame: layers a phase holds on or off, and shared groups the
+  // content director's map effects show or hide (state 4 hides; FluffySim's MapEffect.Hidden).
+  setArenaState(phase: string | undefined, layers: [number, boolean][], mapEffects: Map<number, number>, version: number): void {
+    const key = `${phase}|${JSON.stringify(layers)}|${version}`;
+    this.arenaPhase = phase;
+    if (key === this.arenaState) return;
+    this.arenaState = key;
+    this.heldLayers = new Map(layers);
+    this.mapEffects = mapEffects;
     this.applyLayerFilter();
   }
 
   private applyLayerFilter(): void {
+    const active = activeLayerSets(this.arenaTerritory, this.arenaPhase);
+    const groupSlot = new Map<number, number>();
+    for (const [slot, group] of this.mapEffectGroups) groupSlot.set(group, slot);
     this.arena?.traverse((o) => {
-      if (!o.name.includes('|')) return;
-      const layer = o.name.split('|')[0];
-      o.visible = !this.hiddenLayers.some((p) => layer.includes(p));
+      const parts = o.name.split('|');
+      if (parts.length < 3) return;
+      // GLTFLoader drops the ':' of "<lgb>:<layerId>:<layerName>".
+      const layerId = Number(/^(?:bg|planmap|planevent|planlive)(\d+)/.exec(parts[0])?.[1] ?? NaN);
+      const group = Number(parts[2]);
+      const slot = groupSlot.get(group);
+      if (slot !== undefined) { const state = this.mapEffects.get(slot) ?? 4; o.visible = state !== 4 && state !== 0; return; }
+      if (!Number.isFinite(layerId)) { o.visible = true; return; }
+      const held = this.heldLayers.get(layerId & 0xFFFF);
+      if (held !== undefined) { o.visible = held; return; }
+      const sets = this.layerSets.get(layerId);
+      if (sets) o.visible = !active || sets.some((s) => active.has(s));
+      else o.visible = !hiddenWithoutSet(this.arenaTerritory, this.arenaPhase, parts[0]);
     });
   }
 
@@ -143,6 +183,8 @@ export class SceneView {
     for (const a of snap.actors ?? []) {
       live.add(a.id);
       let view = this.actors.get(a.id);
+      // The player's job and seat are set when a run starts, after the actor first shows up.
+      if (view && view.key !== actorKey(a)) { this.removeActor(a.id, view); view = undefined; }
       if (!view) { view = this.createActor(a); this.actors.set(a.id, view); }
       view.root.visible = !a.hidden;
       const moved = Math.hypot(a.x - view.root.position.x, a.z - view.root.position.z);
@@ -153,13 +195,7 @@ export class SceneView {
       view.anim?.update(a.hp <= 0 && a.maxHp > 0, view.speed > 1.5, dt);
       this.updateCastOmen(a);
     }
-    for (const [id, view] of this.actors) {
-      if (live.has(id)) continue;
-      this.scene.remove(view.root);
-      disposeGroup(view.root);
-      view.label.remove();
-      this.actors.delete(id);
-    }
+    for (const [id, view] of this.actors) if (!live.has(id)) this.removeActor(id, view);
     for (const [id, omen] of this.castOmens) {
       if (live.has(id) && snap.actors?.find((a) => a.id === id)?.cast) continue;
       this.scene.remove(omen.group); disposeGroup(omen.group); this.castOmens.delete(id);
@@ -171,6 +207,13 @@ export class SceneView {
   }
 
   render(): void { this.renderer.render(this.scene, this.camera); }
+
+  private removeActor(id: number, view: ActorView): void {
+    this.scene.remove(view.root);
+    disposeGroup(view.root);
+    view.label.remove();
+    this.actors.delete(id);
+  }
 
   private createActor(a: Actor): ActorView {
     const root = new THREE.Group();
@@ -202,7 +245,8 @@ export class SceneView {
       halo.rotation.x = -Math.PI / 2; halo.position.y = 0.04;
       root.add(halo);
     }
-    if (!isParty && a.bnpcBase && this.models.invisible(a.bnpcBase)) {
+    if (!isParty && a.bnpcBase && this.models.empty(a.bnpcBase)) { body.visible = false; nose.visible = false; }
+    else if (!isParty && a.bnpcBase && this.models.invisible(a.bnpcBase)) {
       // Retail draws these through layout objects and VFX the page doesn't render yet; a faint
       // crystal marks where they stand.
       body.visible = false; nose.visible = false;
@@ -225,7 +269,7 @@ export class SceneView {
     const label = document.createElement('div');
     label.className = 'nameplate' + (isParty ? ' party' : ' enemy');
     this.overlay.appendChild(label);
-    const view: ActorView = { root, body, ring, label, marker: null, anim: null, speed: 0 };
+    const view: ActorView = { key: actorKey(a), root, body, ring, label, marker: null, anim: null, speed: 0 };
     if (isParty && this.models.hasHuman(a.job)) {
       void this.models.human(a.job).then((model) => {
         if (!model) return;
@@ -315,12 +359,27 @@ export class SceneView {
       view.label.style.transform = `translate(-50%, -100%) translate(${((v.x + 1) / 2) * w}px, ${((1 - v.y) / 2) * h}px)`;
       const lockon = client?.lockons.get(a.id);
       const text = (isParty ? (a.role ? shortRole(a.role) : 'You') : (a.displayName || a.name)) + (lockon ? ` ◎${lockon.id}` : '');
-      if (view.label.textContent !== text) view.label.textContent = text;
+      let sign = -1;
+      for (const [s, target] of client?.signs ?? []) if (target === a.id) sign = s;
+      const key = `${text}|${sign}`;
+      if (view.label.dataset.key !== key) {
+        view.label.dataset.key = key;
+        view.label.textContent = text;
+        const icon = sign >= 0 ? markerIconUrl(sign) : null;
+        if (icon) {
+          const img = document.createElement('img');
+          img.className = 'sign';
+          img.src = icon;
+          view.label.prepend(img);
+        }
+      }
       view.label.classList.toggle('focus', a.id === focus);
       view.label.classList.toggle('dead', a.hp === 0 && isParty);
     }
   }
 }
+
+function actorKey(a: Actor): string { return `${a.job}:${a.role ?? ''}:${a.player}:${a.bnpcBase ?? 0}`; }
 
 function shortRole(role: string): string { return ROLE_SHORT[role] ?? role; }
 

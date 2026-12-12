@@ -23,7 +23,23 @@ export async function loadGameData(): Promise<void> {
   try {
     const probe = await fetch(`${import.meta.env.BASE_URL}assets/icons/manifest.json`);
     iconsAvailable = probe.ok && (probe.headers.get('content-type') ?? '').includes('json');
+    if (iconsAvailable) await loadMarkers();
   } catch { iconsAvailable = false; }
+}
+
+let markers: Record<string, { icon: number }> = {};
+
+export async function loadMarkers(): Promise<void> {
+  try {
+    const r = await fetch(`${import.meta.env.BASE_URL}assets/icons/markers.json`);
+    if (r.ok && (r.headers.get('content-type') ?? '').includes('json')) markers = await r.json();
+  } catch { /* no icons extracted */ }
+}
+
+// FluffySim's Sign is the Marker sheet row minus one.
+export function markerIconUrl(sign: number): string | null {
+  const icon = markers[String(sign + 1)]?.icon;
+  return icon ? iconUrl(icon) : null;
 }
 
 export function statusInfo(id: number): StatusInfo | undefined { return statuses.get(id); }

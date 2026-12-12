@@ -60,3 +60,11 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0d1020; col
   font: 12px/1.35 ui-monospace, monospace; white-space: pre; color: #cfe8ff;
   background: rgba(0, 0, 0, 0.6); padding: 6px 8px; border-radius: 4px;
 }
+
+.nameplate img.sign { display: block; width: 44px; height: 44px; margin: 0 auto 2px; }
+#toolbar { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; gap: 6px; z-index: 5; }
+#toolbar button { background: rgba(14,18,34,.85); color: #dfe8ff; border: 1px solid #44507a; border-radius: 6px; padding: 6px 10px; font-size: 13px; cursor: pointer; }
+#toolbar button:hover { border-color: #8fa6ff; }
+#toolbar button.on { border-color: #ffd54d; color: #ffd54d; }
+#toolbar button kbd { font-size: 10px; opacity: .65; margin-left: 4px; }
+#toolbar .sep { width: 10px; }

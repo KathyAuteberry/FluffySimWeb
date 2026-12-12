@@ -18,6 +18,15 @@
     <div id="talk" style="display:none"></div>
     <div id="event-log"></div>
   </div>
+  <div id="toolbar">
+    <button id="tb-menu" title="Settings and scenario (Esc)">☰ Menu<kbd>Esc</kbd></button>
+    <button id="tb-pause" title="Pause (Space)">⏸ Pause<kbd>Space</kbd></button>
+    <button id="tb-restart" title="Restart with the same settings (Enter)">↻ Restart<kbd>Enter</kbd></button>
+    <span class="sep"></span>
+    <button id="tb-antikb" title="Arm's Length or Surecast, by job">Anti-knockback<kbd>1</kbd></button>
+    <button id="tb-rampart" title="Rampart (tanks)">Rampart<kbd>2</kbd></button>
+    <button id="tb-forty" title="The tank's 40% cooldown">40% mit<kbd>3</kbd></button>
+  </div>
   <div id="menu">
     <h1>FluffySim <span>Web</span></h1>
     <label>Scenario <select id="scenario"></select></label>
@@ -27,7 +36,7 @@
     <label>Movement <select id="movement"><option value="standard">Standard (character-based)</option><option value="legacy">Legacy (camera-based)</option></select></label>
     <label class="check"><input id="autopilot" type="checkbox" /> Autopilot (bot plays your seat)</label>
     <div class="buttons"><button id="start">Start</button><button id="pause">Pause</button><button id="stop">Stop</button></div>
-    <p class="hint">Standard: W/S forward/back, A/D turn, Q/E strafe, right-drag faces camera · Legacy: WASD/QE move relative to camera · drag to look · both buttons run · wheel zoom · Space pause · Enter restart · Esc menu · F3 frame rate</p>
+    <p class="hint">Standard: W/S forward/back, A/D turn, Q/E strafe, right-drag faces camera · Legacy: WASD/QE move relative to camera · drag to look · both buttons run · wheel zoom · Space pause · Enter restart · Esc menu · 1 anti-knockback · 2 Rampart · 3 tank 40% · F3 frame rate</p>
     <p id="load-status">Loading…</p>
   </div>
   <script type="module" src="/src/main.ts"></script>

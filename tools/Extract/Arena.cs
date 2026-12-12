@@ -9,7 +9,7 @@ using static Lumina.Data.Parsing.Layer.LayerCommon;
 // near the arena, as one .glb.
 static class Arena
 {
-    private sealed record Placed(string Mdl, Matrix4x4 World, string Layer);
+    private sealed record Placed(string Mdl, Matrix4x4 World, string Layer, uint Group = 0);
 
     public static void Run(GameData game, Options opts)
     {
@@ -29,6 +29,7 @@ static class Arena
             }
         }
 
+        var layerSets = new SortedDictionary<string, uint[]>();
         foreach (var lgbName in new[] { "bg", "planmap", "planevent", "planlive" })
         {
             var lgb = game.GetFile<LgbFile>($"{bgRoot}/level/{lgbName}.lgb");
@@ -36,10 +37,11 @@ static class Arena
             foreach (var layer in lgb.Layers)
             {
                 var key = $"{lgbName}:{layer.LayerId}:{layer.Name}";
+                if (layer.LayerSetReferences.Length > 0) layerSets[layer.LayerId.ToString()] = layer.LayerSetReferences.Select(r => r.LayerSetId).ToArray();
                 var before = placed.Count;
-                foreach (var obj in layer.InstanceObjects) Collect(game, obj, Matrix4x4.Identity, key, placed, 0);
+                foreach (var obj in layer.InstanceObjects) Collect(game, obj, Matrix4x4.Identity, key, placed, 0, obj.InstanceId);
                 if (opts.List && placed.Count > before)
-                    Console.WriteLine($"  layer {key} festival={layer.FestivalID}: {placed.Count - before} models");
+                    Console.WriteLine($"  layer {key} festival={layer.FestivalID}/{layer.FestivalPhaseID} temporary={layer.IsTemporary} housing={layer.IsHousing} bush={layer.IsBushLayer} sets={string.Join(',', layer.LayerSetReferences.Select(r => r.LayerSetId))}: {placed.Count - before} models");
             }
         }
 
@@ -63,32 +65,50 @@ static class Arena
         {
             if (!meshCache.TryGetValue(p.Mdl, out var mesh))
                 meshCache[p.Mdl] = mesh = MeshExport.Build(game, glb, p.Mdl, 0, textureCache, opts.MaxTexture);
-            if (mesh is { } m) { glb.Node($"{p.Layer}|{Path.GetFileNameWithoutExtension(p.Mdl)}", m, p.World); n++; }
+            if (mesh is { } m) { glb.Node($"{p.Layer}|{Path.GetFileNameWithoutExtension(p.Mdl)}|{p.Group}", m, p.World); n++; }
         }
         var dir = Path.Combine(opts.Out, "territory", territory.ToString());
         Directory.CreateDirectory(dir);
+        WriteMapEffects(game, placed, dir);
+        // A layer that names layer sets is active only while one of them is; the rest always are.
+        File.WriteAllText(Path.Combine(dir, "layersets.json"), System.Text.Json.JsonSerializer.Serialize(layerSets));
         var bytes = glb.Build();
         File.WriteAllBytes(Path.Combine(dir, "arena.glb"), bytes);
         Console.WriteLine($"arena: {n} nodes, {meshCache.Count(c => c.Value != null)} meshes, {bytes.Length / 1024 / 1024} MiB → {dir}/arena.glb");
     }
 
-    private static void Collect(GameData game, InstanceObject obj, Matrix4x4 parent, string layer, List<Placed> placed, int depth)
+    private static void Collect(GameData game, InstanceObject obj, Matrix4x4 parent, string layer, List<Placed> placed, int depth, uint group)
     {
         var world = ToMatrix(obj.Transform) * parent;
         switch (obj.Object)
         {
             case BGInstanceObject bgObj when bgObj.AssetPath.EndsWith(".mdl"):
-                placed.Add(new(bgObj.AssetPath, world, layer));
+                placed.Add(new(bgObj.AssetPath, world, layer, depth == 0 ? 0 : group));
                 break;
             case SharedGroupInstanceObject sg when depth < 6:
                 var sgb = game.GetFile<SgbFile>(sg.AssetPath);
                 if (sgb is null) break;
-                foreach (var group in sgb.LayerGroups)
-                foreach (var l in group.Layers)
+                foreach (var layerGroup in sgb.LayerGroups)
+                foreach (var l in layerGroup.Layers)
                 foreach (var child in l.InstanceObjects)
-                    Collect(game, child, world, layer, placed, depth + 1);
+                    Collect(game, child, world, layer, placed, depth + 1, group);
                 break;
         }
+    }
+
+    // The content director's map-effect slots are ContentDirectorManagedSG subrows, each naming a
+    // shared group of the layout; the row is the one whose groups this territory holds.
+    private static void WriteMapEffects(GameData game, List<Placed> placed, string dir)
+    {
+        var groups = placed.Select(p => p.Group).Where(g => g != 0).ToHashSet();
+        var best = game.GetSubrowExcelSheet<Lumina.Excel.Sheets.ContentDirectorManagedSG>()!
+            .Select(row => (Row: row.RowId, Slots: row.Select(s => (Slot: (int)s.SubrowId, LayoutId: (uint)s.LayoutId)).ToList()))
+            .Select(r => (r.Row, r.Slots, Hits: r.Slots.Count(s => groups.Contains(s.LayoutId))))
+            .MaxBy(r => r.Hits);
+        if (best.Hits == 0) { Console.WriteLine("map effects: no ContentDirectorManagedSG row matches"); return; }
+        var slots = best.Slots.Where(s => s.LayoutId != 0).ToDictionary(s => s.Slot.ToString(), s => s.LayoutId);
+        File.WriteAllText(Path.Combine(dir, "mapeffects.json"), System.Text.Json.JsonSerializer.Serialize(new { row = best.Row, slots }));
+        Console.WriteLine($"map effects: ContentDirectorManagedSG row {best.Row}, {best.Hits}/{slots.Count} slots found in the layout");
     }
 
     // Layout rotations are Euler radians applied X, then Y, then Z.

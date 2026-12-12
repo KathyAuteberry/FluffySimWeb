@@ -7,6 +7,7 @@ using AnoMech.Core.Game;
 using AnoMech.Core.Game.Party;
 using AnoMech.Core.Native.Interfaces;
 using AnoMech.Core.SimObjects;
+using AnoMech.Core.UserActions;
 using AnoMech.Scenarios;
 using AnoMech.Tests;
 
@@ -25,6 +26,7 @@ public static partial class SimHost
     private static readonly Dictionary<(uint Entity, ushort Status, uint Source), (float Remaining, float SeenAt)> statusClock = new();
     private static readonly Dictionary<FakeVfxHandle, float> vfxBorn = new();
     private static float clock;
+    private static FakeLayoutFunctions? layout;
     private static readonly WebWaymarks waymarks = new();
     // The host side of FluffySim multiplayer: every Natives call the sim makes, as the packets a
     // peer would receive. The page reads them for what the fakes keep no state for (tether
@@ -44,6 +46,7 @@ public static partial class SimHost
     {
         WebServices.Install();
         fake = FakeGame.Install();
+        layout = (FakeLayoutFunctions)Natives.Layout;
         Natives.Waymarks = waymarks;
         Natives.Data = CachedGameData.Wrap(Natives.Data);
         recorder = AnoMech.Multiplayer.PacketRecorder.Install();
@@ -122,6 +125,32 @@ public static partial class SimHost
 
     [JSExport]
     public static void SetBotControl(bool enabled) => DebugBotControl.Enabled = enabled;
+
+    // The player's own buttons, resolved the way FluffySim's UserActions resolves them in game: the
+    // status lands on the player at once. Returns what happened, for the page's log.
+    [JSExport]
+    public static string UseAction(string kind)
+    {
+        if (game is not { Status: >= SessionStatus.Running } || game.Paused) return "";
+        if (game.World.Party.Player is not SimCharacter player || fake!.BattleCharas.Player.Health == 0) return "";
+        var job = fake.BattleCharas.Player.ClassJob;
+        (uint Action, ushort Status, float Seconds) use = kind switch
+        {
+            "antikb" => KnockbackImmunity.ActionId(job) is var a && a == KnockbackImmunity.SurecastActionId
+                ? (a, KnockbackImmunity.Surecast, 6f) : (KnockbackImmunity.ArmsLengthActionId, KnockbackImmunity.ArmsLength, 6f),
+            "rampart" => (PracticeDefensiveActions.Rampart, (ushort)1191, 20f),
+            "forty" => (PracticeDefensiveActions.BigTankMitigation(job), FortyPercentStatus(job), 15f),
+            _ => (0u, (ushort)0, 0f),
+        };
+        if (use.Action == 0 || use.Status == 0) return $"{kind}: not available to this job";
+        if (player.FindStatus(use.Status) is not null) return "";
+        if (kind == "antikb") game.World.PracticeAntiKnockback.Activate(true);
+        player.AddStatus(use.Status, use.Seconds);
+        fake.UserActions.Act(new PlayerAction(PlayerActionStep.Resolved, FFXIVClientStructs.FFXIV.Client.Game.ActionType.Action, use.Action, player.EntityId));
+        return Natives.Data.Action(use.Action)?.Name ?? kind;
+    }
+
+    private static ushort FortyPercentStatus(byte job) => job switch { 19 => 3829, 21 => 3832, 32 => 3835, 37 => 3838, _ => 0 };
 
     // moveX/moveZ: the wished world-space direction, its length the share of run speed (backpedalling
     // is slower); facing: radians, or NaN to face the way it moves (or keep, when still).
@@ -204,6 +233,14 @@ public static partial class SimHost
                     w.WriteString("slot", slot.ToString());
                     w.WriteNumber("x", p.X); w.WriteNumber("y", p.Y); w.WriteNumber("z", p.Z);
                     w.WriteEndObject();
+                }
+                w.WriteEndArray();
+                // Layers the phase forces on or off (keyed by the low 16 bits of the layout layer id);
+                // the page draws the arena from these and the map-effect packets.
+                w.WriteStartArray("layers");
+                foreach (var ((territory, key), active) in layout!.HeldLayerStates)
+                {
+                    w.WriteStartArray(); w.WriteNumberValue(key); w.WriteBooleanValue(active); w.WriteEndArray();
                 }
                 w.WriteEndArray();
                 WriteActors(w);
