@@ -9,6 +9,7 @@ interface BnpcEntry { File: string | null; Scale: number; Type: number; Invisibl
 // Battle NPC models tools/Extract wrote (assets/bnpc), keyed by BNpcBase id.
 export class ModelLibrary {
   private manifest: Record<string, BnpcEntry> = {};
+  private humans: Record<string, string> = {};
   private readonly loading = new Map<string, Promise<GLTF | null>>();
   private readonly loader = new GLTFLoader();
 
@@ -17,6 +18,17 @@ export class ModelLibrary {
       const r = await fetch(`${import.meta.env.BASE_URL}assets/bnpc/manifest.json`);
       if (r.ok && (r.headers.get('content-type') ?? '').includes('json')) this.manifest = await r.json();
     } catch { /* no models extracted */ }
+    try {
+      const r = await fetch(`${import.meta.env.BASE_URL}assets/humans/manifest.json`);
+      if (r.ok && (r.headers.get('content-type') ?? '').includes('json')) this.humans = await r.json();
+    } catch { /* no humans extracted */ }
+  }
+
+  hasHuman(job: number): boolean { return !!this.humans[job]; }
+
+  human(job: number): Promise<ModelInstance | null> {
+    const file = this.humans[job];
+    return file ? this.instanceOf(`humans/${file}`) : Promise.resolve(null);
   }
 
   scale(bnpcBase: number): number { return this.manifest[bnpcBase]?.Scale || 1; }
@@ -25,14 +37,17 @@ export class ModelLibrary {
 
   invisible(bnpcBase: number): boolean { return !!this.manifest[bnpcBase]?.Invisible; }
 
-  async instance(bnpcBase: number): Promise<ModelInstance | null> {
+  instance(bnpcBase: number): Promise<ModelInstance | null> {
     const entry = this.manifest[bnpcBase];
-    if (!entry?.File) return null;
-    let template = this.loading.get(entry.File);
+    return entry?.File ? this.instanceOf(`bnpc/${entry.File}`) : Promise.resolve(null);
+  }
+
+  private async instanceOf(file: string): Promise<ModelInstance | null> {
+    let template = this.loading.get(file);
     if (!template) {
-      template = this.loader.loadAsync(`${import.meta.env.BASE_URL}assets/bnpc/${entry.File}`)
-        .catch((e) => { console.warn(`model ${entry.File}`, e); return null; });
-      this.loading.set(entry.File, template);
+      template = this.loader.loadAsync(`${import.meta.env.BASE_URL}assets/${file}`)
+        .catch((e) => { console.warn(`model ${file}`, e); return null; });
+      this.loading.set(file, template);
     }
     const gltf = await template;
     if (!gltf) return null;

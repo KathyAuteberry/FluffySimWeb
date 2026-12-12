@@ -63,8 +63,10 @@ sealed class MdlReader
                             break;
                         case 1:
                             md.Weights ??= new float[count][];
-                            var w = Read(data, at, e.Type);
-                            float[] ws = [w.X, w.Y, w.Z, w.W];
+                            // Eight-influence vertices store weights and indices as eight bytes each.
+                            float[] ws = e.Type == 17
+                                ? Enumerable.Range(0, 8).Select(k => data[at + k] / 255f).ToArray()
+                                : Read(data, at, e.Type) is var w ? [w.X, w.Y, w.Z, w.W] : [];
                             md.Weights[i] = md.Weights[i] is { } priorW ? priorW.Concat(ws).ToArray() : ws;
                             break;
                     }
@@ -100,7 +102,7 @@ sealed class MdlReader
     {
         5 or 8 => [d[at], d[at + 1], d[at + 2], d[at + 3]],
         16 => [U(d, at), U(d, at + 2)],
-        17 => [U(d, at), U(d, at + 2), U(d, at + 4), U(d, at + 6)],
+        17 => [d[at], d[at + 1], d[at + 2], d[at + 3], d[at + 4], d[at + 5], d[at + 6], d[at + 7]],
         _ => throw new NotSupportedException($"blend index type {type}"),
     };
 

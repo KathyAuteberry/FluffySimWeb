@@ -20,8 +20,11 @@ static class MeshExport
         foreach (var mesh in model.Meshes)
         {
             if (mesh.Positions.Length == 0 || mesh.Indices.Length == 0) continue;
-            var (png, alpha, matKey) = MaterialTexture(game, ResolveMaterial(path, mesh.Material, variant), textures, maxTexture);
-            var material = glb.Material(matKey, png, alpha, png is null ? new Vector4(0.55f, 0.58f, 0.65f, 1f) : null);
+            var materialPath = ResolveMaterial(path, mesh.Material, variant);
+            // Races without their own material for a piece borrow the base race's.
+            if (!game.FileExists(materialPath)) materialPath = System.Text.RegularExpressions.Regex.Replace(materialPath, @"mt_c\d{4}", "mt_c0101");
+            var baked = Materials.Bake(game, materialPath, maxTexture);
+            var material = glb.Material(baked.Key, baked.Png, baked.Cutout, baked.Factor ?? (baked.Png is null ? new Vector4(0.55f, 0.58f, 0.65f, 1f) : null));
             var (joints, weights) = skeletonBones is null ? (null, null) : Skinning(mesh, model.BoneNames, skeletonBones);
             prims.Add(new(mesh.Positions, mesh.Normals, mesh.Uvs, null, mesh.Indices, material, joints, weights));
         }
@@ -33,12 +36,14 @@ static class MeshExport
     {
         if (mesh.Joints is null || mesh.Weights is null) return (null, null);
         var n = mesh.Positions.Length;
+        // Face and hair bones come from their own skeletons, not exported yet: they ride the head.
+        var fallback = skeleton.TryGetValue("j_kao", out var head) ? head : -1;
         var joints = new ushort[n * 4]; var weights = new float[n * 4];
         for (var i = 0; i < n; i++)
         {
             var js = mesh.Joints[i] ?? []; var ws = mesh.Weights[i] ?? [];
             var top = js.Zip(ws).Where(x => x.Second > 0)
-                .Select(x => (Bone: x.First < boneNames.Length && skeleton.TryGetValue(boneNames[x.First], out var b) ? b : -1, W: x.Second))
+                .Select(x => (Bone: x.First < boneNames.Length && skeleton.TryGetValue(boneNames[x.First], out var b) ? b : fallback, W: x.Second))
                 .Where(x => x.Bone >= 0).OrderByDescending(x => x.W).Take(4).ToArray();
             var sum = top.Sum(x => x.W);
             if (sum <= 0) { weights[i * 4] = 1; continue; }
@@ -51,55 +56,13 @@ static class MeshExport
     public static string ResolveMaterial(string modelPath, string material, int variant)
     {
         if (!material.StartsWith('/')) return material;
+        // Skin under gear and faces live with the race's body and face, not the model.
+        var body = System.Text.RegularExpressions.Regex.Match(material, @"^/mt_c(\d{4})b(\d{4})_");
+        if (body.Success) return $"chara/human/c{body.Groups[1].Value}/obj/body/b{body.Groups[2].Value}/material/v0001{material}";
+        var face = System.Text.RegularExpressions.Regex.Match(material, @"^/mt_c(\d{4})f(\d{4})_");
+        if (face.Success) return $"chara/human/c{face.Groups[1].Value}/obj/face/f{face.Groups[2].Value}/material{material}";
+        if (modelPath.StartsWith("chara/equipment/")) return $"{modelPath[..modelPath.IndexOf("/model/", StringComparison.Ordinal)]}/material/v{Math.Max(1, variant):D4}{material}";
         var root = modelPath[..modelPath.LastIndexOf("/model/", StringComparison.Ordinal)];
         return $"{root}/material/v{Math.Max(1, variant):D4}{material}";
-    }
-
-    private static string ReadString(byte[] strings, int offset)
-    {
-        var end = Array.IndexOf(strings, (byte)0, offset);
-        return System.Text.Encoding.UTF8.GetString(strings, offset, (end < 0 ? strings.Length : end) - offset);
-    }
-
-    // Cut-out when a real share of the texture is transparent; the shaders alpha-test those.
-    private static readonly Dictionary<string, bool> cutout = new();
-
-    private static bool HasCutout(byte[] bgra)
-    {
-        var transparent = 0;
-        for (var i = 3; i < bgra.Length; i += 4) if (bgra[i] < 128) transparent++;
-        return transparent > bgra.Length / 4 / 50;
-    }
-
-    private static (byte[]? Png, bool Alpha, string Key) MaterialTexture(GameData game, string materialPath, Dictionary<string, byte[]?> cache, int maxTexture)
-    {
-        string[] texturePaths;
-        try
-        {
-            var file = game.GetFile<MtrlFile>(materialPath);
-            if (file is null) return (null, false, materialPath);
-            texturePaths = file.TextureOffsets.Select(t => ReadString(file.Strings, t.Offset)).ToArray();
-        }
-        catch (Exception e) { Console.Error.WriteLine($"  material {materialPath}: {e.Message}"); return (null, false, materialPath); }
-        var texPath = texturePaths.FirstOrDefault(t => t.EndsWith("_d.tex") || t.EndsWith("_base.tex"))
-                      ?? texturePaths.FirstOrDefault(t => !t.EndsWith("_n.tex") && !t.EndsWith("_norm.tex") && !t.EndsWith("_s.tex") && !t.EndsWith("_m.tex") && !t.EndsWith("_mask.tex") && !t.EndsWith("_id.tex") && !t.Contains("dummy"));
-        if (texPath is null) return (null, false, materialPath);
-        var tex = new { TexturePath = texPath };
-        if (!cache.TryGetValue(tex.TexturePath, out var png))
-        {
-            try
-            {
-                var file = game.GetFile<TexFile>(tex.TexturePath);
-                if (file is not null)
-                {
-                    var (bgra, w, h) = Png.Downscale(file.ImageData, file.Header.Width, file.Header.Height, maxTexture);
-                    png = Png.FromBgra(bgra, w, h);
-                    cutout[tex.TexturePath] = HasCutout(bgra);
-                }
-            }
-            catch (Exception e) { Console.Error.WriteLine($"  texture {tex.TexturePath}: {e.Message}"); }
-            cache[tex.TexturePath] = png;
-        }
-        return (png, cutout.GetValueOrDefault(tex.TexturePath), materialPath + "|" + tex.TexturePath);
     }
 }

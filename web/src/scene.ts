@@ -13,6 +13,7 @@ interface ActorView {
   label: HTMLDivElement;
   marker: HTMLImageElement | null;
   anim: ActorAnimation | null;
+  speed: number;
 }
 
 // Plays the resident battle animations: the idle loop, and the death once HP reaches zero.
@@ -27,15 +28,15 @@ class ActorAnimation {
     return this.clips.find((c) => c.name.endsWith(suffix));
   }
 
-  update(dead: boolean, dt: number): void {
-    const want = dead ? '_ded' : '_id0';
+  update(dead: boolean, moving: boolean, dt: number): void {
+    const want = dead ? '_ded' : moving ? '_02f_lp0' : '_id0';
     if (want !== this.current) {
       this.current = want;
       this.mixer.stopAllAction();
-      const clip = this.clip(want);
+      const clip = this.clip(want) ?? this.clip('_id0');
       if (clip) {
         const action = this.mixer.clipAction(clip);
-        if (dead) { action.setLoop(THREE.LoopOnce, 1); action.clampWhenFinished = true; }
+        if (dead && clip.name.endsWith('_ded')) { action.setLoop(THREE.LoopOnce, 1); action.clampWhenFinished = true; }
         action.play();
       }
     }
@@ -144,10 +145,12 @@ export class SceneView {
       let view = this.actors.get(a.id);
       if (!view) { view = this.createActor(a); this.actors.set(a.id, view); }
       view.root.visible = !a.hidden;
+      const moved = Math.hypot(a.x - view.root.position.x, a.z - view.root.position.z);
+      view.speed = dt > 0 ? view.speed * 0.7 + (moved / dt) * 0.3 : view.speed;
       view.root.position.set(a.x, a.y, a.z);
       view.root.rotation.y = a.rot;
       (view.body.material as THREE.MeshStandardMaterial).opacity = a.hp > 0 || !a.role ? 1 : 0.35;
-      view.anim?.update(a.hp <= 0 && a.maxHp > 0, dt);
+      view.anim?.update(a.hp <= 0 && a.maxHp > 0, view.speed > 1.5, dt);
       this.updateCastOmen(a);
     }
     for (const [id, view] of this.actors) {
@@ -222,7 +225,15 @@ export class SceneView {
     const label = document.createElement('div');
     label.className = 'nameplate' + (isParty ? ' party' : ' enemy');
     this.overlay.appendChild(label);
-    const view: ActorView = { root, body, ring, label, marker: null, anim: null };
+    const view: ActorView = { root, body, ring, label, marker: null, anim: null, speed: 0 };
+    if (isParty && this.models.hasHuman(a.job)) {
+      void this.models.human(a.job).then((model) => {
+        if (!model) return;
+        body.visible = false; nose.visible = false;
+        root.add(model.object);
+        view.anim = new ActorAnimation(model.object, model.clips);
+      });
+    }
     return view;
   }
 

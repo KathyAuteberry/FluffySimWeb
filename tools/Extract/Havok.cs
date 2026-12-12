@@ -41,6 +41,26 @@ sealed class Skeleton
         _ => throw new InvalidDataException($"referencePose {v?.GetType().Name}"),
     };
 
+    // Adds a partial skeleton (face, hair, gear extras). Its chain down from the root repeats
+    // bones already here; only the new bones are appended, parented by name.
+    public void Merge(Skeleton extra)
+    {
+        var index = Names.Select((n, i) => (n, i)).GroupBy(x => x.n).ToDictionary(g => g.Key, g => g.First().i);
+        var names = Names.ToList(); var parents = Parents.ToList();
+        var t = Translations.ToList(); var r = Rotations.ToList(); var s = Scales.ToList();
+        for (var i = 0; i < extra.Names.Length; i++)
+        {
+            if (index.ContainsKey(extra.Names[i])) continue;
+            var parentName = extra.Parents[i] >= 0 ? extra.Names[extra.Parents[i]] : null;
+            index[extra.Names[i]] = names.Count;
+            names.Add(extra.Names[i]);
+            parents.Add(parentName is not null && index.TryGetValue(parentName, out var p) ? p : -1);
+            t.Add(extra.Translations[i]); r.Add(extra.Rotations[i]); s.Add(extra.Scales[i]);
+        }
+        Names = names.ToArray(); Parents = parents.ToArray();
+        Translations = t.ToArray(); Rotations = r.ToArray(); Scales = s.ToArray();
+    }
+
     public Matrix4x4[] WorldMatrices()
     {
         var world = new Matrix4x4[Names.Length];

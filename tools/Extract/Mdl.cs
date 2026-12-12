@@ -106,11 +106,12 @@ sealed class Mdl
         }
         else
         {
-            var heads = Enumerable.Range(0, boneTableCount).Select(_ => (Offset: r.ReadUInt16(), Count: r.ReadUInt16())).ToArray();
+            // Each table's offset counts 4-byte units from its own header entry.
             var start = r.BaseStream.Position;
+            var heads = Enumerable.Range(0, boneTableCount).Select(_ => (Offset: r.ReadUInt16(), Count: r.ReadUInt16())).ToArray();
             for (var t = 0; t < boneTableCount; t++)
             {
-                r.BaseStream.Position = start + heads[t].Offset * 4L;
+                r.BaseStream.Position = start + t * 4L + heads[t].Offset * 4L;
                 m.BoneTables[t] = Enumerable.Range(0, heads[t].Count).Select(_ => r.ReadUInt16()).ToArray();
             }
         }

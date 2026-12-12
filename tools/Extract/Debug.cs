@@ -18,6 +18,20 @@ static class DebugCmd
             Console.WriteLine($"{path}: {raw.Data.Length} bytes");
             if (opts.Layers is not null) File.WriteAllBytes(Path.Combine(opts.Out, Path.GetFileName(path)), raw.Data);
             var d = raw.Data;
+            if (path.EndsWith(".mdl"))
+            {
+                var mdl = Mdl.Parse(d);
+                Console.WriteLine($"  version {mdl.Version:X} bones {mdl.Bones.Length}: {string.Join(" ", mdl.Bones)}");
+                for (var t = 0; t < mdl.BoneTables.Length; t++) Console.WriteLine($"  table {t}: {string.Join(" ", mdl.BoneTables[t])}");
+                foreach (var mesh in mdl.Meshes) Console.WriteLine($"  mesh verts {mesh.VertexCount} table {mesh.BoneTableIndex}");
+                continue;
+            }
+            if (path.EndsWith(".mtrl"))
+            {
+                var m = game.GetFile<Lumina.Data.Files.MtrlFile>(path)!;
+                Console.WriteLine("  strings: " + string.Join(" | ", System.Text.Encoding.UTF8.GetString(m.Strings).Split('\0', StringSplitOptions.RemoveEmptyEntries)));
+                continue;
+            }
             if (opts.List)
             {
                 var start = path.EndsWith(".sklb") ? BitConverter.ToInt32(d, 0x0C) : BitConverter.ToInt32(d, 0x12);
