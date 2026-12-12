@@ -63,21 +63,26 @@
 The page already speaks the multiplayer wire format: it receives the same `GamePacket` stream an
 in-game peer applies. Two pieces are missing:
 
-- **Browser transport.** A browser can open an ordinary WebSocket to the relay, but the relay
-  refuses it twice over, both in `AnoMech.Relay/Server/RelayServer.cs`:
-  1. it answers 403 to any handshake that carries an `Origin` header, deliberately, to keep
-     arbitrary web pages out. Every browser WebSocket sends `Origin` and a page can't remove it;
-  2. it reads the protocol version, peer secret and optional access token from custom
-     `X-AnoMech-*` headers, which the browser WebSocket API can't set.
-
-  The fix is in the relay server only (the plugin keeps connecting as it does): accept an
-  `Origin` from an allow-list (the FluffySimWeb site, plus `http://localhost:5173` for
-  development), and for those connections take the same three values from the
-  `Sec-WebSocket-Protocol` list, which `new WebSocket(url, protocols)` can set. The running relay
-  then needs redeploying. Both are changes outside this repository and need the owner's go-ahead.
+- **Browser transport.** Done in FluffySim's relay (`feat(relay): accept browser connections
+  from allow-listed origins`, integrated locally, not yet released or deployed). The relay host
+  takes `--allow-origin <origin>` (repeatable); a page at an allowed origin connects with
+  `new WebSocket(url, ["anomech.<protocol version>", "anomech-secret.<64 hex>", "anomech-token.<token as UTF-8 hex>"])`
+  and the relay picks `anomech.<version>`. Checked from this page against a local relay: it
+  hosted a room and got the greeting. A stronger scheme against arbitrary scripted clients is
+  still to be designed; any non-browser client can already connect as the plugin does.
 - **Peer mode in the page.** As a peer the page skips its own sim and applies received packets
   (the `PeerNatives` path), sending its own pose each tick. As host it runs the sim and
   broadcasts, as the plugin does.
+
+## In-game captures
+
+FluffySim has two capture commands for this project (see FluffySim `docs/handover/tools.md`):
+`/fluffysim dump <scenario>` runs a scenario with bots in an inn and records what the client
+showed, and `/fluffysim record start|stop` records anything, such as a Duty Recorder replay of the
+real fight. Both list every game file the client loaded, which is what `tools/Extract` should
+read for VFX, timelines and sounds, and the resolved casts, effects, statuses and tethers to
+check the sim against. A reader for these files in `tools/` is the next step once a first
+capture exists.
 
 ## In-game UI
 
