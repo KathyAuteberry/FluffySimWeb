@@ -67,6 +67,18 @@
   resolved from sheets by the extractor; only BNpc models, party jobs, the arena and icons are so far.
 - **Actions.** Only anti-knockback, Rampart and the 40% cooldown; no sprint, LB or job actions.
 
+## Assets from the player's own install
+
+The page can extract its assets in the browser: "Extract from game folder…" picks the FINAL
+FANTASY XIV folder, and `tools/ExtractWeb` (the same extractor code, built for .NET WebAssembly)
+reads the sqpack files through a read-only Emscripten file system backed by `FileReaderSync`
+slices, so no archive is loaded whole. Output goes to Cache Storage (`fluffysim-assets`) and
+`public/asset-sw.js` serves it as `/assets/…`; where no service worker runs, `web/src/assets.ts`
+reads the cache directly. A full CT extraction takes about 100 s and writes the same 5,104 files
+as the native extractor. Build it with `tools/sync-extract.sh`. The .NET runtime must be created
+at the worker's top level: created inside a message handler it never finishes starting.
+Still served from the deployment: the sheets (`public/data/sheets`) and the dump; see step 5.
+
 ## Next steps
 
 1. **Read a capture.** Parse `/fluffysim dump` and `record` files; replace `arenas.ts` with the

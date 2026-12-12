@@ -1,5 +1,7 @@
 // Client-side reads of the same sheets the sim uses, for what only the HUD needs (status icons,
 // descriptions). Icons come from public/assets/icons when tools/extract has produced them.
+import { assetUrl } from './assets';
+
 interface StatusInfo { name: string; description: string; icon: number; visible: boolean; maxStacks: number; }
 
 const statuses = new Map<number, StatusInfo>();
@@ -46,7 +48,7 @@ export function statusInfo(id: number): StatusInfo | undefined { return statuses
 
 export function iconUrl(icon: number): string | null {
   if (!iconsAvailable || icon <= 0) return null;
-  return `${import.meta.env.BASE_URL}assets/icons/${icon.toString().padStart(6, '0')}.png`;
+  return assetUrl(`${import.meta.env.BASE_URL}assets/icons/${icon.toString().padStart(6, '0')}.png`);
 }
 
 // Stacking statuses use consecutive icons, one per stack count.

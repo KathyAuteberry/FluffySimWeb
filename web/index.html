@@ -43,6 +43,15 @@
     <div class="buttons"><button id="start">Start</button><button id="pause">Pause</button><button id="stop">Stop</button></div>
     <p class="hint">Legacy: WASD/QE move relative to the camera · Standard: W/S forward/back, A/D turn, Q/E strafe, right-drag faces camera · drag to look · both buttons run · wheel zoom · Space pause · Enter restart · click or Tab to target · Esc drops the target, then opens the menu · 1 anti-knockback · 2 Rampart · 3 tank 40% · F3 frame rate</p>
     <p id="load-status">Loading…</p>
+    <details id="assets-box">
+      <summary>Game assets</summary>
+      <p class="hint">Models, effects and music come from your own game install: pick your FINAL FANTASY XIV
+        folder (or its game or sqpack folder). Files are read in place and nothing leaves your computer;
+        the results are kept in this browser.</p>
+      <div class="buttons"><button id="extract">Extract from game folder…</button><button id="clear-assets">Forget extracted</button></div>
+      <input id="game-folder" type="file" webkitdirectory hidden />
+      <p id="extract-status"></p>
+    </details>
   </div>
   <script type="module" src="/src/main.ts"></script>
 </body>

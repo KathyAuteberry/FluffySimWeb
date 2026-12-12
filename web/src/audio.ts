@@ -1,3 +1,4 @@
+import { objectUrl } from './assets';
 import type { Snapshot } from './types';
 
 interface Track { File: string; Volume: number; }
@@ -49,10 +50,14 @@ export class Music {
     if (key !== this.key) {
       this.key = key;
       if (!track) { this.audio.pause(); return; }
-      this.audio.src = `${import.meta.env.BASE_URL}assets/bgm/${track.File}`;
-      this.audio.currentTime = bgm!.offset;
-      this.applyVolume();
-      this.play();
+      const offset = bgm!.offset;
+      void objectUrl(`${import.meta.env.BASE_URL}assets/bgm/${track.File}`).then((src) => {
+        if (this.key !== key || !src) return;
+        this.audio.src = src;
+        this.audio.currentTime = offset;
+        this.applyVolume();
+        this.play();
+      });
     }
     if (!track) return;
     if (snap.paused && !this.audio.paused) this.audio.pause();
