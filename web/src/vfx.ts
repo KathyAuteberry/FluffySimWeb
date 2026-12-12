@@ -69,13 +69,18 @@ class Curve {
 }
 const tmp3 = [0, 0, 0];
 
-// Position, rotation or scale: X/Y/Z curves; a missing axis follows X when the axes are connected.
+// Which axes take another's curve, by the axis-connect type (VFXEditor's AxisConnect3):
+// 1 X→YZ, 2 X→Y, 3 X→Z, 4 Y→XZ, 5 Y→X, 6 Y→Z, 7 Z→XY, 8 Z→X, 9 Z→Y. [source, targets…]
+const AXIS_CONNECT: [number, number[]][] = [[0, []], [0, [1, 2]], [0, [1]], [0, [2]], [1, [0, 2]], [1, [0]], [1, [2]], [2, [0, 1]], [2, [0]], [2, [1]]];
+
 class Vec3Curve {
   private readonly axes: (Curve | null)[];
   constructor(t: Tree | undefined, private readonly fallback: number) {
-    const connected = num(t, 'ACT') !== 0;
-    const x = Curve.of(get(t, 'X'));
-    this.axes = [x, Curve.of(get(t, 'Y')) ?? (connected ? x : null), Curve.of(get(t, 'Z')) ?? (connected ? x : null)];
+    this.axes = ['X', 'Y', 'Z'].map((a) => Curve.of(get(t, a)));
+    const [from, to] = AXIS_CONNECT[num(t, 'ACT')] ?? AXIS_CONNECT[0];
+    // UNVERIFIED: a connected axis takes the source's curve only when it has none of its own; files
+    // keep stale values in hidden axes too (a return marker's UV scale stores 2, 1 under X→Y).
+    for (const axis of to) this.axes[axis] ??= this.axes[from];
   }
   get empty(): boolean { return this.axes.every((a) => !a); }
   sample(frame: number, out: THREE.Vector3): THREE.Vector3 {
@@ -109,6 +114,8 @@ interface ParticleDef {
   additive: boolean;
   billboard: boolean;
   axisY: boolean;
+  base: THREE.Quaternion | null;
+  order: THREE.EulerOrder;
   life: number; lifeRandom: number;
   loop: [number, number];
   pos: Vec3Curve; rot: Vec3Curve; scl: Vec3Curve;
@@ -124,6 +131,7 @@ interface EmitterItem { enabled: boolean; target: number; probability: number; c
 
 interface EmitterDef {
   kind: number;
+  order: THREE.EulerOrder;
   life: number;
   loop: [number, number];
   count: Curve | null; interval: Curve | null;
@@ -179,6 +187,7 @@ class EffectDef {
       }));
       return {
         kind: num(e, 'EVT'),
+        order: eulerOrder(num(e, 'ROT', 2)),
         life: num(get(e, 'Life'), 'Val', -1),
         loop: [num(e, 'LpSt'), num(e, 'LpEd')] as [number, number],
         count: Curve.of(get(e, 'CrC')), interval: Curve.of(get(e, 'CrI')),
@@ -202,6 +211,8 @@ class EffectDef {
         // camera; 4 and 8 turn only about Y (see draw); the rest follow the world.
         billboard: [5, 6, 7, 9].includes(rbdt),
         axisY: rbdt === 4 || rbdt === 8,
+        base: num(p, 'PrVT') === Kind.Quad ? QUAD_BASE[rbdt] ?? null : null,
+        order: eulerOrder(num(p, 'RoOT', 2)),
         life: num(life, 'Val', -1), lifeRandom: num(life, 'ValR'),
         loop: [num(p, 'LpSt'), num(p, 'LpEd')] as [number, number],
         pos: new Vec3Curve(get(p, 'Pos'), 0), rot: new Vec3Curve(get(p, 'Rot'), 0), scl: new Vec3Curve(get(p, 'Scl'), 1),
@@ -361,7 +372,7 @@ export class Effect {
       if (run.life >= 0 && run.age > run.life) { run.done = true; continue; }
       const f = loopFrame(run.age, run.def.loop);
       const p = run.def.pos.sample(f, v1), r = run.def.rot.sample(f, v2), s = run.def.scl.sample(f, v3);
-      run.rotation.setFromEuler(e1.set(r.x, r.y, r.z));
+      run.rotation.setFromEuler(e1.set(r.x, r.y, r.z, run.def.order));
       run.matrix.compose(p, run.rotation, s).premultiply(ownerMatrix);
       if (run.binder && this.binderPoint(run.binder.start, false, f, origin, v7))
         run.matrix.setPosition(v8.setFromMatrixPosition(run.matrix).sub(origin).add(v7));
@@ -507,7 +518,7 @@ export class Effect {
       o.quaternion.copy(camera.quaternion);
       o.rotateZ(rot.z);
     } else if (def.billboard) {
-      o.quaternion.copy(camera.quaternion).multiply(pt.emitter.rotation).multiply(q1.setFromEuler(e1.set(rot.x, rot.y, rot.z)));
+      o.quaternion.copy(camera.quaternion).multiply(pt.emitter.rotation).multiply(q1.setFromEuler(e1.set(rot.x, rot.y, rot.z, def.order)));
     } else {
       o.quaternion.copy(q2);
       // UNVERIFIED: on a model's emit points these face the emitter's centre instead of the camera
@@ -518,7 +529,8 @@ export class Effect {
         camera.getWorldPosition(v8).sub(world);
         o.quaternion.premultiply(q1.setFromAxisAngle(UP, Math.atan2(v8.x, v8.z)));
       }
-      o.quaternion.multiply(q1.setFromEuler(e1.set(rot.x, rot.y, rot.z)));
+      o.quaternion.multiply(q1.setFromEuler(e1.set(rot.x, rot.y, rot.z, def.order)));
+      if (def.base) o.quaternion.multiply(def.base);
     }
     // A decal ring's WID isn't read yet.
     if (def.kind === Kind.DecalRing) o.scale.set(scale.x, 1, scale.x);
@@ -623,6 +635,17 @@ function loopFrame(age: number, loop: [number, number]): number {
 const UP = new THREE.Vector3(0, 1, 0), ONE = new THREE.Vector3(1, 1, 1);
 const v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), v3 = new THREE.Vector3(), v4 = new THREE.Vector3(), v5 = new THREE.Vector3(), v6 = new THREE.Vector3();
 const v7 = new THREE.Vector3(), v8 = new THREE.Vector3();
+// The game names a rotation order by the order the axes apply in; three.js names its matrix
+// product, the reverse. UNVERIFIED: read as applying in the named order.
+const EULER_ORDERS: THREE.EulerOrder[] = ['ZYX', 'XZY', 'YXZ', 'YZX', 'ZXY', 'XYZ'];
+const eulerOrder = (order: number): THREE.EulerOrder => EULER_ORDERS[order] ?? 'YXZ';
+// A quad's rotation base names the axis its face points along before rotation: 0 X, 1 Y, 2 Z.
+// It's applied first, so a base-X quad turned 90° about Z lies flat (the return marker's ring).
+const QUAD_BASE: (THREE.Quaternion | null)[] = [
+  new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2),
+  new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2),
+  null,
+];
 const q1 = new THREE.Quaternion(), q2 = new THREE.Quaternion(), e1 = new THREE.Euler(), c1 = new THREE.Vector4();
 
 // Loads effect files once and runs every live effect each frame.

@@ -43,7 +43,11 @@
   palettes are ignored; distortion-map particles are skipped. `vfx.html?path=…&only=…` views one
   effect. Waymarks and omens play the game's effects (`?waymarkicons`, `?omenshapes` bring back
   the stand-ins). Quad size (1.5 m a unit), decal-ring scale (/60), omen mask shading and the
-  texture-coordinate conventions are UNVERIFIED, tuned against game screenshots. The Fragment of Fate and other layout VFX,
+  texture-coordinate conventions are UNVERIFIED, tuned against game screenshots. Particles and
+  emitters apply their rotation order (`RoOT`/`ROT`, read as the order the axes apply in), quads
+  their rotation base (`RBDT` 0/1/2: face X/Y/Z), and curves their axis-connect type (`ACT`, filling
+  only axes without a curve of their own); all UNVERIFIED, and the transform order (`CCOT`) is
+  still ignored. The Fragment of Fate and other layout VFX,
   and the arena wall are still stand-ins.
 - **Tether colours** (133 purple, 134 yellow) are UNVERIFIED guesses.
 - **Donut inner radius** comes from the omen path and is UNVERIFIED.
@@ -111,6 +115,9 @@ in-game peer applies. Two pieces are missing:
   and the relay picks `anomech.<version>`. Checked from this page against a local relay: it
   hosted a room and got the greeting. A stronger scheme against arbitrary scripted clients is
   still to be designed; any non-browser client can already connect as the plugin does.
+- **Compression.** In-game senders Brotli-compress; the page inflates those frames in `relay.ts`
+  (`brotli-dec-wasm`, capped like `RelayWire.Decode`) and sends plain JSON itself. Untested against
+  a real in-game sender.
 - **Peer mode in the page.** As a peer the page skips its own sim and applies received packets
   (the `PeerNatives` path), sending its own pose each tick. As host it runs the sim and
   broadcasts, as the plugin does.

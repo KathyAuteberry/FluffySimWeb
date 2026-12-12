@@ -858,5 +858,40 @@
     "caption": "The whole arena with the new lighting and faces."
    }
   ]
+ },
+ {
+  "title": "Effects lie flat",
+  "shots": [
+   {
+    "file": "shots/2026-12-12-n01.webp",
+    "time": "2026-12-12T22:55:13.000Z",
+    "caption": "This gallery's own lightbox, opened on an early shot."
+   },
+   {
+    "file": "shots/2026-12-12-n02.webp",
+    "time": "2026-12-12T23:10:13.000Z",
+    "caption": "Before: the return marker's rune ring stands on edge, rotated 90° from the game."
+   },
+   {
+    "file": "shots/2026-12-12-n03.webp",
+    "time": "2026-12-12T23:11:13.000Z",
+    "caption": "After: with rotation bases and orders read from the effect file, the ring lands flat."
+   },
+   {
+    "file": "shots/2026-12-12-n04.webp",
+    "time": "2026-12-12T23:15:13.000Z",
+    "caption": "The speed clock's ring, now scaled per axis as the file asks and lying flat."
+   },
+   {
+    "file": "shots/2026-12-12-n05.webp",
+    "time": "2026-12-12T23:20:13.000Z",
+    "caption": "A CT run after the rotation fix: rim, shuriken and floor unchanged."
+   },
+   {
+    "file": "shots/2026-12-12-n06.webp",
+    "time": "2026-12-12T23:21:13.000Z",
+    "caption": "Later in the same run: clocks over the party and the hourglasses."
+   }
+  ]
  }
 ]
