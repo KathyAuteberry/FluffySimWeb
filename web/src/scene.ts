@@ -5,7 +5,7 @@ import { buildOmen, disposeGroup, shapeForAction, shapeForVfx } from './omen';
 import { ROLE_SHORT, roleColor } from './roles';
 import type { PacketClient } from './client';
 import type { ModelLibrary } from './models';
-import { markerIconUrl } from './gamedata';
+import { iconUrl, markerIconUrl } from './gamedata';
 import { activeLayerSets, hiddenWithoutSet } from './arenas';
 
 interface ActorView {
@@ -192,6 +192,33 @@ export class SceneView {
       if (sets) o.visible = !active || sets.some((s) => active.has(s));
       else o.visible = !hiddenWithoutSet(this.arenaTerritory, this.arenaPhase, parts[0]);
     });
+  }
+
+  private boundary: THREE.Object3D | null = null;
+  private boundaryKey = '';
+
+  // Where the sim kills anyone who walks out. Retail draws the edge with arena VFX the page can't
+  // render yet; this is a stand-in at the same place.
+  setBoundary(boundary: Snapshot['boundary'], origin: THREE.Vector3): void {
+    const key = boundary ? `${boundary.shape}:${boundary.size}:${origin.x}:${origin.z}` : '';
+    if (key === this.boundaryKey) return;
+    this.boundaryKey = key;
+    if (this.boundary) { this.scene.remove(this.boundary); disposeGroup(this.boundary); this.boundary = null; }
+    if (!boundary) return;
+    const height = 1.6;
+    const geometry = boundary.shape === 'circle'
+      ? new THREE.CylinderGeometry(boundary.size, boundary.size, height, 128, 1, true)
+      : new THREE.CylinderGeometry(boundary.size * Math.SQRT2, boundary.size * Math.SQRT2, height, 4, 1, true);
+    const wall = new THREE.Mesh(geometry, new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, side: THREE.DoubleSide,
+      uniforms: { color: { value: new THREE.Color(0xff6a4d) } },
+      vertexShader: 'varying float h; void main() { h = position.y; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: `uniform vec3 color; varying float h; void main() { gl_FragColor = vec4(color, 0.55 * (1.0 - smoothstep(-${height / 2}, ${height / 2}, h))); }`,
+    }));
+    if (boundary.shape === 'square') wall.rotation.y = Math.PI / 4;
+    wall.position.copy(origin).add(new THREE.Vector3(0, height / 2, 0));
+    this.boundary = wall;
+    this.scene.add(wall);
   }
 
   setWaymarks(marks: Waymark[]): void {
@@ -455,6 +482,8 @@ function proceduralArena(origin: THREE.Vector3, radius: number): THREE.Group {
 }
 
 const WAYMARK_COLORS: Record<string, number> = { A: 0xff4d4d, B: 0xffe14d, C: 0x4da6ff, D: 0xc77dff, One: 0xff4d4d, Two: 0xffe14d, Three: 0x4da6ff, Four: 0xc77dff };
+// The game's waymark icons, A–D then 1–4.
+const WAYMARK_ICON: Record<string, number> = { A: 61241, B: 61242, C: 61243, D: 61244, One: 61245, Two: 61246, Three: 61247, Four: 61248 };
 const WAYMARK_TEXT: Record<string, string> = { A: 'A', B: 'B', C: 'C', D: 'D', One: '1', Two: '2', Three: '3', Four: '4' };
 
 function waymarkMesh(m: Waymark): THREE.Object3D {
@@ -466,14 +495,22 @@ function waymarkMesh(m: Waymark): THREE.Object3D {
   ring.rotation.x = -Math.PI / 2;
   ring.position.y = 0.03;
   g.add(ring);
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = 128;
-  const ctx = canvas.getContext('2d')!;
-  ctx.fillStyle = `#${color.toString(16).padStart(6, '0')}`;
-  ctx.font = 'bold 96px sans-serif';
-  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.fillText(WAYMARK_TEXT[m.slot] ?? m.slot, 64, 70);
-  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(canvas), transparent: true, depthWrite: false }));
+  const icon = WAYMARK_ICON[m.slot] ? iconUrl(WAYMARK_ICON[m.slot]) : null;
+  let map: THREE.Texture;
+  if (icon) {
+    map = new THREE.TextureLoader().load(icon);
+    map.colorSpace = THREE.SRGBColorSpace;
+  } else {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 128;
+    const ctx = canvas.getContext('2d')!;
+    ctx.fillStyle = `#${color.toString(16).padStart(6, '0')}`;
+    ctx.font = 'bold 96px sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(WAYMARK_TEXT[m.slot] ?? m.slot, 64, 70);
+    map = new THREE.CanvasTexture(canvas);
+  }
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map, transparent: true, depthWrite: false }));
   sprite.scale.set(1.4, 1.4, 1);
   sprite.position.y = 1.4;
   g.add(sprite);

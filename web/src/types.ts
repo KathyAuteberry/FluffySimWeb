@@ -75,6 +75,7 @@ export interface Snapshot {
   phase?: string;
   waymarks?: Waymark[];
   layers?: [number, boolean][];
+  boundary?: { shape: 'circle' | 'square'; size: number };
   bgm?: { track: number; plays: number; offset: number };
   events: string[];
   packets?: Packet[];

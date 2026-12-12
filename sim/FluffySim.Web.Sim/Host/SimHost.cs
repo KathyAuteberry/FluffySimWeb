@@ -228,6 +228,11 @@ public static partial class SimHost
                     w.WriteNumber("territory", scenario.Phase.Zone.TerritoryId);
                     w.WriteString("phase", scenario.Phase.Name);
                 }
+                switch (game.World.Children.OfType<AnoMech.Core.Map.SimArenaBoundary>().FirstOrDefault()?.Shape)
+                {
+                    case AnoMech.Core.Map.CircleArena c: w.WriteStartObject("boundary"); w.WriteString("shape", "circle"); w.WriteNumber("size", c.Radius); w.WriteEndObject(); break;
+                    case AnoMech.Core.Map.SquareArena q: w.WriteStartObject("boundary"); w.WriteString("shape", "square"); w.WriteNumber("size", q.HalfWidth); w.WriteEndObject(); break;
+                }
                 w.WriteStartArray("waymarks");
                 foreach (var (slot, p) in waymarks.Placed)
                 {
