@@ -26,7 +26,10 @@
   0.6 (UNVERIFIED). Still wrong against the game: CT shows the a3 floor set with 48 bright
   `mag` line pieces where the game shows faint lines (likely a layer or lightshaft fade the page
   doesn't read), the circles don't turn, the hourglasses are dark purple instead of glossy teal,
-  and the crystals and shurikens around the arena are missing.
+  and the scenery doesn't animate (the rings around the arena stand still). Scenery reaches 130 m
+  from the arena centre. Layout effects are exported and play while their layer or map-effect
+  group shows; the ones CT's layer holds are short bursts, likely started by the layout's own
+  timelines, which the page doesn't run.
 - **VFX.** `web/src/vfx.ts` plays AVFX files (`tools/Extract/Vfx.cs` turns them into JSON and PNG):
   tethers, effects attached to characters, status loops, head markers and VFX-sheet ground
   effects. Frame rate (30), blend modes, billboarding, edge modes, quad size and curve

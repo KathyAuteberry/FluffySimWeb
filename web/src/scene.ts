@@ -90,6 +90,7 @@ export class SceneView {
   private readonly effects = new SceneEffects((id) => this.bodyHeight(id));
   private marks: Waymark[] = [];
   private arena: THREE.Object3D | null = null;
+  private scenery: THREE.Object3D[] = [];
   private readonly clock = new THREE.Clock();
   private arenaKey = '';
   private waymarkKey = '';
@@ -124,6 +125,7 @@ export class SceneView {
     if (this.arena) { this.scene.remove(this.arena); disposeGroup(this.arena); }
     const group = new THREE.Group();
     this.arena = group;
+    this.scenery = [];
     this.scene.add(group);
     try {
       const url = `${import.meta.env.BASE_URL}assets/territory/${territory}/arena.glb`;
@@ -138,6 +140,18 @@ export class SceneView {
           if (r.ok && (r.headers.get('content-type') ?? '').includes('json'))
             this.layerSets = new Map(Object.entries(await r.json() as Record<string, number[]>).map(([k, v]) => [Number(k), v]));
         } catch { this.layerSets.clear(); }
+        try {
+          const r = await fetch(`${import.meta.env.BASE_URL}assets/territory/${territory}/effects.json`);
+          if (r.ok && (r.headers.get('content-type') ?? '').includes('json'))
+            for (const e of await r.json() as SceneryEffect[]) {
+              // A placeholder named like the models, so the layer filter shows or hides it with them.
+              const node = new THREE.Object3D();
+              node.name = THREE.PropertyBinding.sanitizeNodeName(e.name);
+              node.userData.effect = e;
+              gltf.scene.add(node);
+              this.scenery.push(node);
+            }
+        } catch { /* The arena shows without its scenery effects. */ }
         try {
           const r = await fetch(`${import.meta.env.BASE_URL}assets/territory/${territory}/mapeffects.json`);
           if (r.ok && (r.headers.get('content-type') ?? '').includes('json'))
@@ -200,8 +214,12 @@ export class SceneView {
       const slot = groupSlot.get(group);
       if (slot !== undefined) {
         const state = this.mapEffects.get(slot) ?? 0;
-        const shown = this.mapStates.get(group)?.get(state);
-        o.visible = shown ? shown.has(Number(parts[3])) : state !== 4 && state !== 0;
+        const states = this.mapStates.get(group);
+        const shown = states?.get(state);
+        const sub = Number(parts[3]);
+        // The state table lists the models a capture saw; an effect it never lists follows the group.
+        const listed = !!shown && (!o.userData.effect || [...states!.values()].some((s) => s.has(sub)));
+        o.visible = listed ? shown!.has(sub) : state !== 4 && state !== 0;
         return;
       }
       if (!Number.isFinite(layerId)) { o.visible = true; return; }
@@ -275,6 +293,7 @@ export class SceneView {
       this.scene.remove(omen.group); disposeGroup(omen.group); this.castOmens.delete(id);
     }
     this.updateVfx(snap);
+    this.updateScenery();
     this.effects.update(snap, client, dt, this.camera, this.marks);
     // The game's own ground markers replace the icon stand-ins once they load.
     this.waymarks.visible = !this.marks.some((m) => this.effects.has(`waymark:${m.slot}:${m.x}:${m.z}`));
@@ -387,6 +406,16 @@ export class SceneView {
     group.rotation.y = cast.rot;
     this.scene.add(group);
     this.castOmens.set(a.id, { key, group });
+  }
+
+  private updateScenery(): void {
+    for (const node of this.scenery) {
+      let shown = true;
+      for (let o: THREE.Object3D | null = node; o && shown; o = o.parent) shown = o.visible;
+      if (!shown) continue;
+      const e = node.userData.effect as SceneryEffect;
+      this.effects.scenery(e.name, e.path, e.position, e.rotation, e.scale);
+    }
   }
 
   private updateVfx(snap: Snapshot): void {
@@ -560,6 +589,8 @@ function waymarkMesh(m: Waymark): THREE.Object3D {
 // lightshaft.shpk pieces are glows the game adds over what is behind them (an arena's painted
 // lines and auras), tinted by their colour; other pieces take their diffuse tint and glow by their
 // emissive colour, scaled down so the brightest channel stays at 0.6.
+type SceneryEffect = { name: string; path: string; position: number[]; rotation: number[]; scale: number[] };
+
 // UNVERIFIED: a light shaft's mask scrolls by its second scroll constant, in texture widths a second.
 const scrolling: { texture: THREE.Texture; u: number; v: number }[] = [];
 function scrollMasks(dt: number): void {

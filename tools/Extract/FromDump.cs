@@ -7,7 +7,7 @@ static class FromDump
 {
     // UNVERIFIED as a fit for every arena: wide enough for the ultimates' floors, small enough to
     // leave most of the surrounding scenery out.
-    private const float ArenaRadius = 50f;
+    private const float ArenaRadius = 130f;
 
     public static void Run(GameData game, Options opts)
     {
@@ -38,7 +38,8 @@ static class FromDump
 
         Icons.Run(game, opts);
         foreach (var (territory, center) in arenas)
-            Arena.Run(game, opts.With(territory.ToString(), center: new(center.X, center.Z), radius: ArenaRadius));
+            foreach (var path in Arena.Run(game, opts.With(territory.ToString(), center: new(center.X, center.Z), radius: ArenaRadius)))
+                effects.Add(path);
         opts.Actions = [.. actions];
         if (bnpcs.Count > 0) Bnpc.Run(game, opts.With(string.Join(',', bnpcs)));
         if (music.Count > 0) Music.Run(game, opts, music);

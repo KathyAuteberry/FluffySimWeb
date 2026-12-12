@@ -11,7 +11,8 @@ static class Arena
 {
     private sealed record Placed(string Mdl, Matrix4x4 World, string Layer, uint Group = 0, uint Sub = 0);
 
-    public static void Run(GameData game, Options opts)
+    // Returns the layout's effects, for the VFX extraction.
+    public static IReadOnlyList<string> Run(GameData game, Options opts)
     {
         var territory = uint.Parse(opts.Positional[0]);
         var row = game.GetExcelSheet<Lumina.Excel.Sheets.TerritoryType>()!.GetRow(territory);
@@ -55,13 +56,13 @@ static class Arena
             return p.Layer == "terrain" || Vector2.Distance(pos, center) <= opts.Radius;
         }).ToList();
         Console.WriteLine($"{placed.Count} model placements, {selected.Count} selected");
-        if (opts.List) return;
+        if (opts.List) return [];
 
         var glb = new Glb();
         var meshCache = new Dictionary<string, int?>();
         var textureCache = new Dictionary<string, byte[]?>();
         var n = 0;
-        foreach (var p in selected)
+        foreach (var p in selected.Where(p => p.Mdl.EndsWith(".mdl")))
         {
             if (!meshCache.TryGetValue(p.Mdl, out var mesh))
             {
@@ -75,9 +76,24 @@ static class Arena
         WriteMapEffects(game, placed, dir);
         // A layer that names layer sets is active only while one of them is; the rest always are.
         File.WriteAllText(Path.Combine(dir, "layersets.json"), System.Text.Json.JsonSerializer.Serialize(layerSets));
+        // Scenery effects (crystals, spinning blades, glows) placed like the models, under the same
+        // layer and shared-group names, so the page shows each with the piece it belongs to.
+        var effects = selected.Where(p => p.Mdl.EndsWith(".avfx")).ToList();
+        File.WriteAllText(Path.Combine(dir, "effects.json"), System.Text.Json.JsonSerializer.Serialize(effects.Select(p =>
+        {
+            Matrix4x4.Decompose(p.World, out var scale, out var rotation, out var position);
+            return new
+            {
+                name = $"{p.Layer}|{Path.GetFileNameWithoutExtension(p.Mdl)}|{p.Group}|{p.Sub}", path = p.Mdl,
+                position = new[] { position.X, position.Y, position.Z }, rotation = new[] { rotation.X, rotation.Y, rotation.Z, rotation.W },
+                scale = new[] { scale.X, scale.Y, scale.Z },
+            };
+        })));
         var bytes = glb.Build();
         File.WriteAllBytes(Path.Combine(dir, "arena.glb"), bytes);
+        Console.WriteLine($"arena: {effects.Count} effects");
         Console.WriteLine($"arena: {n} nodes, {meshCache.Count(c => c.Value != null)} meshes, {bytes.Length / 1024 / 1024} MiB → {dir}/arena.glb");
+        return effects.Select(p => p.Mdl).Distinct().ToList();
     }
 
     // sub: the object's place inside its top-level shared group as the client numbers it (an arena
@@ -90,6 +106,9 @@ static class Arena
             // Light shafts and fog volumes are additive effects, not geometry.
             case BGInstanceObject bgObj when bgObj.AssetPath.EndsWith(".mdl") && !System.Text.RegularExpressions.Regex.IsMatch(bgObj.AssetPath, @"_(lsf|vfog|vfg)\d*\.mdl$"):
                 placed.Add(new(bgObj.AssetPath, world, layer, depth == 0 ? 0 : group, sub));
+                break;
+            case VFXInstanceObject vfx when vfx.AssetPath.EndsWith(".avfx"):
+                placed.Add(new(vfx.AssetPath, world, layer, depth == 0 ? 0 : group, sub));
                 break;
             case SharedGroupInstanceObject sg when depth < 6:
                 var sgb = game.GetFile<SgbFile>(sg.AssetPath);

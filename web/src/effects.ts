@@ -83,6 +83,16 @@ export class SceneEffects {
     return this.has(`static:${key}`);
   }
 
+  // A layout effect, played for as long as its piece of the arena shows.
+  scenery(key: string, path: string, position: number[], rotation: number[], scale: number[]): void {
+    const [x, y, z] = position;
+    this.keep(`scenery:${key}`, path, {
+      position: (out: THREE.Vector3) => out.set(x, y, z), rotation: () => 0,
+      orientation: new THREE.Quaternion(rotation[0], rotation[1], rotation[2], rotation[3]),
+      scale: new THREE.Vector3(scale[0], scale[1], scale[2]),
+    });
+  }
+
   clear(): void {
     for (const l of this.live.values()) if (l.effect) this.vfx.remove(l.effect);
     this.live.clear();

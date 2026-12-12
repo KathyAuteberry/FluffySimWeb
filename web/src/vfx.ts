@@ -270,6 +270,8 @@ const loader = new THREE.TextureLoader();
 export interface Anchor {
   position(out: THREE.Vector3): THREE.Vector3;
   rotation(): number;
+  // A full orientation, for scenery the layout tilts; replaces the turn about Y.
+  orientation?: THREE.Quaternion;
   scale?: THREE.Vector3;
   target?(out: THREE.Vector3): THREE.Vector3 | null;
   // Height of the owner's or the target's body centre above its feet.
@@ -340,7 +342,7 @@ export class Effect {
     const step = dt * FPS;
     this.frame += step;
     const origin = this.anchor.position(new THREE.Vector3());
-    const ownerMatrix = new THREE.Matrix4().compose(origin, new THREE.Quaternion().setFromAxisAngle(UP, this.anchor.rotation()), this.anchor.scale ?? ONE)
+    const ownerMatrix = new THREE.Matrix4().compose(origin, this.anchor.orientation ?? new THREE.Quaternion().setFromAxisAngle(UP, this.anchor.rotation()), this.anchor.scale ?? ONE)
       .multiply(this.def.revised);
     if (!this.stopped) this.startTimelines();
 
