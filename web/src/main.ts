@@ -9,6 +9,7 @@ import type { CatalogEntry, Packet, Snapshot } from './types';
 import { PacketClient } from './client';
 import { ModelLibrary } from './models';
 import { PerfOverlay } from './perf';
+import { Music } from './audio';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const status = $('load-status');
@@ -21,6 +22,8 @@ const movementSelect = $<HTMLSelectElement>('movement');
 const menu = $('menu');
 
 const models = new ModelLibrary();
+const music = new Music();
+const volumeInput = $<HTMLInputElement>('volume');
 const view = new SceneView($<HTMLCanvasElement>('view'), $('overlay'), models);
 const controls = new Controls($('view'));
 const hud = new Hud();
@@ -34,7 +37,7 @@ const focus = new THREE.Vector3(100, 0, 100);
 
 async function boot(): Promise<void> {
   try {
-    const [loaded] = await Promise.all([Sim.load((t) => (status.textContent = t)), loadGameData(), models.load()]);
+    const [loaded] = await Promise.all([Sim.load((t) => (status.textContent = t)), loadGameData(), models.load(), music.load()]);
     sim = loaded;
     catalog = sim.catalog();
     fillMenus();
@@ -89,7 +92,9 @@ movementSelect.value = controls.movementType;
 movementSelect.addEventListener('change', () => controls.setMovementType(movementSelect.value as MovementType));
 autopilot.addEventListener('change', () => sim?.setBotControl(autopilot.checked));
 $('start').addEventListener('click', start);
-$('stop').addEventListener('click', () => sim?.stop());
+$('stop').addEventListener('click', () => { sim?.stop(); music.stop(); });
+volumeInput.value = String(music.volume);
+volumeInput.addEventListener('input', () => music.setVolume(Number(volumeInput.value)));
 $('pause').addEventListener('click', () => togglePause());
 $('reroll').addEventListener('click', () => { seedInput.value = String((Math.random() * 1e6) | 0); });
 $('tb-menu').addEventListener('click', () => menu.classList.toggle('hidden'));
@@ -143,6 +148,7 @@ function loop(now: number): void {
     if (me) focus.lerp(new THREE.Vector3(me.x, me.y, me.z), Math.min(1, dt * 20));
     view.update(last, me?.id ?? null, client);
     hud.update(last, client);
+    music.update(last);
     update = performance.now() - t0;
   }
   controls.apply(view.camera, focus);

@@ -13,4 +13,8 @@
     <PackageReference Include="Lumina" Version="8.0.1" />
     <PackageReference Include="Lumina.Excel" Version="7.5.0" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- FluffySim's own SCD → Ogg Vorbis conversion, compiled in unchanged. -->
+    <Compile Include="../../../FluffySim/AnoMech/Core/Game/ScdOgg.cs" Link="FluffySim/ScdOgg.cs" />
+  </ItemGroup>
 </Project>

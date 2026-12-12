@@ -27,6 +27,7 @@ public static partial class SimHost
     private static readonly Dictionary<FakeVfxHandle, float> vfxBorn = new();
     private static float clock;
     private static FakeLayoutFunctions? layout;
+    private static FakeBgm? bgm;
     private static readonly WebWaymarks waymarks = new();
     // The host side of FluffySim multiplayer: every Natives call the sim makes, as the packets a
     // peer would receive. The page reads them for what the fakes keep no state for (tether
@@ -47,6 +48,7 @@ public static partial class SimHost
         WebServices.Install();
         fake = FakeGame.Install();
         layout = (FakeLayoutFunctions)Natives.Layout;
+        bgm = (FakeBgm)Natives.Bgm;
         Natives.Waymarks = waymarks;
         Natives.Data = CachedGameData.Wrap(Natives.Data);
         recorder = AnoMech.Multiplayer.PacketRecorder.Install();
@@ -237,6 +239,12 @@ public static partial class SimHost
                 w.WriteEndArray();
                 // Layers the phase forces on or off (keyed by the low 16 bits of the layout layer id);
                 // the page draws the arena from these and the map-effect packets.
+                // The scenario track (0 none, 1 the director's silence), and where its latest Play started it.
+                w.WriteStartObject("bgm");
+                w.WriteNumber("track", bgm!.CurrentTrack);
+                w.WriteNumber("plays", bgm.Plays.Count);
+                w.WriteNumber("offset", bgm.Plays.Count > 0 ? bgm.Plays[^1].Offset : 0);
+                w.WriteEndObject();
                 w.WriteStartArray("layers");
                 foreach (var ((territory, key), active) in layout!.HeldLayerStates)
                 {
