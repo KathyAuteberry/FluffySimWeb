@@ -41,14 +41,18 @@ function groups(chunks: Tree[], first: string): Tree[] {
 }
 
 class Curve {
-  constructor(readonly keys: Key[]) {}
+  // `repeat`: BvPo 1, read as running the keys again after the last one (UNVERIFIED; it is what
+  // makes waymarks bob and status clocks tick). Any other value holds the last key.
+  constructor(readonly keys: Key[], private readonly repeat = false) {}
   static of(t: Tree | undefined): Curve | null {
     const keys = get<Key[]>(t, 'Keys');
-    return keys && keys.length ? new Curve(keys) : null;
+    return keys && keys.length ? new Curve(keys, num(t, 'BvPo') === 1) : null;
   }
   // Interpolation type 2 holds its value (UNVERIFIED); the others are drawn linear.
   sample(frame: number, out: number[] = [0, 0, 0]): number[] {
     const k = this.keys;
+    const span = k[k.length - 1][0] - k[0][0];
+    if (this.repeat && span > 0 && frame > k[k.length - 1][0]) frame = k[0][0] + ((frame - k[0][0]) % span);
     if (frame <= k[0][0] || k.length === 1) { out[0] = k[0][2]; out[1] = k[0][3]; out[2] = k[0][4]; return out; }
     for (let i = 1; i < k.length; i++) {
       if (frame < k[i][0]) {
@@ -130,7 +134,9 @@ interface EmitterDef {
 
 interface TimelineItem { enabled: boolean; start: number; end: number; emitter: number; binder: number }
 interface TimelineDef { loop: [number, number]; binder: number; items: TimelineItem[] }
-interface BinderPoint { target: boolean; offset: Vec3Curve }
+// `body`: bound to a point on the actor's body rather than its feet (UNVERIFIED reading of BPTP;
+// the page has no bones, so it is the body's centre).
+interface BinderPoint { target: boolean; body: boolean; offset: Vec3Curve }
 interface BinderDef { start: BinderPoint; goal: BinderPoint }
 
 class EffectDef {
@@ -203,7 +209,7 @@ class EffectDef {
     this.binders = all<Tree>(root, 'Bind').map((b) => {
       const point = (name: string): BinderPoint => {
         const prp = get<Tree>(b, name);
-        return { target: num(prp, 'BPT') === 1, offset: new Vec3Curve(get(prp, 'Pos'), 0) };
+        return { target: num(prp, 'BPT') === 1, body: num(prp, 'BPTP') !== 0, offset: new Vec3Curve(get(prp, 'Pos'), 0) };
       };
       return { start: point('PrpS'), goal: point('PrpG') };
     });
@@ -257,6 +263,8 @@ export interface Anchor {
   rotation(): number;
   scale?: THREE.Vector3;
   target?(out: THREE.Vector3): THREE.Vector3 | null;
+  // Height of the owner's or the target's body centre above its feet.
+  bodyHeight?(target: boolean): number;
 }
 
 interface Particle {
@@ -334,6 +342,8 @@ export class Effect {
       const p = run.def.pos.sample(f, v1), r = run.def.rot.sample(f, v2), s = run.def.scl.sample(f, v3);
       run.rotation.setFromEuler(e1.set(r.x, r.y, r.z));
       run.matrix.compose(p, run.rotation, s).premultiply(ownerMatrix);
+      if (run.binder && this.binderPoint(run.binder.start, false, f, origin, v7))
+        run.matrix.setPosition(v8.setFromMatrixPosition(run.matrix).sub(origin).add(v7));
       if (this.stopped) continue;
       for (let i = run.pending.length - 1; i >= 0; i--) {
         if (run.age < run.pending[i].at) continue;
@@ -475,15 +485,22 @@ export class Effect {
     o.scale.multiply(v6);
   }
 
+  // Without a binder a strip runs from the owner to the target.
+  private binderPoint(point: BinderPoint | null, fallbackTarget: boolean, f: number, ownerPos: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 | null {
+    // An effect with no target (a status loop) binds its target points to its owner.
+    const onTarget = (point ? point.target : fallbackTarget) && !!this.anchor.target;
+    if (onTarget) { if (!this.anchor.target!(out)) return null; } else out.copy(ownerPos);
+    if (!point) return out;
+    if (point.body) out.y += this.anchor.bodyHeight?.(onTarget) ?? 0;
+    return out.add(point.offset.sample(f, v6));
+  }
+
   // Tethers and lasers: a camera-facing ribbon from the binder's start to its goal.
   private drawStrip(pt: Particle, f: number, camera: THREE.Camera, ownerPos: THREE.Vector3): void {
     const binder = pt.emitter.binder;
-    const start = v4.copy(ownerPos);
-    const goal = v5;
-    if (binder) start.add(binder.start.offset.sample(f, v6));
-    const target = this.anchor.target?.(goal);
-    if (!target) { pt.object.visible = false; return; }
-    if (binder) goal.add(binder.goal.offset.sample(f, v6));
+    const start = this.binderPoint(binder?.start ?? null, false, f, ownerPos, v4);
+    const goal = this.binderPoint(binder?.goal ?? null, true, f, ownerPos, v5);
+    if (!start || !goal) { pt.object.visible = false; return; }
     pt.object.visible = true;
     const width = (pt.def.width?.value(f) ?? 1) * 0.5;
     const mesh = pt.object as THREE.Mesh;
@@ -539,6 +556,7 @@ function loopFrame(age: number, loop: [number, number]): number {
 
 const UP = new THREE.Vector3(0, 1, 0), ONE = new THREE.Vector3(1, 1, 1);
 const v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), v3 = new THREE.Vector3(), v4 = new THREE.Vector3(), v5 = new THREE.Vector3(), v6 = new THREE.Vector3();
+const v7 = new THREE.Vector3(), v8 = new THREE.Vector3();
 const q1 = new THREE.Quaternion(), q2 = new THREE.Quaternion(), e1 = new THREE.Euler(), c1 = new THREE.Vector4();
 
 // Loads effect files once and runs every live effect each frame.

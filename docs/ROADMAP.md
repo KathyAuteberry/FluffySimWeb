@@ -19,6 +19,10 @@
 
 ## Known gaps and UNVERIFIED choices
 
+- **Arena shading.** Pieces on lightshaft.shpk (most of FRU's P4 floor) are drawn additive and
+  unlit, without depth writes; their brightness and colour are unchecked against the game.
+  bg.shpk pieces use only their diffuse texture.
+
 - **VFX.** `web/src/vfx.ts` plays AVFX files (`tools/Extract/Vfx.cs` turns them into JSON and PNG):
   tethers, effects attached to characters, status loops, head markers and VFX-sheet ground
   effects. Frame rate (30), blend modes, billboarding, edge modes, quad size and curve

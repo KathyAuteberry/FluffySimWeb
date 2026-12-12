@@ -21,6 +21,8 @@ export class SceneEffects {
   private readonly actors = new Map<number, Actor>();
   private frame = 0;
 
+  constructor(private readonly bodyHeight: (id: number) => number) {}
+
   has(key: string): boolean { return !!this.live.get(key)?.effect; }
 
   update(snap: Snapshot, client: PacketClient | undefined, dt: number, camera: THREE.Camera, waymarks: Waymark[]): void {
@@ -102,6 +104,7 @@ export class SceneEffects {
       position: (out: THREE.Vector3) => { const a = this.actors.get(id); return a ? out.set(a.x, a.y + height, a.z) : out; },
       rotation: () => this.actors.get(id)?.rot ?? 0,
       target: target === undefined ? undefined : (out: THREE.Vector3) => { const b = this.actors.get(target); return b ? out.set(b.x, b.y, b.z) : null; },
+      bodyHeight: (onTarget: boolean) => this.bodyHeight(onTarget && target !== undefined ? target : id),
     };
   }
 }

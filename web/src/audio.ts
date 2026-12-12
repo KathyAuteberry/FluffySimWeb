@@ -7,7 +7,8 @@ export class Music {
   private manifest: Record<string, Track> = {};
   private readonly audio = new Audio();
   private key = '';
-  volume = Number(localStorage.getItem('fsw.volume') ?? '0.5');
+  // Muted until the player turns it up; the older key kept 0.5 for everyone.
+  volume = Number(localStorage.getItem('fsw.musicVolume') ?? '0');
 
   // Browsers refuse to start audio before the page's first click or key press.
   private blocked = false;
@@ -32,7 +33,7 @@ export class Music {
 
   setVolume(v: number): void {
     this.volume = v;
-    localStorage.setItem('fsw.volume', String(v));
+    localStorage.setItem('fsw.musicVolume', String(v));
     this.applyVolume();
   }
 

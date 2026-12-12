@@ -22,6 +22,7 @@ if (args.Length > 1 && args[0] == "sheet") { SheetDump.Run(new GameData(Options.
 if (args.Length > 1 && args[0] == "sgb") { SgbTree.Run(new GameData(Options.Parse([]).Game, new LuminaOptions { PanicOnSheetChecksumMismatch = false }), args[1]); return 0; }
 if (args.Length > 2 && args[0] == "save") { var g = new GameData(Options.Parse([]).Game, new LuminaOptions { PanicOnSheetChecksumMismatch = false }); foreach (var p in args[2..]) { var f = g.GetFile(p); if (f is null) { Console.WriteLine($"missing {p}"); continue; } File.WriteAllBytes(Path.Combine(args[1], Path.GetFileName(p)), f.Data); } return 0; }
 if (args.Length > 1 && args[0] == "mdl") { MdlProbe.Run(new GameData(Options.Parse([]).Game, new LuminaOptions { PanicOnSheetChecksumMismatch = false }), args[1]); return 0; }
+if (args.Length > 1 && args[0] == "mtrl") { var g = new GameData(Options.Parse([]).Game, new LuminaOptions { PanicOnSheetChecksumMismatch = false }); foreach (var p in args[1..]) { var m = Materials.Parse(g.GetFile(p)!.Data); Console.WriteLine($"{p}: {m.Shader} [{string.Join(", ", m.Textures)}]"); } return 0; }
 if (args.Length > 0 && args[0] == "probe") { foreach (var a in args.Skip(1)) Probe.Dump(a); return 0; }
 
 var opts = Options.Parse(args);

@@ -7,7 +7,7 @@ using Lumina.Data.Files;
 // that colour is baked into the diffuse here. Specular, emissive and dye are not modelled.
 static class Materials
 {
-    public sealed record Baked(byte[]? Png, bool Cutout, string Key, Vector4? Factor);
+    public sealed record Baked(byte[]? Png, bool Cutout, string Key, Vector4? Factor, string? Shader = null);
 
     private static readonly Dictionary<string, Baked> cache = new();
 
@@ -22,6 +22,11 @@ static class Materials
         var raw = game.GetFile(materialPath)?.Data;
         if (raw is null) return new(null, false, materialPath, null);
         var mtrl = Parse(raw);
+        return BakeTextures(game, materialPath, mtrl, maxTexture) with { Shader = mtrl.Shader };
+    }
+
+    private static Baked BakeTextures(GameData game, string materialPath, Mtrl mtrl, int maxTexture)
+    {
         string? Find(params string[] suffixes) => mtrl.Textures.FirstOrDefault(t => suffixes.Any(t.EndsWith));
         var diffusePath = Find("_d.tex", "_base.tex")
                           ?? mtrl.Textures.FirstOrDefault(t => !new[] { "_n.tex", "_norm.tex", "_s.tex", "_m.tex", "_mask.tex", "_id.tex" }.Any(t.EndsWith) && !t.Contains("dummy"));

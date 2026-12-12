@@ -34,7 +34,9 @@ async function play(): Promise<void> {
   effect = await vfx.spawn(input.value.trim(), {
     position: (out) => out.set(0, 0, 0), rotation: () => 0,
     scale: new THREE.Vector3(scale[0], scale[1] ?? 1, scale[2] ?? scale[0]),
-    target: (out) => out.copy(target.position),
+    // Only tethers have a second actor; elsewhere a target point means the owner.
+    target: input.value.includes('/channeling/') ? (out) => out.copy(target.position) : undefined,
+    bodyHeight: () => 0.85,
   });
   info.textContent = effect ? '' : 'not extracted';
 }

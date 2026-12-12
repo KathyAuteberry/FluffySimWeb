@@ -18,6 +18,7 @@ interface ActorView {
   marker: HTMLImageElement | null;
   anim: ActorAnimation | null;
   speed: number;
+  measured?: { height: number; at: number };
 }
 
 // Plays an actor's battle animations: idle, run and death from the resident set, the cast loop
@@ -86,7 +87,7 @@ export class SceneView {
   private readonly tethers = new THREE.Group();
   private readonly eobjs = new THREE.Group();
   private readonly waymarks = new THREE.Group();
-  private readonly effects = new SceneEffects();
+  private readonly effects = new SceneEffects((id) => this.bodyHeight(id));
   private marks: Waymark[] = [];
   private arena: THREE.Object3D | null = null;
   private readonly clock = new THREE.Clock();
@@ -129,6 +130,7 @@ export class SceneView {
       const head = await fetch(url, { method: 'HEAD' });
       if (head.ok && head.headers.get('content-type')?.includes('html') !== true) {
         const gltf = await new GLTFLoader().loadAsync(url);
+        gltf.scene.traverse((o) => { const m = (o as THREE.Mesh).material; if (m && !Array.isArray(m)) shadeAsGame(m); });
         group.add(gltf.scene);
         this.arenaTerritory = territory;
         try {
@@ -278,6 +280,20 @@ export class SceneView {
     this.updateTethers(snap, client);
     this.updateEventObjects(snap);
     this.updateLabels(snap, focus, client);
+  }
+
+  // Half the height of what the actor shows, remeasured each second while its model loads.
+  private bodyHeight(id: number): number {
+    const view = this.actors.get(id);
+    if (!view) return 0;
+    const now = performance.now();
+    if (!view.measured || now - view.measured.at > 1000) {
+      const box = new THREE.Box3();
+      view.root.updateWorldMatrix(true, true);
+      view.root.traverseVisible((o) => { if ((o as THREE.Mesh).isMesh) box.expandByObject(o, false); });
+      view.measured = { height: box.isEmpty() ? 0 : (box.max.y - box.min.y) / 2, at: now };
+    }
+    return view.measured.height;
   }
 
   render(): void { this.renderer.render(this.scene, this.camera); }
@@ -537,4 +553,19 @@ function waymarkMesh(m: Waymark): THREE.Object3D {
   g.add(sprite);
   g.position.set(m.x, m.y, m.z);
   return g;
+}
+
+// lightshaft.shpk pieces are glows the game adds over what is behind them (an arena's painted
+// lines and auras): drawn solid they hide the floor and fight it for depth.
+function shadeAsGame(material: THREE.Material): void {
+  if (material.userData.shader !== 'lightshaft.shpk') return;
+  material.transparent = true;
+  material.blending = THREE.AdditiveBlending;
+  material.depthWrite = false;
+  if (material instanceof THREE.MeshStandardMaterial) {
+    // The glow is its own light: the texture as is, unlit.
+    material.emissive.set(0xffffff);
+    material.emissiveMap = material.map;
+    material.color.set(0x000000);
+  }
 }
