@@ -23,6 +23,8 @@ const input = document.getElementById('path') as HTMLInputElement;
 const info = document.getElementById('info')!;
 input.value = params.get('path') ?? 'vfx/channeling/eff/chn_d1049_quick01k1.avfx';
 const replay = Number(params.get('replay') ?? 0);
+// An omen's owner scale: radius, or half width,1,length for rectangles.
+const scale = (params.get('scale') ?? '1').split(',').map(Number);
 if (params.get('only')) debug.only = new Set(params.get('only')!.split(',').map(Number));
 let effect: Effect | null = null;
 let age = 0;
@@ -31,6 +33,7 @@ async function play(): Promise<void> {
   age = 0;
   effect = await vfx.spawn(input.value.trim(), {
     position: (out) => out.set(0, 0, 0), rotation: () => 0,
+    scale: new THREE.Vector3(scale[0], scale[1] ?? 1, scale[2] ?? scale[0]),
     target: (out) => out.copy(target.position),
   });
   info.textContent = effect ? '' : 'not extracted';

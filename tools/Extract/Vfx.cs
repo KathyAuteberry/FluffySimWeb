@@ -57,8 +57,13 @@ static class Vfx
     public static readonly string[] Waymarks = new[] { "a", "b", "c", "d", "1", "2", "3", "4" }.Select(m => $"vfx/common/eff/fld_mark_{m}0f.avfx").ToArray();
 
     // The effect files that tethers, head markers, ground effects and status loops name.
-    public static IEnumerable<string> Resolve(GameData game, IEnumerable<uint> tethers, IEnumerable<uint> lockons, IEnumerable<uint> ground, IEnumerable<uint> statuses)
+    public static IEnumerable<string> Resolve(GameData game, IEnumerable<uint> tethers, IEnumerable<uint> lockons, IEnumerable<uint> ground, IEnumerable<uint> statuses, IEnumerable<uint> actions)
     {
+        var actionSheet = game.GetExcelSheet<Lumina.Excel.Sheets.Action>()!;
+        foreach (var id in actions)
+            if (actionSheet.GetRowOrDefault(id) is { } a)
+                foreach (var omen in new[] { a.Omen, a.OmenAlt })
+                    if (omen.RowId != 0 && omen.IsValid && OmenPath(omen.Value.Path.ToString()) is { } p) yield return p;
         var channeling = game.GetExcelSheet<Lumina.Excel.Sheets.Channeling>()!;
         var lockon = game.GetExcelSheet<Lumina.Excel.Sheets.Lockon>()!;
         var vfx = game.GetExcelSheet<Lumina.Excel.Sheets.VFX>()!;
@@ -71,6 +76,10 @@ static class Vfx
             if (status.GetRowOrDefault(id) is { } s && loops.GetRowOrDefault(s.VFX.RowId) is { } loop)
                 foreach (var v in loop.VFX) if (v.RowId != 0 && v.IsValid && !v.Value.Location.IsEmpty) yield return CommonPath(v.Value.Location.ToString());
     }
+
+    // The Omen sheet names a bare file under vfx/omen/eff, or rarely a whole path.
+    public static string? OmenPath(string raw)
+        => string.IsNullOrWhiteSpace(raw) ? null : (raw.Contains('/') ? raw : $"vfx/omen/eff/{raw}") + (raw.EndsWith(".avfx") ? "" : ".avfx");
 
     // The VFX sheet names effects kept with the common ones.
     public static string CommonPath(string location) => $"vfx/common/eff/{location}.avfx";

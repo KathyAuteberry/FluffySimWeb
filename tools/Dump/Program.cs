@@ -122,6 +122,7 @@ public static class Program
                 foreach (var character in AttachedVfx.Characters(game.World))
                 foreach (var path in AttachedVfx.Of(character)) assets.Add("vfx", path);
             }
+            foreach (var spawn in fake.Vfx.StaticSpawns) assets.Add("vfx", spawn.Path);
             for (var slot = -1; slot < 100; ++slot)
                 if (fake.BattleCharas.ActorAt(slot) is { ClassJob: not 0 } chara && game.World.Party.FilledSlots().Any(m => m.member.EntityId == chara.EntityId))
                     assets.Add("classJob", chara.ClassJob);

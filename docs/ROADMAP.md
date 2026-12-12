@@ -24,8 +24,11 @@
   effects. Frame rate (30), blend modes, billboarding, edge modes, quad size and curve
   interpolation are UNVERIFIED readings of the format; effectors, child emitters and texture
   palettes are ignored. `vfx.html?path=…&only=…` views one effect. Waymark effects still render
-  wrong (the letter floats metres up), so the icons stay unless `?waymarkfx`. Omens, the
-  Fragment of Fate and other layout VFX, and the arena wall are still stand-ins.
+  wrong (the letter floats metres up), so the icons stay unless `?waymarkfx`. The game's omens
+  (`?omenfx`) have the cast's shape and size but come out far fainter than in game; the drawn
+  omens stay the default until one is compared with a game screenshot. Decal-ring scale (/60)
+  and texture-coordinate conventions are UNVERIFIED. The Fragment of Fate and other layout VFX,
+  and the arena wall are still stand-ins.
 - **Tether colours** (133 purple, 134 yellow) are UNVERIFIED guesses.
 - **Donut inner radius** comes from the omen path and is UNVERIFIED.
 - **Map-effect pieces** come from `tools/mapstates.py` run over a retail `/fluffysim record`
@@ -53,7 +56,7 @@
 
 1. **Read a capture.** Parse `/fluffysim dump` and `record` files; replace `arenas.ts` with the
    active layers and instance states the arena snapshots show.
-2. **VFX.** Omens from their own AVFX; layout VFX (Fragment of Fate, hourglasses) from the SGBs;
+2. **VFX.** Calibrate omen brightness against the game; layout VFX (Fragment of Fate, hourglasses) from the SGBs;
    check the runtime's guesses against the game side by side.
 3. **Animations.** Party action animations; SGB timelines for map-effect states.
 4. **Appearance from packets.** NPC spawn packets already carry `NpcAppearance` (customize +

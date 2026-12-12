@@ -5,6 +5,9 @@ import { VfxSystem, type Effect } from './vfx';
 
 const WAYMARK_FILES: Record<string, string> = { A: 'a', B: 'b', C: 'c', D: 'd', One: '1', Two: '2', Three: '3', Four: '4' };
 const WAYMARK_EFFECTS = new URLSearchParams(location.search).has('waymarkfx');
+// The game's omens come out the right shape and size but far fainter than in game, too faint to
+// read on the floor; the drawn omens stay unless `?omenfx`.
+const OMEN_EFFECTS = new URLSearchParams(location.search).has('omenfx');
 const GROUND_SECONDS = 8; // UNVERIFIED: how long a placed ground effect plays before it is let go.
 
 interface Live { effect: Effect | null; pending: boolean; seen: number }
@@ -21,7 +24,6 @@ export class SceneEffects {
   has(key: string): boolean { return !!this.live.get(key)?.effect; }
 
   update(snap: Snapshot, client: PacketClient | undefined, dt: number, camera: THREE.Camera, waymarks: Waymark[]): void {
-    this.frame++;
     this.actors.clear();
     for (const a of snap.actors ?? []) this.actors.set(a.id, a);
 
@@ -54,7 +56,29 @@ export class SceneEffects {
       l.pending = false;
       this.live.delete(key);
     }
+    this.frame++;
     this.vfx.update(dt, camera);
+  }
+
+  // A cast's telegraph, scaled as the client scales it: rectangles by half width × length,
+  // everything else by radius. A cross is the same bar twice, the second turned 90°.
+  // Call before update in the frame it shows; returns whether the game's effect is playing.
+  castOmen(key: string, omen: string, castType: number, range: number, width: number, casterRadius: number,
+    x: number, y: number, z: number, rot: number): boolean {
+    if (!OMEN_EFFECTS) return false;
+    const path = omenPath(omen);
+    const r = Math.max(1, range + (HITBOX_TYPES.includes(castType) ? casterRadius : 0));
+    const rect = RECT_TYPES.includes(castType);
+    const scale = new THREE.Vector3(rect ? (width > 0 ? width / 2 : r) : r, 1, r);
+    this.keep(`omen:${key}`, path, fixed(x, y, z, rot, scale));
+    if (castType === CROSS) this.keep(`omen:${key}:cross`, path, fixed(x, y, z, rot + Math.PI / 2, scale));
+    return this.has(`omen:${key}`);
+  }
+
+  staticEffect(key: string, path: string, x: number, y: number, z: number, rot: number, sx: number, sy: number, sz: number): boolean {
+    if (!OMEN_EFFECTS && path.startsWith('vfx/omen/')) return false;
+    this.keep(`static:${key}`, path, fixed(x, y, z, rot, new THREE.Vector3(sx, sy, sz)));
+    return this.has(`static:${key}`);
   }
 
   clear(): void {
@@ -82,8 +106,18 @@ export class SceneEffects {
   }
 }
 
-function fixed(x: number, y: number, z: number, rot: number) {
-  return { position: (out: THREE.Vector3) => out.set(x, y, z), rotation: () => rot };
+function fixed(x: number, y: number, z: number, rot: number, scale?: THREE.Vector3) {
+  return { position: (out: THREE.Vector3) => out.set(x, y, z), rotation: () => rot, scale };
+}
+
+// FluffySim's CastType: Cone2, Rectangle2 and Circle2 reach past the caster's hitbox.
+const HITBOX_TYPES = [3, 4, 5];
+const RECT_TYPES = [4, 8, 11, 12];
+const CROSS = 11;
+
+function omenPath(raw: string): string {
+  const withExt = raw.endsWith('.avfx') ? raw : `${raw}.avfx`;
+  return withExt.includes('/') ? withExt : `vfx/omen/eff/${withExt}`;
 }
 
 // UNVERIFIED: head markers sit over the head bone, which the page doesn't have.

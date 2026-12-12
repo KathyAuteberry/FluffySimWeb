@@ -360,7 +360,8 @@ export class SceneView {
     if (!cast || cast.castType === undefined || cast.castType === 1) return;
     const key = `${cast.action}:${cast.x.toFixed(2)}:${cast.z.toFixed(2)}:${cast.rot.toFixed(3)}`;
     const existing = this.castOmens.get(a.id);
-    if (existing?.key === key) return;
+    const played = !!cast.omen && this.effects.castOmen(`${a.id}:${key}`, cast.omen, cast.castType, cast.range ?? 0, cast.width ?? 0, a.radius, cast.x, cast.y, cast.z, cast.rot);
+    if (existing?.key === key) { existing.group.visible = !played; return; }
     if (existing) { this.scene.remove(existing.group); disposeGroup(existing.group); }
     const shape = shapeForAction(cast.castType, cast.range ?? 0, cast.width ?? 0, cast.omen, a.radius);
     if (!shape || !cast.omen) { this.castOmens.delete(a.id); return; }
@@ -376,7 +377,9 @@ export class SceneView {
     for (const v of snap.vfx ?? []) {
       const key = `${v.path}@${v.x.toFixed(2)},${v.z.toFixed(2)},${v.rot.toFixed(3)},${v.sx.toFixed(2)}`;
       live.add(key);
-      if (this.vfxOmens.has(key)) continue;
+      const played = this.effects.staticEffect(key, v.path, v.x, v.y, v.z, v.rot, v.sx, v.sy, v.sz);
+      const drawn = this.vfxOmens.get(key);
+      if (drawn) { drawn.group.visible = !played; continue; }
       const shape = shapeForVfx(v.path, v.sx, v.sz);
       if (!shape) continue;
       const group = buildOmen(shape);

@@ -110,7 +110,7 @@ interface ParticleDef {
   color: ColorCurve;
   texture: number; uvSet: number; uvSets: UvSet[]; wrap: [THREE.Wrapping, THREE.Wrapping]; border: [boolean, boolean];
   model: number;
-  width: Curve | null; ringWidth: Curve | null;
+  width: Curve | null;
   depthTest: boolean;
   priority: number;
 }
@@ -193,9 +193,9 @@ class EffectDef {
         wrap: [wrapMode(num(tc1, 'TBUT')), wrapMode(num(tc1, 'TBVT'))] as [THREE.Wrapping, THREE.Wrapping],
         border: [num(tc1, 'TBUT') === 2, num(tc1, 'TBVT') === 2] as [boolean, boolean],
         uvSet: num(tc1, 'UvSN'),
-        uvSets: all<Tree>(p, 'UvSt').map((u) => ({ scale: new Vec3Curve(get(u, 'Scl'), 1), scroll: new Vec3Curve(get(u, 'Scr'), 0), rot: Curve.of(get(get<Tree>(u, 'Rot'), 'X')) })),
+        uvSets: all<Tree>(p, 'UvSt').map((u) => ({ scale: new Vec3Curve(get(u, 'Scl'), 1), scroll: new Vec3Curve(get(u, 'Scr'), 0), rot: Curve.of(get(u, 'Rot')) ?? Curve.of(get(get<Tree>(u, 'Rot'), 'X')) })),
         model: num(data, 'MdNo', num(data, 'MNO', -1)),
-        width: Curve.of(get(data, 'Wd')), ringWidth: Curve.of(get(data, 'WID')),
+        width: Curve.of(get(data, 'Wd')),
         depthTest: num(p, 'DsDt', 1) !== 0,
         priority: num(p, 'DwPr'),
       };
@@ -283,6 +283,28 @@ interface EmitterRun {
 
 const quad = new THREE.PlaneGeometry(1, 1);
 const flat = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+
+// A unit disk on the ground whose texture runs inward along U (0 at the rim) and around along
+// V, as decal rings map their gradient masks. UNVERIFIED.
+const radialDisk = (() => {
+  const segments = 64, rings = 8, pos: number[] = [], uv: number[] = [], index: number[] = [];
+  for (let r = 0; r <= rings; r++)
+    for (let s = 0; s <= segments; s++) {
+      const a = (s / segments) * Math.PI * 2, d = r / rings;
+      pos.push(Math.sin(a) * d, 0, Math.cos(a) * d);
+      uv.push(1 - d, s / segments);
+    }
+  for (let r = 0; r < rings; r++)
+    for (let s = 0; s < segments; s++) {
+      const i = r * (segments + 1) + s, j = i + segments + 1;
+      index.push(i, j, i + 1, i + 1, j, j + 1);
+    }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(index);
+  return g;
+})();
 
 export class Effect {
   readonly group = new THREE.Group();
@@ -403,7 +425,7 @@ export class Effect {
         return new THREE.Mesh(g ?? quad, material);
       }
       case Kind.Decal: case Kind.Disc: return new THREE.Mesh(flat, material);
-      case Kind.DecalRing: return new THREE.Mesh(new THREE.RingGeometry(0.5, 1, 48).rotateX(-Math.PI / 2), material);
+      case Kind.DecalRing: return new THREE.Mesh(radialDisk, material);
       case Kind.Polyline: case Kind.Laser: case Kind.Line: return new THREE.Mesh(strip(16), material);
       // UNVERIFIED: a quad lies in the XZ plane until rotated.
       default: return new THREE.Mesh(def.kind === Kind.Quad || def.kind === Kind.Windmill ? flat : quad, material);
@@ -419,9 +441,13 @@ export class Effect {
     const uv = def.uvSets[def.uvSet];
     if (pt.material.map && uv) {
       const s = uv.scale.sample(f, v1), o = uv.scroll.sample(f, v2);
-      pt.material.map.repeat.set(s.x || 1, s.y || 1);
-      // UNVERIFIED: texture coordinates are uv * scale - scroll.
-      pt.material.map.offset.set(-o.x, -o.y);
+      // UNVERIFIED: texture coordinates are scaled and turned about the texture's centre, then
+      // scrolled; it puts both of a circle omen's rings at its edge.
+      const map = pt.material.map;
+      map.center.set(0.5, 0.5);
+      map.repeat.set(s.x || 1, s.y || 1);
+      map.offset.set(o.x, o.y);
+      map.rotation = uv.rot?.value(f) ?? 0;
     }
     const local = def.pos.sample(f, v1).add(pt.origin);
     const scale = def.scl.sample(f, v3);
@@ -433,17 +459,20 @@ export class Effect {
     }
     const world = v4.copy(local).applyMatrix4(pt.emitter.matrix);
     o.position.copy(world);
+    pt.emitter.matrix.decompose(v5, q2, v6);
     if (def.kind === Kind.Powder) {
       o.quaternion.copy(camera.quaternion);
       o.rotateZ(rot.z);
     } else if (def.billboard) {
       o.quaternion.copy(camera.quaternion).multiply(pt.emitter.rotation).multiply(q1.setFromEuler(e1.set(rot.x, rot.y, rot.z)));
     } else {
-      pt.emitter.matrix.decompose(v5, q2, v6);
       o.quaternion.copy(q2).multiply(q1.setFromEuler(e1.set(rot.x, rot.y, rot.z)));
     }
-    if (def.kind === Kind.DecalRing) { const w = def.ringWidth?.value(f) ?? 0.5; o.scale.set(scale.x, 1, scale.x).multiplyScalar(1 / Math.max(0.01, 1 - w * 0.5)); }
+    // UNVERIFIED: a decal ring's scale counts sixtieths of its owner's radius (a circle omen's
+    // ring sits at 58.8, its pulse grows to 70); its WID isn't read yet.
+    if (def.kind === Kind.DecalRing) o.scale.set(scale.x / 60, 1, scale.x / 60);
     else o.scale.copy(scale); // UNVERIFIED: a unit quad spans a metre.
+    o.scale.multiply(v6);
   }
 
   // Tethers and lasers: a camera-facing ribbon from the binder's start to its goal.
