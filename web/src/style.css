@@ -87,3 +87,8 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0d1020; col
   border: 1px solid #ff7ab8; color: #ffd0e6; font-size: 13px; text-align: right; pointer-events: none; transition: opacity .6s; }
 #masochist small { opacity: .75; }
 #masochist.fade { opacity: 0; }
+
+#mp-box input:not([type]) { width: 14em; }
+#mp-box #mp-code { width: 6em; text-transform: uppercase; }
+#mp-members { margin: 4px 0 0; padding-left: 18px; font-size: 12px; }
+#mp-members .me { font-weight: 600; }

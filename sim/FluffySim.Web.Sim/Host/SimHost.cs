@@ -33,6 +33,8 @@ public static partial class SimHost
     // peer would receive. The page reads them for what the fakes keep no state for (tether
     // targets, lockons, battle talk), and they are the wire a web peer will consume.
     private static AnoMech.Multiplayer.PacketRecorder? recorder;
+    private static AnoMech.Multiplayer.MultiplayerManager? multiplayer;
+    private static SpawnLog? spawns;
 
     [JSExport]
     public static void AddSheet(string name, string csv)
@@ -51,8 +53,11 @@ public static partial class SimHost
         bgm = (FakeBgm)Natives.Bgm;
         Natives.Waymarks = waymarks;
         Natives.Data = CachedGameData.Wrap(Natives.Data);
+        Natives.BattleCharas = spawns = new SpawnLog(Natives.BattleCharas);
         recorder = AnoMech.Multiplayer.PacketRecorder.Install();
         DalamudServices.Install(nameof(Plugin.Config), new Configuration());
+        multiplayer = new AnoMech.Multiplayer.MultiplayerManager { RelayFactory = secret => new WebRelay(secret) };
+        DalamudServices.Install(nameof(Plugin.Multiplayer), multiplayer);
         game = new Game();
         DalamudServices.Install(nameof(Plugin.Game), game);
         game.PartyMemberKilled += (role, cause, _, _) => events.Add($"{role} died: {cause}");
@@ -96,8 +101,19 @@ public static partial class SimHost
     {
         try
         {
+            var chosen = game!.Catalog.Scenarios.First(s => s.FullName() == scenarioId);
+            if (multiplayer!.InSession)
+            {
+                if (!multiplayer.IsHost) return "Only the host starts the fight.";
+                if (game.ActiveScenario is not null) game.Reset();
+                DebugBotControl.Enabled = botControlsPlayer;
+                multiplayer.SetDebugBotControlled(botControlsPlayer);
+                scenario = chosen;
+                multiplayer.StartScenario(new ScenarioSelection(chosen, strat, 0, seed, null));
+                return multiplayer.StartCheckFailureReason ?? "";
+            }
             Stop();
-            scenario = game!.Catalog.Scenarios.First(s => s.FullName() == scenarioId);
+            scenario = chosen;
             fake!.BattleCharas.Player.ClassJob = PartyPresets.Standard[role].ClassJob;
             fake.BattleCharas.Player.Health = fake.BattleCharas.Player.MaxHealth;
             DebugBotControl.Enabled = botControlsPlayer;
@@ -121,6 +137,11 @@ public static partial class SimHost
     public static void Stop()
     {
         if (game is null) return;
+        if (multiplayer is { InSession: true })
+        {
+            if (multiplayer.IsHost && game.ActiveScenario is not null) game.Reset();
+            return;
+        }
         if (game.Status >= SessionStatus.InZone) game.Leave();
         if (recorder is not null) { recorder.Recording = false; recorder.Drain(); }
         statusClock.Clear();
@@ -169,7 +190,14 @@ public static partial class SimHost
         clock += delta;
         try
         {
-            if (game is { Status: >= SessionStatus.InZone })
+            if (multiplayer is { InSession: true } mp)
+            {
+                if (game!.Status >= SessionStatus.InZone) WalkPlayer(delta, new Vector2((float)moveX, (float)moveZ), (float)facing);
+                var started = System.Diagnostics.Stopwatch.GetTimestamp();
+                fake!.Frame(delta, d => { Natives.Tick(d); game.Tick(d); mp.Tick(d); });
+                tickMs = System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+            }
+            else if (game is { Status: >= SessionStatus.InZone })
             {
                 WalkPlayer(delta, new Vector2((float)moveX, (float)moveZ), (float)facing);
                 var started = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -226,13 +254,14 @@ public static partial class SimHost
                 w.WriteNumber("t", game.World.Events.Elapsed);
                 w.WriteString("status", game.Status.ToString());
                 w.WriteBoolean("paused", game.Paused);
-                w.WriteString("scenario", scenario?.FullName());
+                var shown = game.ActiveScenario ?? scenario;
+                w.WriteString("scenario", shown?.FullName());
                 var origin = game.World.ScenarioOrigin;
                 w.WriteStartArray("origin"); w.WriteNumberValue(origin.X); w.WriteNumberValue(origin.Y); w.WriteNumberValue(origin.Z); w.WriteEndArray();
-                if (scenario is not null)
+                if (shown is not null)
                 {
-                    w.WriteNumber("territory", scenario.Phase.Zone.TerritoryId);
-                    w.WriteString("phase", scenario.Phase.Name);
+                    w.WriteNumber("territory", shown.Phase.Zone.TerritoryId);
+                    w.WriteString("phase", shown.Phase.Name);
                 }
                 switch (game.World.Children.OfType<AnoMech.Core.Map.SimArenaBoundary>().FirstOrDefault()?.Shape)
                 {
@@ -324,6 +353,13 @@ public static partial class SimHost
                 w.WriteNumber("modelChara", enemy.SpawnConfig.ModelCharaId);
                 w.WriteString("displayName", enemy.DisplayName);
                 w.WriteBoolean("hostile", enemy.SpawnConfig.IsHostile);
+            }
+            else if (spawns!.Configs.TryGetValue(a.EntityId, out var spawned))
+            {
+                w.WriteNumber("bnpcBase", spawned.BNpcBaseId);
+                w.WriteNumber("modelChara", spawned.ModelCharaId);
+                w.WriteString("displayName", a.Name);
+                w.WriteBoolean("hostile", spawned.IsHostile);
             }
             if (a.IsCasting && a.ActorCasts.Count > 0)
             {

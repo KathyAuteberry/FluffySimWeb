@@ -43,6 +43,16 @@
     <div class="buttons"><button id="start">Start</button><button id="pause">Pause</button><button id="stop">Stop</button></div>
     <p class="hint">Legacy: WASD/QE move relative to the camera · Standard: W/S forward/back, A/D turn, Q/E strafe, right-drag faces camera · drag to look · both buttons run · wheel zoom · Space pause · Enter restart · click or Tab to target · Esc drops the target, then opens the menu · 1 anti-knockback · 2 Rampart · 3 tank 40% · F3 frame rate</p>
     <p id="load-status">Loading…</p>
+    <details id="mp-box">
+      <summary>Play together</summary>
+      <p class="hint">Through a FluffySim relay, with other browsers or with players in game. The host runs the
+        fight; everyone else sees the host's. Pick your seat above.</p>
+      <label>Relay <input id="mp-relay" placeholder="relay host, or ws://localhost:7890" /></label>
+      <label>Your name <input id="mp-name" maxlength="32" /></label>
+      <div class="buttons"><button id="mp-host">Host</button><input id="mp-code" placeholder="code" maxlength="6" size="7" /><button id="mp-join">Join</button><button id="mp-leave">Leave</button></div>
+      <p id="mp-status"></p>
+      <ul id="mp-members"></ul>
+    </details>
     <details id="assets-box">
       <summary>Game assets</summary>
       <p class="hint">Models, effects and music come from your own game install: pick your FINAL FANTASY XIV

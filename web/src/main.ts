@@ -218,4 +218,87 @@ function loop(now: number): void {
 }
 
 requestAnimationFrame(loop);
+
+// A hidden tab gets no animation frames, but a hosted fight has to go on and a peer has to keep
+// its link: step the sim on a timer instead (browsers run it at most once a second), in steps no
+// longer than Frame takes.
+setInterval(() => {
+  if (!document.hidden || !sim) return;
+  const now = performance.now();
+  let left = Math.min(5, (now - previous) / 1000);
+  previous = now;
+  while (left > 0) {
+    const step = Math.min(0.1, left);
+    last = sim.frame(step, 0, 0, NaN);
+    if (last.packets) client.apply(last.packets, last.clock);
+    left -= step;
+  }
+}, 250);
 void boot();
+
+// ---- Play together -------------------------------------------------------------------------
+const mpRelay = $<HTMLInputElement>('mp-relay');
+const mpName = $<HTMLInputElement>('mp-name');
+const mpCode = $<HTMLInputElement>('mp-code');
+const mpStatus = $('mp-status');
+const mpMembers = $('mp-members');
+const mpParams = new URLSearchParams(location.search);
+mpRelay.value = localStorage.getItem('mp-relay') ?? mpParams.get('relay') ?? '';
+mpName.value = localStorage.getItem('mp-name') ?? 'Web player';
+if (mpParams.get('code')) mpCode.value = mpParams.get('code')!;
+let mpWasRunning = false;
+let mpClaimed = '';
+
+function mpRemember(): void {
+  localStorage.setItem('mp-relay', mpRelay.value.trim());
+  localStorage.setItem('mp-name', mpName.value.trim());
+}
+
+function mpResult(error: string): void {
+  if (error) hud.addLog(`Multiplayer: ${error}`);
+  mpClaimed = '';
+  renderMp();
+}
+
+$('mp-host').addEventListener('click', () => {
+  if (!sim || !mpRelay.value.trim()) return;
+  mpRemember();
+  mpResult(sim.mpHost(mpRelay.value.trim(), mpName.value.trim() || 'Web player'));
+});
+$('mp-join').addEventListener('click', () => {
+  if (!sim || !mpRelay.value.trim() || !mpCode.value.trim()) return;
+  mpRemember();
+  mpResult(sim.mpJoin(mpRelay.value.trim(), mpCode.value.trim().toUpperCase(), mpName.value.trim() || 'Web player'));
+});
+$('mp-leave').addEventListener('click', () => { sim?.mpLeave(); renderMp(); });
+roleSelect.addEventListener('change', () => { if (sim?.mpState().inSession) sim.mpClaim(Number(roleSelect.value)); });
+
+function renderMp(): void {
+  if (!sim) return;
+  const s = sim.mpState();
+  // Once the relay has said who we are, take the seat picked above.
+  if (s.inSession && s.connected && s.members.some((m) => m.me) && mpClaimed !== roleSelect.value && s.myRole !== ROLES[Number(roleSelect.value)]) {
+    mpClaimed = roleSelect.value;
+    sim.mpClaim(Number(roleSelect.value));
+  }
+  const state = !s.inSession ? 'Not in a session.'
+    : s.reconnecting ? 'Reconnecting…'
+    : !s.code ? 'Connecting…'
+    : s.isHost ? `Hosting · code ${s.code}` : s.waitingForHost ? `Joining ${s.code}…` : `In ${s.code}`;
+  mpStatus.textContent = [state, s.waitingOn ? `waiting on ${s.waitingOn}` : '', s.error ?? ''].filter(Boolean).join(' · ');
+  mpMembers.innerHTML = '';
+  for (const m of s.members) {
+    const li = document.createElement('li');
+    li.textContent = `${m.role ? ROLE_SHORT[m.role] : '—'} ${m.name}${m.host ? ' (host)' : ''}`;
+    if (m.me) li.className = 'me';
+    mpMembers.appendChild(li);
+  }
+  for (const id of ['mp-host', 'mp-join']) ($(id) as HTMLButtonElement).disabled = s.inSession;
+  ($('mp-leave') as HTMLButtonElement).disabled = !s.inSession;
+  ($('start') as HTMLButtonElement).disabled = s.inSession && !s.isHost;
+  // A peer's fight starts when the host's does: get the menu out of the way.
+  const running = s.inSession && !s.isHost && !!last?.scenario && (last.status === 'Running');
+  if (running && !mpWasRunning) menu.classList.add('hidden');
+  mpWasRunning = running;
+}
+setInterval(renderMp, 500);
