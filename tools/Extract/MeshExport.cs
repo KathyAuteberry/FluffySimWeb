@@ -5,7 +5,7 @@ using Lumina.Data.Files;
 // One .mdl as a glTF mesh: its LOD 0 meshes in bind pose, each with its base-colour texture.
 static class MeshExport
 {
-    public static int? Build(GameData game, Glb glb, string path, int variant, Dictionary<string, byte[]?> textures, int maxTexture, IReadOnlyDictionary<string, int>? skeletonBones = null, Func<string, Matrix4x4>? deform = null, int[]? bodyRaces = null)
+    public static int? Build(GameData game, Glb glb, string path, int variant, Dictionary<string, byte[]?> textures, int maxTexture, IReadOnlyDictionary<string, int>? skeletonBones = null, Func<string, Matrix4x4>? deform = null, int[]? bodyRaces = null, Func<Materials.Baked, Vector4?>? tint = null)
     {
         MdlReader model;
         try
@@ -27,7 +27,8 @@ static class MeshExport
             // Races without their own material for a piece borrow the base race's.
             if (!game.FileExists(materialPath)) materialPath = System.Text.RegularExpressions.Regex.Replace(materialPath, @"mt_c\d{4}", "mt_c0101");
             var baked = Materials.Bake(game, materialPath, maxTexture);
-            var material = glb.Material(baked.Key, baked.Png, baked.Cutout, baked.Factor ?? (baked.Png is null ? new Vector4(0.55f, 0.58f, 0.65f, 1f) : null), baked.Shader, baked.Constants, baked.Mask);
+            var factor = tint?.Invoke(baked) ?? baked.Factor ?? (baked.Png is null ? new Vector4(0.55f, 0.58f, 0.65f, 1f) : null);
+            var material = glb.Material(baked.Key, baked.Png, baked.Cutout, factor, baked.Shader, baked.Constants, baked.Mask);
             var (joints, weights) = skeletonBones is null ? (null, null) : Skinning(mesh, model.BoneNames, skeletonBones);
             var (positions, normals) = deform is null ? (mesh.Positions, mesh.Normals) : Deform(mesh, model.BoneNames, deform);
             prims.Add(new(positions, normals, mesh.Uvs, null, mesh.Indices, material, joints, weights));
@@ -85,11 +86,14 @@ static class MeshExport
     public static string ResolveMaterial(string modelPath, string material, int variant)
     {
         if (!material.StartsWith('/')) return material;
-        // Skin under gear and faces live with the race's body and face, not the model.
-        var body = System.Text.RegularExpressions.Regex.Match(material, @"^/mt_c(\d{4})b(\d{4})_");
-        if (body.Success) return $"chara/human/c{body.Groups[1].Value}/obj/body/b{body.Groups[2].Value}/material/v0001{material}";
-        var face = System.Text.RegularExpressions.Regex.Match(material, @"^/mt_c(\d{4})f(\d{4})_");
-        if (face.Success) return $"chara/human/c{face.Groups[1].Value}/obj/face/f{face.Groups[2].Value}/material{material}";
+        // Body, face, hair and tail materials live with the race and piece they name, which may not be
+        // the model's own (skin under gear, hair borrowed from another race).
+        var part = System.Text.RegularExpressions.Regex.Match(material, @"^/mt_c(\d{4})([bfht])(\d{4})_");
+        if (part.Success)
+        {
+            var (folder, variant0) = part.Groups[2].Value switch { "b" => ("body", "/v0001"), "f" => ("face", ""), "h" => ("hair", "/v0001"), _ => ("tail", "/v0001") };
+            return $"chara/human/c{part.Groups[1].Value}/obj/{folder}/{part.Groups[2].Value}{part.Groups[3].Value}/material{variant0}{material}";
+        }
         if (modelPath.StartsWith("chara/equipment/")) return $"{modelPath[..modelPath.IndexOf("/model/", StringComparison.Ordinal)]}/material/v{Math.Max(1, variant):D4}{material}";
         var root = modelPath[..modelPath.LastIndexOf("/model/", StringComparison.Ordinal)];
         return $"{root}/material/v{Math.Max(1, variant):D4}{material}";

@@ -6,12 +6,12 @@ using Lumina.Excel.Sheets;
 // Party members: a female Miqo'te (c0801) with the plugin's look and gear for the job, or, for a
 // job it has no preset for, the job's highest-level gear from the Item sheet; skinned to the race
 // skeleton with its idle and run animations. Gear made only for another race is deformed to fit,
-// as the game does. Skin, hair and eye colours aren't applied yet.
+// as the game does. Skin, hair and eyes take the colours the character creator shows.
 static class Human
 {
     private static readonly string[] Slots = ["met", "top", "glv", "dwn", "sho"];
 
-    public sealed record Look(byte Tribe, byte Face, byte Hairstyle, byte TailShape);
+    public sealed record Look(byte Tribe, byte Face, byte Hairstyle, byte TailShape, byte SkinColor = 0, byte EyeColor = 0, byte HairColor = 0);
     public sealed record Preset(byte ClassJob, uint Body, uint Hands, uint Legs, uint Feet, Look Look);
 
     public static void Run(GameData game, Options opts, IReadOnlyDictionary<uint, Preset> presets)
@@ -38,6 +38,7 @@ static class Human
             var tail = Existing(game, race, "tail", "t", "til", preset?.Look.TailShape ?? 1);
             Console.WriteLine($"job {jobId} {abbreviation} c{race}: {string.Join(", ", gear.Select(g => $"{g.Key} e{g.Value.Model:D4} v{g.Value.Variant}"))}");
 
+            var tint = preset is null ? null : Palette.Tint(game, preset.Look);
             var pbd = new Pbd(game.GetFile("chara/xls/boneDeformer/human.pbd")!.Data);
             var skeleton = Skeleton.FromSklb(game.GetFile($"chara/human/c{race}/skeleton/base/b0001/skl_c{race}b0001.sklb")!.Data);
             foreach (var (kind, prefix, set) in new[] { ("face", "f", face), ("hair", "h", hair), ("met", "m", gear.GetValueOrDefault("met").Model), ("top", "t", gear.GetValueOrDefault("top").Model) })
@@ -51,7 +52,7 @@ static class Human
                 Func<string, Matrix4x4>? deform = null;
                 if (from != 0 && pbd.Path(from, int.Parse(race)) is { } chain)
                     deform = bone => chain.Aggregate(Matrix4x4.Identity, (m, d) => m * Pbd.For(d, bone, skeleton, bones));
-                if (MeshExport.Build(game, glb, path, variant, textures, opts.MaxTexture, bones, deform, [.. Ancestors(pbd, int.Parse(race))]) is { } mesh) glb.Node(Path.GetFileNameWithoutExtension(path), mesh, Matrix4x4.Identity, skin);
+                if (MeshExport.Build(game, glb, path, variant, textures, opts.MaxTexture, bones, deform, [.. Ancestors(pbd, int.Parse(race))], tint) is { } mesh) glb.Node(Path.GetFileNameWithoutExtension(path), mesh, Matrix4x4.Identity, skin);
                 else Console.WriteLine($"  missing {path}");
             }
             foreach (var slot in Slots)
