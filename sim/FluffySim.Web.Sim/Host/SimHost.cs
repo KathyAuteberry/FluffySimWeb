@@ -45,6 +45,7 @@ public static partial class SimHost
         WebServices.Install();
         fake = FakeGame.Install();
         Natives.Waymarks = waymarks;
+        Natives.Data = CachedGameData.Wrap(Natives.Data);
         recorder = AnoMech.Multiplayer.PacketRecorder.Install();
         DalamudServices.Install(nameof(Plugin.Config), new Configuration());
         game = new Game();
@@ -93,7 +94,8 @@ public static partial class SimHost
             fake.Frame(0, game.Tick);
             recorder!.Drain();
             recorder.Recording = true;
-            game.StartScenario(new RunScenarioParams(scenario, new LocalPartyProvider { RoleOverride = (PartyRole)role }, strat, 0, seed));
+            game.StartScenario(new RunScenarioParams(scenario, new LocalPartyProvider { RoleOverride = (PartyRole)role }, strat, 0, seed),
+                refusal => { if (refusal is null) recorder.TagSeats(game.World.Party); });
             fake.Frame(1f / 60f, game.Tick);
             return game.Status < SessionStatus.Running ? "did not start" : "";
         }
@@ -121,7 +123,8 @@ public static partial class SimHost
     [JSExport]
     public static void SetBotControl(bool enabled) => DebugBotControl.Enabled = enabled;
 
-    // moveX/moveZ: the wished world-space direction (length <= 1); facing: radians, or NaN to keep.
+    // moveX/moveZ: the wished world-space direction, its length the share of run speed (backpedalling
+    // is slower); facing: radians, or NaN to face the way it moves (or keep, when still).
     [JSExport]
     public static string Frame(double dt, double moveX, double moveZ, double facing)
     {
@@ -132,7 +135,9 @@ public static partial class SimHost
             if (game is { Status: >= SessionStatus.InZone })
             {
                 WalkPlayer(delta, new Vector2((float)moveX, (float)moveZ), (float)facing);
+                var started = System.Diagnostics.Stopwatch.GetTimestamp();
                 fake!.Frame(delta, game.Tick);
+                tickMs = System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
             }
         }
         catch (Exception e)
@@ -140,8 +145,15 @@ public static partial class SimHost
             events.Add("Sim threw: " + e.Message);
             Console.WriteLine(e);
         }
-        return Snapshot();
+        var snapStarted = System.Diagnostics.Stopwatch.GetTimestamp();
+        var json = Snapshot();
+        snapshotMs = System.Diagnostics.Stopwatch.GetElapsedTime(snapStarted).TotalMilliseconds;
+        return json;
     }
+
+    // What the last Frame spent ticking the sim and writing the snapshot (which this snapshot reports
+    // one frame late).
+    private static double tickMs, snapshotMs;
 
     private static void WalkPlayer(float delta, Vector2 move, float facing)
     {
@@ -157,7 +169,7 @@ public static partial class SimHost
             if (move.LengthSquared() > 1f) move = Vector2.Normalize(move);
             var step = move * RunSpeed * delta;
             actor.Position += new Vector3(step.X, 0f, step.Y);
-            actor.Rotation = MathF.Atan2(move.X, move.Y);
+            actor.Rotation = float.IsNaN(facing) ? MathF.Atan2(move.X, move.Y) : facing;
         }
         else if (!float.IsNaN(facing))
             actor.Rotation = facing;
@@ -170,6 +182,8 @@ public static partial class SimHost
         {
             w.WriteStartObject();
             w.WriteNumber("clock", clock);
+            w.WriteNumber("tickMs", tickMs);
+            w.WriteNumber("snapshotMs", snapshotMs);
             if (game is not null)
             {
                 w.WriteNumber("t", game.World.Events.Elapsed);
@@ -277,10 +291,13 @@ public static partial class SimHost
                 w.WriteEndObject();
             }
             w.WriteStartArray("statuses");
-            foreach (var (key, s) in a.Statuses)
+            // FakeCharacter.Statuses regroups every slot with LINQ on each read; too slow per frame here.
+            foreach (var s in a.StatusSlots)
             {
+                if (s.StatusId == 0) continue;
+                var key = (StatusId: s.StatusId, Source: FakeCharacter.StatusSource(s.SourceEntityId));
                 var k = (a.EntityId, key.StatusId, key.Source);
-                seen.Add(k);
+                if (!seen.Add(k)) continue;
                 if (!statusClock.TryGetValue(k, out var entry) || Math.Abs(entry.Remaining - s.RemainingTime) > 0.01f)
                     statusClock[k] = entry = (s.RemainingTime, clock);
                 w.WriteStartObject();

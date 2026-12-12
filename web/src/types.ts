@@ -60,6 +60,8 @@ export interface Tether { id: number; a: number; b: number; }
 
 export interface Snapshot {
   clock: number;
+  tickMs?: number;
+  snapshotMs?: number;
   t?: number;
   status?: string;
   paused?: boolean;

@@ -54,3 +54,9 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0d1020; col
 #menu button:hover { background: #3d4d8b; }
 #menu .hint, #load-status { color: #99a; font-size: 12px; }
 #talk { position: absolute; top: 18%; left: 50%; transform: translateX(-50%); background: #0a0d1ccc; border: 1px solid #b89a5a; border-radius: 6px; padding: 8px 18px; font-size: 15px; }
+
+#perf {
+  position: fixed; bottom: 8px; right: 8px; z-index: 20; pointer-events: none;
+  font: 12px/1.35 ui-monospace, monospace; white-space: pre; color: #cfe8ff;
+  background: rgba(0, 0, 0, 0.6); padding: 6px 8px; border-radius: 4px;
+}

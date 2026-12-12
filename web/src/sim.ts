@@ -53,7 +53,17 @@ export class Sim {
   setPaused(paused: boolean): void { this.host.SetPaused(paused); }
   setBotControl(enabled: boolean): void { this.host.SetBotControl(enabled); }
 
+  // Milliseconds the last frame spent inside the .NET sim and parsing its snapshot.
+  readonly cost = { step: 0, parse: 0, bytes: 0 };
+
   frame(dt: number, moveX: number, moveZ: number, facing: number): Snapshot {
-    return JSON.parse(this.host.Frame(dt, moveX, moveZ, facing));
+    const t0 = performance.now();
+    const json = this.host.Frame(dt, moveX, moveZ, facing);
+    const t1 = performance.now();
+    const snapshot = JSON.parse(json) as Snapshot;
+    this.cost.step = t1 - t0;
+    this.cost.parse = performance.now() - t1;
+    this.cost.bytes = json.length;
+    return snapshot;
   }
 }
