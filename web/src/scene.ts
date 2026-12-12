@@ -83,6 +83,7 @@ export class SceneView {
   // The arena draws first in a scene of its own, lit by its layout's lights, because three.js
   // lights reach every object and FFXIV lights characters apart from the background.
   private readonly arenaScene = new THREE.Scene();
+  private readonly cameraLight = new THREE.DirectionalLight(0xffffff, 1.5);
   readonly camera = new THREE.PerspectiveCamera(50, 1, 0.1, 2000);
   private readonly actors = new Map<number, ActorView>();
   private readonly castOmens = new Map<number, KeyedView>();
@@ -110,10 +111,12 @@ export class SceneView {
     const arenaSun = new THREE.DirectionalLight(0xffffff, 0.18);
     arenaSun.position.set(30, 60, 20);
     this.arenaScene.add(arenaFill, arenaSun);
-    const hemi = new THREE.HemisphereLight(0xbfd4ff, 0x202030, 1.6);
-    const sun = new THREE.DirectionalLight(0xffffff, 1.8);
+    // Characters: retail lights them softly from every side, so a face turned from the sun
+    // does not go dark. UNVERIFIED strengths, matched by eye to retail screenshots.
+    const hemi = new THREE.HemisphereLight(0xfff6ee, 0x403838, 3);
+    const sun = new THREE.DirectionalLight(0xffffff, 1.2);
     sun.position.set(30, 60, 20);
-    this.scene.add(hemi, sun, this.tethers, this.eobjs, this.waymarks, this.effects.vfx.group);
+    this.scene.add(hemi, sun, this.cameraLight, this.cameraLight.target, this.tethers, this.eobjs, this.waymarks, this.effects.vfx.group);
     this.resize();
     window.addEventListener('resize', () => this.resize());
   }
@@ -348,6 +351,8 @@ export class SceneView {
   }
 
   render(): void {
+    this.cameraLight.position.copy(this.camera.position).y += 2;
+    this.camera.getWorldDirection(this.cameraLight.target.position).add(this.camera.position);
     this.renderer.autoClear = true;
     this.renderer.render(this.arenaScene, this.camera);
     this.renderer.autoClear = false;

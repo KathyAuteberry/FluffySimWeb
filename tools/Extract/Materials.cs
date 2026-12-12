@@ -64,7 +64,7 @@ static class Materials
         var indexPath = !character ? null : Find("_id.tex") is { } id && mtrl.Shader == "character.shpk" ? id : Find("_n.tex", "_norm.tex");
         var useTable = character && mtrl.Table is not null && indexPath is not null;
 
-        if (mtrl.Shader == "hair.shpk") return new(null, false, materialPath, new Vector4(0.32f, 0.22f, 0.16f, 1f));
+        if (mtrl.Shader == "hair.shpk") return BakeHair(game, materialPath, Find("_norm.tex", "_n.tex"), Find("_mask.tex", "_m.tex"), maxTexture);
         if (diffusePath is null && !useTable) return new(null, false, materialPath, null);
 
         var diffuse = diffusePath is null ? null : Texture(game, diffusePath, maxTexture);
@@ -94,6 +94,28 @@ static class Materials
         }
         var cutout = transparent > w * h / 50;
         return new(Png.FromBgra(outBgra, w, h), cutout, materialPath, null);
+    }
+
+    // Hair, brows and lashes have no colour texture: the hair colour tints them. The normal map's
+    // alpha is their opacity and the mask's alpha shades each strand.
+    private static Baked BakeHair(GameData game, string materialPath, string? normPath, string? maskPath, int maxTexture)
+    {
+        var fallback = new Vector4(0.32f, 0.22f, 0.16f, 1f);
+        if (normPath is null || Texture(game, normPath, maxTexture) is not { } norm) return new(null, false, materialPath, fallback);
+        var mask = maskPath is null ? null : Texture(game, maskPath, maxTexture);
+        var (w, h) = (norm.W, norm.H);
+        var outBgra = new byte[w * h * 4];
+        for (var y = 0; y < h; y++)
+        for (var x = 0; x < w; x++)
+        {
+            var o = (y * w + x) * 4;
+            // UNVERIFIED: strand shading between 55% and full brightness.
+            var shade = mask is { } m ? 0.55f + 0.45f * Sample(m, x * m.W / w, y * m.H / h).W : 1f;
+            var v = (byte)(shade * 255);
+            outBgra[o] = outBgra[o + 1] = outBgra[o + 2] = v;
+            outBgra[o + 3] = norm.Bgra[o + 3];
+        }
+        return new(Png.FromBgra(outBgra, w, h), true, materialPath, fallback);
     }
 
     // BGRA channels as 0..1, in the order they sit in memory (X = blue, Z = red).

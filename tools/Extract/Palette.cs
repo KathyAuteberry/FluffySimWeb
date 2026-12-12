@@ -26,7 +26,7 @@ static class Palette
         {
             Vector3? target = baked.Shader switch { "skin.shpk" => skin, "hair.shpk" => hair, "iris.shpk" => eyes, _ => null };
             if (target is not { } t) return null;
-            // Textured skin and irises are multiplied by the colour; hair has no colour texture.
+            // The colour multiplies the baked texture: skin, irises, and hair strand shading.
             return new Vector4(Linear(t), 1);
         };
     }

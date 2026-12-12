@@ -52,6 +52,7 @@ export class ModelLibrary {
     let template = this.loading.get(file);
     if (!template) {
       template = this.loader.loadAsync(`${import.meta.env.BASE_URL}assets/${file}`)
+        .then((gltf) => { gltf.scene.traverse(shadeCharacter); return gltf; })
         .catch((e) => { console.warn(`model ${file}`, e); return null; });
       this.loading.set(file, template);
     }
@@ -60,5 +61,19 @@ export class ModelLibrary {
     const object = cloneSkinned(gltf.scene);
     object.traverse((o) => { o.frustumCulled = false; });
     return { object, clips: gltf.animations };
+  }
+}
+
+// Face pieces whose shaders don't draw a surface of their own: face paint shows only when the
+// character picked one, and the eye-socket occlusion darkens what is under it.
+function shadeCharacter(o: THREE.Object3D): void {
+  const mesh = o as THREE.Mesh;
+  const m = mesh.material as THREE.MeshStandardMaterial | undefined;
+  const shader = m?.userData?.shader as string | undefined;
+  if (shader === 'charactertattoo.shpk') mesh.visible = false;
+  else if (shader === 'characterocclusion.shpk') {
+    // Its texture is white; the alpha says how much to darken. UNVERIFIED strength.
+    mesh.material = new THREE.MeshBasicMaterial({ map: m!.map, color: 0x000000, opacity: 0.6, transparent: true, depthWrite: false });
+    mesh.renderOrder = 1;
   }
 }
