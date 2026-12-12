@@ -33,7 +33,8 @@ sealed class Glb
         return accessors.Count - 1;
     }
 
-    public int Material(string key, byte[]? png, bool alphaMask, Vector4? factor = null, string? shader = null)
+    public int Material(string key, byte[]? png, bool alphaMask, Vector4? factor = null, string? shader = null,
+        IReadOnlyDictionary<string, float[]>? constants = null)
     {
         if (materialIndex.TryGetValue(key, out var existing)) return existing;
         var pbr = new JsonObject { ["metallicFactor"] = 0.0, ["roughnessFactor"] = 0.9 };
@@ -47,7 +48,13 @@ sealed class Glb
         }
         var m = new JsonObject { ["name"] = key, ["pbrMetallicRoughness"] = pbr, ["doubleSided"] = true };
         if (alphaMask) { m["alphaMode"] = "MASK"; m["alphaCutoff"] = 0.5; }
-        if (shader is not null) m["extras"] = new JsonObject { ["shader"] = shader };
+        if (shader is not null)
+        {
+            var extras = new JsonObject { ["shader"] = shader };
+            foreach (var (name, values) in constants ?? new Dictionary<string, float[]>())
+                extras[name] = new JsonArray(values.Select(v => (JsonNode)v).ToArray());
+            m["extras"] = extras;
+        }
         materials.Add(m);
         return materialIndex[key] = materials.Count - 1;
     }

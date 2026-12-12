@@ -555,17 +555,29 @@ function waymarkMesh(m: Waymark): THREE.Object3D {
   return g;
 }
 
+// Applies the colours a background material carries (UNVERIFIED readings of the game's shaders):
 // lightshaft.shpk pieces are glows the game adds over what is behind them (an arena's painted
-// lines and auras): drawn solid they hide the floor and fight it for depth.
+// lines and auras), tinted by their colour; other pieces take their diffuse tint and glow by their
+// emissive colour, scaled down so the brightest channel stays at 0.6.
 function shadeAsGame(material: THREE.Material): void {
-  if (material.userData.shader !== 'lightshaft.shpk') return;
-  material.transparent = true;
-  material.blending = THREE.AdditiveBlending;
-  material.depthWrite = false;
-  if (material instanceof THREE.MeshStandardMaterial) {
-    // The glow is its own light: the texture as is, unlit.
-    material.emissive.set(0xffffff);
+  const data = material.userData as { shader?: string; diffuse?: number[]; emissive?: number[]; color?: number[] };
+  if (!(material instanceof THREE.MeshStandardMaterial) || !data.shader) return;
+  if (data.shader === 'lightshaft.shpk') {
+    material.transparent = true;
+    material.blending = THREE.AdditiveBlending;
+    material.depthWrite = false;
+    material.emissive.setRGB(...rgb(data.color ?? [1, 1, 1]));
     material.emissiveMap = material.map;
     material.color.set(0x000000);
+    return;
+  }
+  if (data.diffuse) material.color.multiply(new THREE.Color(...rgb(data.diffuse)));
+  if (data.emissive && Math.max(...data.emissive.slice(0, 3)) > 0) {
+    const peak = Math.max(...data.emissive.slice(0, 3));
+    const glow = rgb(data.emissive).map((v) => (v / Math.max(1, peak)) * 0.6) as [number, number, number];
+    material.emissive.setRGB(...glow);
+    material.emissiveMap = material.map;
   }
 }
+
+function rgb(v: number[]): [number, number, number] { return [v[0] ?? 1, v[1] ?? v[0] ?? 1, v[2] ?? v[0] ?? 1]; }

@@ -7,7 +7,17 @@ using Lumina.Data.Files;
 // that colour is baked into the diffuse here. Specular, emissive and dye are not modelled.
 static class Materials
 {
-    public sealed record Baked(byte[]? Png, bool Cutout, string Key, Vector4? Factor, string? Shader = null);
+    public sealed record Baked(byte[]? Png, bool Cutout, string Key, Vector4? Factor, string? Shader = null,
+        IReadOnlyDictionary<string, float[]>? Constants = null);
+
+    // The shader constants the page applies, by name. IDs are CRC32s of the names.
+    private static readonly Dictionary<uint, string> Named = new()
+    {
+        [0x2C2A34DD] = "diffuse", // g_DiffuseColor
+        [0x38A64362] = "emissive", // g_EmissiveColor
+        [0xD27C58B9] = "color", // lightshaft.shpk's tint
+        [0x5926A043] = "scroll0", // lightshaft.shpk: UNVERIFIED, read as its first texture's scroll
+    };
 
     private static readonly Dictionary<string, Baked> cache = new();
 
@@ -22,7 +32,22 @@ static class Materials
         var raw = game.GetFile(materialPath)?.Data;
         if (raw is null) return new(null, false, materialPath, null);
         var mtrl = Parse(raw);
-        return BakeTextures(game, materialPath, mtrl, maxTexture) with { Shader = mtrl.Shader };
+        return BakeTextures(game, materialPath, mtrl, maxTexture) with { Shader = mtrl.Shader, Constants = Constants(game, materialPath) };
+    }
+
+    private static Dictionary<string, float[]>? Constants(GameData game, string materialPath)
+    {
+        try
+        {
+            var m = game.GetFile<Lumina.Data.Files.MtrlFile>(materialPath);
+            if (m is null) return null;
+            var found = new Dictionary<string, float[]>();
+            foreach (var c in m.Constants)
+                if (Named.TryGetValue(c.ConstantId, out var name) && c.ValueOffset / 4 + c.ValueSize / 4 <= m.ShaderValues.Length)
+                    found[name] = m.ShaderValues.Skip(c.ValueOffset / 4).Take(c.ValueSize / 4).ToArray();
+            return found.Count > 0 ? found : null;
+        }
+        catch (Exception) { return null; } // Lumina misreads some newer character materials; they carry their colour in the table.
     }
 
     private static Baked BakeTextures(GameData game, string materialPath, Mtrl mtrl, int maxTexture)
@@ -52,8 +77,8 @@ static class Materials
                 var ix = index!.Value;
                 var px = Sample(ix, x * ix.W / w, y * ix.H / h);
                 var key = mtrl.Shader == "character.shpk" ? px.Z /* red, BGRA order */ : px.W;
-                var row = Row(mtrl, key);
-                c = new Vector4(c.X * row.X, c.Y * row.Y, c.Z * row.Z, c.W);
+                var (row, glow) = Row(mtrl, key);
+                c = new Vector4(c.X * row.X + glow.X, c.Y * row.Y + glow.Y, c.Z * row.Z + glow.Z, c.W);
                 if (diffuse is null) c.W = 1;
             }
             outBgra[o] = (byte)Math.Clamp(c.X * 255, 0, 255);
@@ -74,12 +99,14 @@ static class Materials
     }
 
     // The table's diffuse, BGR to match the texel order. The table stores colour squared.
-    private static Vector3 Row(Mtrl m, float key)
+    // UNVERIFIED: the row's glow is added to the baked colour, standing in for emission.
+    private static (Vector3 Diffuse, Vector3 Glow) Row(Mtrl m, float key)
     {
         var rows = m.Table!.Length;
         var pair = Math.Clamp((int)MathF.Round(key * 15f), 0, 15);
-        var r = m.Table[rows == 32 ? pair * 2 : pair];
-        return new Vector3(MathF.Sqrt(MathF.Max(0, r.Z)), MathF.Sqrt(MathF.Max(0, r.Y)), MathF.Sqrt(MathF.Max(0, r.X)));
+        var i = rows == 32 ? pair * 2 : pair;
+        static Vector3 Bgr(Vector3 v) => new(MathF.Sqrt(MathF.Max(0, v.Z)), MathF.Sqrt(MathF.Max(0, v.Y)), MathF.Sqrt(MathF.Max(0, v.X)));
+        return (Bgr(m.Table[i]), m.Glow is { } g ? Bgr(g[i]) : Vector3.Zero);
     }
 
     private static readonly Dictionary<string, (byte[] Bgra, int W, int H)?> textures = new();
@@ -96,7 +123,7 @@ static class Materials
         return textures[path] = t;
     }
 
-    public sealed record Mtrl(string Shader, string[] Textures, Vector3[]? Table);
+    public sealed record Mtrl(string Shader, string[] Textures, Vector3[]? Table, Vector3[]? Glow = null);
 
     public static Mtrl Parse(byte[] d)
     {
@@ -113,18 +140,21 @@ static class Materials
         }
         var textures = Enumerable.Range(0, texCount).Select(i => Str(BitConverter.ToUInt16(d, 16 + i * 4))).ToArray();
         var dataAt = stringsAt + stringSize + additional;
-        Vector3[]? table = null;
+        Vector3[]? table = null, glow = null;
         int rows = dataSetSize >= 2048 ? 32 : dataSetSize >= 512 ? 16 : 0;
         if (rows > 0)
         {
             var rowBytes = rows == 32 ? 64 : 32;
             table = new Vector3[rows];
+            glow = new Vector3[rows];
             for (var r = 0; r < rows; r++)
             {
                 var at = dataAt + r * rowBytes;
                 table[r] = new Vector3((float)BitConverter.ToHalf(d, at), (float)BitConverter.ToHalf(d, at + 2), (float)BitConverter.ToHalf(d, at + 4));
+                // Halves 8-10 of a row: its emissive colour, squared like the diffuse.
+                glow[r] = new Vector3((float)BitConverter.ToHalf(d, at + 16), (float)BitConverter.ToHalf(d, at + 18), (float)BitConverter.ToHalf(d, at + 20));
             }
         }
-        return new(Str(shaderOffset), textures, table);
+        return new(Str(shaderOffset), textures, table, glow);
     }
 }

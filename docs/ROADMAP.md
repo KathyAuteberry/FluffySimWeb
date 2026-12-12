@@ -19,10 +19,12 @@
 
 ## Known gaps and UNVERIFIED choices
 
-- **Arena shading.** Pieces on lightshaft.shpk (most of FRU's P4 floor) are drawn additive and
-  unlit, without depth writes. They come out white where the game's CT floor is cyan-blue: the
-  material's colour constants aren't read yet. bg.shpk pieces use only their diffuse texture;
-  the hourglasses come out black where the game's are glossy teal.
+- **Arena shading.** Materials carry their shader and colour constants (g_DiffuseColor,
+  g_EmissiveColor, lightshaft's tint). Lightshaft pieces are additive and unlit, tinted; other
+  pieces take the diffuse tint and glow by the emissive colour scaled to peak at 0.6 (UNVERIFIED).
+  The CT floor comes out cyan but more teal than the game's blue; the outer rim is still white.
+  Character colour tables add each row's emissive to the baked colour (UNVERIFIED), which brightens
+  glowing creatures like the Drachen Wanderer but is no substitute for specular or bloom.
 
 - **VFX.** `web/src/vfx.ts` plays AVFX files (`tools/Extract/Vfx.cs` turns them into JSON and PNG):
   tethers, effects attached to characters, status loops, head markers and VFX-sheet ground

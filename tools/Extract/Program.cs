@@ -17,12 +17,13 @@ using static Lumina.Data.Parsing.Layer.LayerCommon;
 //   extract [--game <sqpack>] [--out <dir>] dump <FluffySim.Dump output dir> [--filter text]
 //   extract [--list] debug <game path>...
 //   extract probe <TypeSuffix>...
+//   extract mtrl <material path>...   shader, textures and constants
 
 if (args.Length > 1 && args[0] == "sheet") { SheetDump.Run(new GameData(Options.Parse([]).Game, new LuminaOptions { PanicOnSheetChecksumMismatch = false }), args[1], args.Length > 2 ? uint.Parse(args[2]) : null); return 0; }
 if (args.Length > 1 && args[0] == "sgb") { SgbTree.Run(new GameData(Options.Parse([]).Game, new LuminaOptions { PanicOnSheetChecksumMismatch = false }), args[1]); return 0; }
 if (args.Length > 2 && args[0] == "save") { var g = new GameData(Options.Parse([]).Game, new LuminaOptions { PanicOnSheetChecksumMismatch = false }); foreach (var p in args[2..]) { var f = g.GetFile(p); if (f is null) { Console.WriteLine($"missing {p}"); continue; } File.WriteAllBytes(Path.Combine(args[1], Path.GetFileName(p)), f.Data); } return 0; }
 if (args.Length > 1 && args[0] == "mdl") { MdlProbe.Run(new GameData(Options.Parse([]).Game, new LuminaOptions { PanicOnSheetChecksumMismatch = false }), args[1]); return 0; }
-if (args.Length > 1 && args[0] == "mtrl") { var g = new GameData(Options.Parse([]).Game, new LuminaOptions { PanicOnSheetChecksumMismatch = false }); foreach (var p in args[1..]) { var m = Materials.Parse(g.GetFile(p)!.Data); Console.WriteLine($"{p}: {m.Shader} [{string.Join(", ", m.Textures)}]"); } return 0; }
+if (args.Length > 1 && args[0] == "mtrl") { var g = new GameData(Options.Parse([]).Game, new LuminaOptions { PanicOnSheetChecksumMismatch = false }); foreach (var p in args[1..]) { if (g.GetFile(p) is not { } mf) { Console.WriteLine($"missing {p}"); continue; } var m = Materials.Parse(mf.Data); Console.WriteLine($"{p}: {m.Shader} [{string.Join(", ", m.Textures)}]"); var lm = g.GetFile<Lumina.Data.Files.MtrlFile>(p)!; foreach (var c in lm.Constants) Console.WriteLine($"    {c.ConstantId:X8} = {string.Join(", ", lm.ShaderValues.Skip(c.ValueOffset / 4).Take(c.ValueSize / 4).Select(v => v.ToString("0.###")))}"); Console.WriteLine("    keys " + string.Join(" ", lm.ShaderKeys.Select(k => $"{k.Category:X8}={k.Value:X8}"))); } return 0; }
 if (args.Length > 0 && args[0] == "probe") { foreach (var a in args.Skip(1)) Probe.Dump(a); return 0; }
 
 var opts = Options.Parse(args);
