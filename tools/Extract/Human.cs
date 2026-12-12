@@ -3,7 +3,7 @@ using System.Text.Json;
 using Lumina;
 using Lumina.Excel.Sheets;
 
-// Stand-in party members: a Hyur in the job's own highest-level gear from the Item sheet,
+// Stand-in party members: a female Miqo'te (c0801) in the job's own highest-level gear from the Item sheet,
 // skinned to the race skeleton with its idle and run animations. Retail party members look like
 // the players behind them; the page swaps these out once real appearances reach it.
 static class Human
@@ -25,7 +25,7 @@ static class Human
             var jobId = uint.Parse(arg);
             var job = jobs.GetRow(jobId);
             var abbreviation = job.Abbreviation.ToString();
-            var race = jobId % 2 == 0 ? "0201" : "0101";
+            const string race = "0801";
             var gear = PickGear(items, abbreviation);
             Console.WriteLine($"job {jobId} {abbreviation} c{race}: {string.Join(", ", gear.Select(g => $"{g.Key} e{g.Value.Model:D4} v{g.Value.Variant}"))}");
 
@@ -44,15 +44,18 @@ static class Human
             foreach (var slot in Slots)
             {
                 if (!gear.TryGetValue(slot, out var g)) continue;
-                var path = $"chara/equipment/e{g.Model:D4}/model/c{race}e{g.Model:D4}_{slot}.mdl";
-                if (!game.FileExists(path)) path = $"chara/equipment/e{g.Model:D4}/model/c0101e{g.Model:D4}_{slot}.mdl";
-                Part(path, g.Variant);
+                // Most gear has no Miqo'te model: retail draws the Midlander female one, deformed to the
+                // race's skeleton (human.pbd). The deform isn't applied here. UNVERIFIED how far that shows.
+                var path = new[] { race, "0201", "0101" }.Select(r => $"chara/equipment/e{g.Model:D4}/model/c{r}e{g.Model:D4}_{slot}.mdl").FirstOrDefault(game.FileExists);
+                if (path is not null) Part(path, g.Variant);
             }
             Part($"chara/human/c{race}/obj/face/f0001/model/c{race}f0001_fac.mdl", 1);
             Part($"chara/human/c{race}/obj/hair/h0001/model/c{race}h0001_hir.mdl", 1);
+            Part($"chara/human/c{race}/obj/tail/t0001/model/c{race}t0001_til.mdl", 1);
             foreach (var pap in new[] { "idle", "move_a" })
             {
-                var file = game.GetFile($"chara/human/c{race}/animation/a0001/bt_common/resident/{pap}.pap");
+                var file = game.GetFile($"chara/human/c{race}/animation/a0001/bt_common/resident/{pap}.pap")
+                    ?? game.GetFile($"chara/human/c0201/animation/a0001/bt_common/resident/{pap}.pap");
                 if (file is null) continue;
                 var tf = Pap.Havok(file.Data);
                 foreach (var info in Pap.Animations(file.Data))

@@ -68,3 +68,8 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0d1020; col
 #toolbar button.on { border-color: #ffd54d; color: #ffd54d; }
 #toolbar button kbd { font-size: 10px; opacity: .65; margin-left: 4px; }
 #toolbar .sep { width: 10px; }
+
+#masochist { position: fixed; top: 34px; right: 14px; z-index: 6; padding: 8px 12px; border-radius: 8px; background: rgba(60,14,40,.88);
+  border: 1px solid #ff7ab8; color: #ffd0e6; font-size: 13px; text-align: right; pointer-events: none; transition: opacity .6s; }
+#masochist small { opacity: .75; }
+#masochist.fade { opacity: 0; }

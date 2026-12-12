@@ -59,19 +59,25 @@ public static partial class SimHost
         game.MechanicFailed += reason => events.Add($"Mechanic failed: {reason}");
     }
 
-    // Scenarios and their strats, for the page's menu.
+    // FluffySim Native scenarios and their strats, for the page's menu, in the plugin's own sidebar
+    // order: duties newest first, then each duty's phases and scenarios.
     [JSExport]
     public static string Catalog()
     {
+        var catalog = game!.Catalog;
         using var stream = new MemoryStream();
         using (var w = new Utf8JsonWriter(stream))
         {
             w.WriteStartArray();
-            foreach (var s in game!.Catalog.Scenarios)
+            foreach (var duty in catalog.SidebarSections.SelectMany(section => section.Duties))
+            foreach (var zone in duty.Zones.Where(z => z.IsFluffySimNative))
+            foreach (var phase in catalog.PhasesOf(zone))
+            foreach (var s in catalog.ScenariosOf(phase))
             {
                 w.WriteStartObject();
                 w.WriteString("id", s.FullName());
                 w.WriteString("name", s.DisplayName());
+                w.WriteString("duty", duty.Title);
                 w.WriteString("phase", s.Phase.Name);
                 w.WriteString("zone", s.Phase.Zone.Name);
                 w.WriteString("type", s.GetType().FullName);

@@ -10,7 +10,7 @@
 | Asset dump | `tools/Dump` runs all 134 catalog scenarios headless (every strat clears) and lists the assets each one uses |
 | Arena | Real FRU geometry and textures from the territory's LGB/SGB layout. Shared groups follow the content director's map-effect slots (`ContentDirectorManagedSG` maps slot → layout instance), so the P4 Oracle floor and the six Crystallize Time hourglasses appear and change as the sim sends them; layers follow the sim's layer holds and their layer sets; a stand-in edge glow at the sim's boundary |
 | Bosses and NPCs | Usurper, Oracle, Gaia, drachen and the rest as skinned models with idle/death animations, the cast loop each cast bar names and each action's release animation |
-| Party | Hyur per job in the job's top-level gear, idle and run animations |
+| Party | Female Miqo'te (c0801, with tail) per job in the job's top-level gear, idle and run animations |
 | Telegraphs | Omens from the Action sheet's cast type and omen path (circle, cone, rect, donut, cross, charge) |
 | HUD | Party list with HP and real status icons, boss cast bars, own statuses, banner, event log |
 | Packets | The full multiplayer `GamePacket` stream reaches the page (seat ids resolved to party members); tethers, lock-ons, party signs (game icons, JP role labels) and map effects drawn from it |
@@ -31,8 +31,8 @@
   UNVERIFIED until a `/fluffysim dump` capture's arena snapshots show what retail has active.
 - **Materials.** Base colour only: no normal maps, specular, emissive, dye or skin/hair colour
   from `Customize`. Hair is a flat brown.
-- **Humans.** Weapons missing; physics bones (skirts, capes) stay in bind pose; races other than
-  Hyur Midlander not exported; c0201 falls back to c0101 models where gear has no female model.
+- **Humans.** Weapons missing; physics bones (skirts, capes, tail) stay in bind pose; gear with no
+  Miqo'te model uses the Midlander female one without the race deform (human.pbd).
 - **Animation.** Party members have only idle/run/death; no knockback or jump motion.
 - **Sheets** come from FluffySim's pinned xivapi download, not the local install.
 - **Sound effects** not played; music loops the whole track (SCD loop points not used).

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { Sim } from './sim';
 import { SceneView } from './scene';
 import { Controls, type MovementType } from './input';
-import { Hud } from './hud';
+import { Hud, esc } from './hud';
 import { loadGameData } from './gamedata';
 import { ROLES, ROLE_SHORT } from './roles';
 import type { CatalogEntry, Packet, Snapshot } from './types';
@@ -13,6 +13,7 @@ import { Music } from './audio';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const status = $('load-status');
+const dutySelect = $<HTMLSelectElement>('duty');
 const scenarioSelect = $<HTMLSelectElement>('scenario');
 const stratSelect = $<HTMLSelectElement>('strat');
 const roleSelect = $<HTMLSelectElement>('role');
@@ -52,23 +53,37 @@ async function boot(): Promise<void> {
 
 function fillMenus(): void {
   const params = new URLSearchParams(location.search);
-  scenarioSelect.innerHTML = '';
-  for (const entry of catalog) {
-    const opt = document.createElement('option');
-    opt.value = entry.id;
-    opt.textContent = `${entry.zone} › ${entry.phase} › ${entry.name}`;
-    scenarioSelect.appendChild(opt);
-  }
-  const preferred = params.get('scenario')
-    ?? catalog.find((c) => c.type.includes('FruNative.CrystallizeTime'))?.id
-    ?? catalog.find((c) => c.name.includes(DEFAULT_SCENARIO))?.id;
-  if (preferred) scenarioSelect.value = preferred;
-  roleSelect.innerHTML = ROLES.map((r, i) => `<option value="${i}">${ROLE_SHORT[r]} (${r})</option>`).join('');
+  const duties = [...new Set(catalog.map((c) => c.duty))];
+  dutySelect.innerHTML = duties.map((d) => `<option>${esc(d)}</option>`).join('');
+  const preferred = catalog.find((c) => c.id === params.get('scenario'))
+    ?? catalog.find((c) => c.type.includes('FruNative.CrystallizeTime'))
+    ?? catalog.find((c) => c.name.includes(DEFAULT_SCENARIO));
+  if (preferred) dutySelect.value = preferred.duty;
+  fillScenarios();
+  if (preferred) scenarioSelect.value = preferred.id;
+  roleSelect.innerHTML = ROLES.map((r, i) => `<option value="${i}">${ROLE_SHORT[r]}</option>`).join('');
   roleSelect.value = params.get('role') ?? '4';
   if (params.get('seed')) seedInput.value = params.get('seed')!;
   autopilot.checked = params.has('autopilot');
   fillStrats();
   if (params.get('strat')) stratSelect.value = params.get('strat')!;
+}
+
+// The chosen instance's mechanics, grouped by phase.
+function fillScenarios(): void {
+  scenarioSelect.innerHTML = '';
+  let group: HTMLOptGroupElement | null = null;
+  for (const entry of catalog.filter((c) => c.duty === dutySelect.value)) {
+    if (group?.label !== entry.phase) {
+      group = document.createElement('optgroup');
+      group.label = entry.phase;
+      scenarioSelect.appendChild(group);
+    }
+    const opt = document.createElement('option');
+    opt.value = entry.id;
+    opt.textContent = entry.name;
+    group.appendChild(opt);
+  }
 }
 
 function fillStrats(): void {
@@ -87,9 +102,25 @@ function start(): void {
   menu.classList.add('hidden');
 }
 
+dutySelect.addEventListener('change', () => { fillScenarios(); fillStrats(); });
 scenarioSelect.addEventListener('change', fillStrats);
 movementSelect.value = controls.movementType;
-movementSelect.addEventListener('change', () => controls.setMovementType(movementSelect.value as MovementType));
+movementSelect.addEventListener('change', () => {
+  controls.setMovementType(movementSelect.value as MovementType);
+  if (movementSelect.value === 'standard') detectMasochist();
+});
+
+let masochistTimer = 0;
+function detectMasochist(): void {
+  const note = $('masochist');
+  note.hidden = false;
+  note.classList.remove('fade');
+  clearTimeout(masochistTimer);
+  masochistTimer = window.setTimeout(() => {
+    note.classList.add('fade');
+    masochistTimer = window.setTimeout(() => { note.hidden = true; }, 700);
+  }, 5000);
+}
 autopilot.addEventListener('change', () => sim?.setBotControl(autopilot.checked));
 $('start').addEventListener('click', start);
 $('stop').addEventListener('click', () => { sim?.stop(); music.stop(); });

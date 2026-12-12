@@ -36,7 +36,7 @@ export class Controls {
 
   constructor(private readonly element: HTMLElement) {
     const asked = new URLSearchParams(location.search).get('movement') ?? localStorage.getItem(STORAGE_KEY);
-    this.movementType = asked === 'legacy' ? 'legacy' : 'standard';
+    this.movementType = asked === 'standard' ? 'standard' : 'legacy';
     element.addEventListener('contextmenu', (e) => e.preventDefault());
     element.addEventListener('pointerdown', (e) => {
       this.buttons = e.buttons; this.lastX = e.clientX; this.lastY = e.clientY;

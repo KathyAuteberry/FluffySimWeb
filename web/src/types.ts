@@ -87,6 +87,7 @@ export interface Packet { k: string; [field: string]: unknown; }
 export interface CatalogEntry {
   id: string;
   name: string;
+  duty: string;
   phase: string;
   zone: string;
   type: string;

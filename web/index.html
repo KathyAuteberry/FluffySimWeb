@@ -18,6 +18,7 @@
     <div id="talk" style="display:none"></div>
     <div id="event-log"></div>
   </div>
+  <div id="masochist" hidden>Huh. Masochist detected. 🙀<br><small>Standard movement is on.</small></div>
   <div id="toolbar">
     <button id="tb-menu" title="Settings and scenario (Esc)">☰ Menu<kbd>Esc</kbd></button>
     <button id="tb-pause" title="Pause (Space)">⏸ Pause<kbd>Space</kbd></button>
@@ -29,15 +30,16 @@
   </div>
   <div id="menu">
     <h1>FluffySim <span>Web</span></h1>
-    <label>Scenario <select id="scenario"></select></label>
+    <label>Instance <select id="duty"></select></label>
+    <label>Mechanic <select id="scenario"></select></label>
     <label>Strategy <select id="strat"></select></label>
     <label>Your seat <select id="role"></select></label>
     <label>Seed <input id="seed" type="number" value="1" /> <button id="reroll" title="New seed">🎲</button></label>
-    <label>Movement <select id="movement"><option value="standard">Standard (character-based)</option><option value="legacy">Legacy (camera-based)</option></select></label>
+    <label>Movement <select id="movement"><option value="legacy">Legacy (camera-based)</option><option value="standard">Standard (character-based)</option></select></label>
     <label>Music <input id="volume" type="range" min="0" max="1" step="0.05" /></label>
     <label class="check"><input id="autopilot" type="checkbox" /> Autopilot (bot plays your seat)</label>
     <div class="buttons"><button id="start">Start</button><button id="pause">Pause</button><button id="stop">Stop</button></div>
-    <p class="hint">Standard: W/S forward/back, A/D turn, Q/E strafe, right-drag faces camera · Legacy: WASD/QE move relative to camera · drag to look · both buttons run · wheel zoom · Space pause · Enter restart · Esc menu · 1 anti-knockback · 2 Rampart · 3 tank 40% · F3 frame rate</p>
+    <p class="hint">Legacy: WASD/QE move relative to the camera · Standard: W/S forward/back, A/D turn, Q/E strafe, right-drag faces camera · drag to look · both buttons run · wheel zoom · Space pause · Enter restart · Esc menu · 1 anti-knockback · 2 Rampart · 3 tank 40% · F3 frame rate</p>
     <p id="load-status">Loading…</p>
   </div>
   <script type="module" src="/src/main.ts"></script>
