@@ -8,7 +8,7 @@ using Lumina.Data.Files;
 static class Materials
 {
     public sealed record Baked(byte[]? Png, bool Cutout, string Key, Vector4? Factor, string? Shader = null,
-        IReadOnlyDictionary<string, float[]>? Constants = null);
+        IReadOnlyDictionary<string, float[]>? Constants = null, byte[]? Mask = null);
 
     // The shader constants the page applies, by name. IDs are CRC32s of the names.
     private static readonly Dictionary<uint, string> Named = new()
@@ -17,6 +17,7 @@ static class Materials
         [0x38A64362] = "emissive", // g_EmissiveColor
         [0xD27C58B9] = "color", // lightshaft.shpk's tint
         [0x5926A043] = "scroll0", // lightshaft.shpk: UNVERIFIED, read as its first texture's scroll
+        [0xC02FF1F9] = "scroll1", // lightshaft.shpk: UNVERIFIED, read as its second texture's scroll
     };
 
     private static readonly Dictionary<string, Baked> cache = new();
@@ -32,7 +33,11 @@ static class Materials
         var raw = game.GetFile(materialPath)?.Data;
         if (raw is null) return new(null, false, materialPath, null);
         var mtrl = Parse(raw);
-        return BakeTextures(game, materialPath, mtrl, maxTexture) with { Shader = mtrl.Shader, Constants = Constants(game, materialPath) };
+        // A light shaft's second texture masks its first: the game lights only where both are bright.
+        byte[]? mask = null;
+        if (mtrl.Shader == "lightshaft.shpk" && mtrl.Textures.Length > 1 && Texture(game, mtrl.Textures[1], maxTexture) is { } m)
+            mask = Png.FromBgra(m.Bgra, m.W, m.H);
+        return BakeTextures(game, materialPath, mtrl, maxTexture) with { Shader = mtrl.Shader, Constants = Constants(game, materialPath), Mask = mask };
     }
 
     private static Dictionary<string, float[]>? Constants(GameData game, string materialPath)

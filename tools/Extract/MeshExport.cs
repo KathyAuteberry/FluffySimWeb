@@ -24,7 +24,7 @@ static class MeshExport
             // Races without their own material for a piece borrow the base race's.
             if (!game.FileExists(materialPath)) materialPath = System.Text.RegularExpressions.Regex.Replace(materialPath, @"mt_c\d{4}", "mt_c0101");
             var baked = Materials.Bake(game, materialPath, maxTexture);
-            var material = glb.Material(baked.Key, baked.Png, baked.Cutout, baked.Factor ?? (baked.Png is null ? new Vector4(0.55f, 0.58f, 0.65f, 1f) : null), baked.Shader, baked.Constants);
+            var material = glb.Material(baked.Key, baked.Png, baked.Cutout, baked.Factor ?? (baked.Png is null ? new Vector4(0.55f, 0.58f, 0.65f, 1f) : null), baked.Shader, baked.Constants, baked.Mask);
             var (joints, weights) = skeletonBones is null ? (null, null) : Skinning(mesh, model.BoneNames, skeletonBones);
             prims.Add(new(mesh.Positions, mesh.Normals, mesh.Uvs, null, mesh.Indices, material, joints, weights));
         }

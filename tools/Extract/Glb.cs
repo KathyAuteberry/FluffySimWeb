@@ -34,7 +34,7 @@ sealed class Glb
     }
 
     public int Material(string key, byte[]? png, bool alphaMask, Vector4? factor = null, string? shader = null,
-        IReadOnlyDictionary<string, float[]>? constants = null)
+        IReadOnlyDictionary<string, float[]>? constants = null, byte[]? mask = null)
     {
         if (materialIndex.TryGetValue(key, out var existing)) return existing;
         var pbr = new JsonObject { ["metallicFactor"] = 0.0, ["roughnessFactor"] = 0.9 };
@@ -48,6 +48,15 @@ sealed class Glb
         }
         var m = new JsonObject { ["name"] = key, ["pbrMetallicRoughness"] = pbr, ["doubleSided"] = true };
         if (alphaMask) { m["alphaMode"] = "MASK"; m["alphaCutoff"] = 0.5; }
+        // Carried as the emissive texture so it loads without a custom extension; the page knows
+        // a light shaft's emissive texture is its mask.
+        if (mask is not null)
+        {
+            images.Add(new JsonObject { ["bufferView"] = View(mask), ["mimeType"] = "image/png" });
+            textures.Add(new JsonObject { ["source"] = images.Count - 1 });
+            m["emissiveTexture"] = new JsonObject { ["index"] = textures.Count - 1 };
+            m["emissiveFactor"] = new JsonArray(1.0, 1.0, 1.0);
+        }
         if (shader is not null)
         {
             var extras = new JsonObject { ["shader"] = shader };

@@ -252,6 +252,7 @@ export class SceneView {
   update(snap: Snapshot, focus: number | null, client?: PacketClient): void {
     const live = new Set<number>();
     const dt = Math.min(this.clock.getDelta(), 0.1) * (snap.paused ? 0 : 1);
+    scrollMasks(dt);
     for (const a of snap.actors ?? []) {
       live.add(a.id);
       let view = this.actors.get(a.id);
@@ -559,16 +560,33 @@ function waymarkMesh(m: Waymark): THREE.Object3D {
 // lightshaft.shpk pieces are glows the game adds over what is behind them (an arena's painted
 // lines and auras), tinted by their colour; other pieces take their diffuse tint and glow by their
 // emissive colour, scaled down so the brightest channel stays at 0.6.
+// UNVERIFIED: a light shaft's mask scrolls by its second scroll constant, in texture widths a second.
+const scrolling: { texture: THREE.Texture; u: number; v: number }[] = [];
+function scrollMasks(dt: number): void {
+  for (const s of scrolling) { s.texture.offset.x = (s.texture.offset.x + s.u * dt) % 1; s.texture.offset.y = (s.texture.offset.y + s.v * dt) % 1; }
+}
+
 function shadeAsGame(material: THREE.Material): void {
-  const data = material.userData as { shader?: string; diffuse?: number[]; emissive?: number[]; color?: number[] };
-  if (!(material instanceof THREE.MeshStandardMaterial) || !data.shader) return;
+  const data = material.userData as { shader?: string; diffuse?: number[]; emissive?: number[]; color?: number[]; scroll1?: number[] };
+  if (!(material instanceof THREE.MeshStandardMaterial) || !data.shader || material.userData.shaded) return;
+  material.userData.shaded = true; // Meshes share materials.
   if (data.shader === 'lightshaft.shpk') {
     material.transparent = true;
     material.blending = THREE.AdditiveBlending;
     material.depthWrite = false;
+    const mask = material.emissiveMap;
     material.emissive.setRGB(...rgb(data.color ?? [1, 1, 1]));
     material.emissiveMap = material.map;
     material.color.set(0x000000);
+    // Additive blending scales by alpha, so the mask as alpha map lights only where both are bright.
+    if (mask) {
+      mask.colorSpace = THREE.NoColorSpace;
+      mask.wrapS = mask.wrapT = THREE.RepeatWrapping;
+      material.alphaMap = mask;
+      const speed = data.scroll1 ?? [0, 0, 0];
+      if (speed[0] || speed[1]) scrolling.push({ texture: mask, u: speed[0], v: speed[1] });
+    }
+    material.needsUpdate = true;
     return;
   }
   if (data.diffuse) material.color.multiply(new THREE.Color(...rgb(data.diffuse)));

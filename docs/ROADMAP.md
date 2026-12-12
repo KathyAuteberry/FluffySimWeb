@@ -20,12 +20,13 @@
 ## Known gaps and UNVERIFIED choices
 
 - **Arena shading.** Materials carry their shader and colour constants (g_DiffuseColor,
-  g_EmissiveColor, lightshaft's tint). Lightshaft pieces are additive and unlit, tinted; other
-  pieces take the diffuse tint and glow by the emissive colour scaled to peak at 0.6 (UNVERIFIED).
-  The CT floor comes out cyan but more teal than the game's blue; the outer rim is still white.
-  Character colour tables add each row's emissive to the baked colour (UNVERIFIED), which brightens
-  glowing creatures like the Drachen Wanderer but is no substitute for specular or bloom.
-
+  g_EmissiveColor, lightshaft's tint and scrolls); a light shaft's second texture is exported as
+  the emissive texture and masks its first, scrolling (UNVERIFIED). Lightshaft pieces are additive
+  and unlit; other pieces take the diffuse tint and glow by the emissive colour scaled to peak at
+  0.6 (UNVERIFIED). Still wrong against the game: CT shows the a3 floor set with 48 bright
+  `mag` line pieces where the game shows faint lines (likely a layer or lightshaft fade the page
+  doesn't read), the circles don't turn, the hourglasses are dark purple instead of glossy teal,
+  and the crystals and shurikens around the arena are missing.
 - **VFX.** `web/src/vfx.ts` plays AVFX files (`tools/Extract/Vfx.cs` turns them into JSON and PNG):
   tethers, effects attached to characters, status loops, head markers and VFX-sheet ground
   effects. Frame rate (30), blend modes, billboarding, edge modes, quad size and curve

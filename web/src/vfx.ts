@@ -148,10 +148,16 @@ class EffectDef {
   readonly textures: string[];
   readonly models: THREE.BufferGeometry[];
   readonly modelVertices: Float32Array[];
+  // The file's own offset and scale for the whole effect, inside its owner's: a circle omen's
+  // rings count fiftieths of the radius, a waymark is drawn at 0.8.
+  readonly revised: THREE.Matrix4;
   private readonly loaded = new Map<number, { source: THREE.Texture; copies: THREE.Texture[]; ready: boolean }>();
 
   constructor(tree: Tree, private readonly base: string, readonly omen = false) {
     const root = get<Tree>(tree, 'AVFX')!;
+    this.revised = new THREE.Matrix4().compose(
+      new THREE.Vector3(num(root, 'RvPx'), num(root, 'RvPy'), num(root, 'RvPz')), new THREE.Quaternion(),
+      new THREE.Vector3(num(root, 'RvSx', 1), num(root, 'RvSy', 1), num(root, 'RvSz', 1)));
     const schd = all<Tree>(root, 'Schd')[0];
     this.starts = groups(all<Tree>(schd, 'Item'), 'bEna')
       .filter((g) => num(g, 'bEna') !== 0 && num(g, 'TlNo', -1) >= 0)
@@ -186,8 +192,9 @@ class EffectDef {
       const rbdt = num(p, 'RBDT');
       return {
         kind: num(p, 'PrVT'),
-        // UNVERIFIED: draw mode 0 blends by alpha, the others add.
-        additive: rmt !== 0,
+        // UNVERIFIED: draw mode 0 blends by alpha, the others add; light models always add (a
+        // status clock's dark crystal is a faint glow in game, not an opaque purple ball).
+        additive: rmt !== 0 || num(p, 'PrVT') === Kind.LightModel,
         // UNVERIFIED: these rotation bases turn with the camera; the rest with the world.
         billboard: [5, 6, 8, 9, 10].includes(rbdt),
         life: num(life, 'Val', -1), lifeRandom: num(life, 'ValR'),
@@ -222,8 +229,10 @@ class EffectDef {
       if (!v || !idx) { this.modelVertices.push(new Float32Array()); return g; }
       const pos = new Float32Array(v.pos);
       this.modelVertices.push(pos);
+      // UNVERIFIED: model UVs are stored about 0 (most span -0.5..0.5); shifted, they map their
+      // textures as a decal's unit square does, and clamped gradients stop reading only their edges.
       const uv = new Float32Array(v.uv.length / 2);
-      for (let i = 0; i < uv.length / 2; i++) { uv[i * 2] = v.uv[i * 4]; uv[i * 2 + 1] = v.uv[i * 4 + 1]; }
+      for (let i = 0; i < uv.length / 2; i++) { uv[i * 2] = v.uv[i * 4] + 0.5; uv[i * 2 + 1] = v.uv[i * 4 + 1] + 0.5; }
       g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
       g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
       g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(v.col), 4));
@@ -331,7 +340,8 @@ export class Effect {
     const step = dt * FPS;
     this.frame += step;
     const origin = this.anchor.position(new THREE.Vector3());
-    const ownerMatrix = new THREE.Matrix4().compose(origin, new THREE.Quaternion().setFromAxisAngle(UP, this.anchor.rotation()), this.anchor.scale ?? ONE);
+    const ownerMatrix = new THREE.Matrix4().compose(origin, new THREE.Quaternion().setFromAxisAngle(UP, this.anchor.rotation()), this.anchor.scale ?? ONE)
+      .multiply(this.def.revised);
     if (!this.stopped) this.startTimelines();
 
     for (const run of this.runs) {
@@ -482,12 +492,10 @@ export class Effect {
     } else {
       o.quaternion.copy(q2).multiply(q1.setFromEuler(e1.set(rot.x, rot.y, rot.z)));
     }
-    // UNVERIFIED: a decal ring's scale counts sixtieths of its owner's radius (a circle omen's
-    // ring sits at 58.8, its pulse grows to 70); its WID isn't read yet.
-    if (def.kind === Kind.DecalRing) o.scale.set(scale.x / 60, 1, scale.x / 60);
-    // UNVERIFIED: a unit quad spans 1.5 m, between what a waymark letter beside an hourglass and a
-    // status clock over its holder suggest in game screenshots.
-    else if (def.kind === Kind.Quad || def.kind === Kind.Powder || def.kind === Kind.Windmill) o.scale.copy(scale).multiplyScalar(1.5);
+    // A decal ring's WID isn't read yet.
+    if (def.kind === Kind.DecalRing) o.scale.set(scale.x, 1, scale.x);
+    // UNVERIFIED: a unit quad spans 2 m.
+    else if (def.kind === Kind.Quad || def.kind === Kind.Powder || def.kind === Kind.Windmill) o.scale.copy(scale).multiplyScalar(2);
     else o.scale.copy(scale);
     o.scale.multiply(v6);
   }
