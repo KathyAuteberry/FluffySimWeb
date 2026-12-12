@@ -11,6 +11,9 @@ using static Lumina.Data.Parsing.Layer.LayerCommon;
 //
 //   extract [--game <sqpack>] [--out <dir>] icons
 //   extract [--game <sqpack>] [--out <dir>] arena <territoryId> [--center x,z] [--radius r] [--layers a,b] [--list]
+//   extract [--game <sqpack>] [--out <dir>] bnpc <BNpcBase id,...>
+//   extract [--game <sqpack>] [--out <dir>] human <ClassJob id,...>
+//   extract [--list] debug <game path>...
 //   extract probe <TypeSuffix>...
 
 if (args.Length > 0 && args[0] == "probe") { foreach (var a in args.Skip(1)) Probe.Dump(a); return 0; }
