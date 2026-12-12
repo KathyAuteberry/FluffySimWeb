@@ -1,0 +1,562 @@
+import * as THREE from 'three';
+
+// The game's AVFX effects, from the chunk trees tools/Extract writes (assets/vfx/**.json).
+// A scheduler starts timelines; a timeline runs emitters over a frame window; an emitter spawns
+// particles; every property is a keyed curve over frames. The enum meanings below are read off
+// the files themselves and are UNVERIFIED where noted: blend modes, facing, frame rate, curve
+// interpolation and particle sizes were tuned by eye against the game, not taken from a spec.
+
+type Tree = [string, unknown][];
+type Key = [number, number, number, number, number];
+
+const FPS = 30; // UNVERIFIED: AVFX frames per second.
+// Viewer aid: draw only these particle indices.
+export const debug: { only: Set<number> | null } = { only: null };
+const MAX_PARTICLES = 160;
+
+function get<T = unknown>(t: Tree | undefined, name: string): T | undefined {
+  if (!t) return undefined;
+  for (const [n, v] of t) if (n === name) return v as T;
+  return undefined;
+}
+function all<T = unknown>(t: Tree | undefined, name: string): T[] {
+  return t ? t.filter(([n]) => n === name).map(([, v]) => v as T) : [];
+}
+function num(t: Tree | undefined, name: string, fallback = 0): number {
+  const v = get(t, name);
+  return typeof v === 'number' ? v : fallback;
+}
+
+// Repeated groups flattened into one chunk ("Item", "ItPr"): each group starts with `first`. The
+// file keeps one such chunk per count, each repeating the earlier ones; the last holds them all.
+function groups(chunks: Tree[], first: string): Tree[] {
+  const last = chunks[chunks.length - 1];
+  if (!last) return [];
+  const out: Tree[] = [];
+  for (const pair of last) {
+    if (pair[0] === first || out.length === 0) out.push([]);
+    out[out.length - 1].push(pair);
+  }
+  return out;
+}
+
+class Curve {
+  constructor(readonly keys: Key[]) {}
+  static of(t: Tree | undefined): Curve | null {
+    const keys = get<Key[]>(t, 'Keys');
+    return keys && keys.length ? new Curve(keys) : null;
+  }
+  // Interpolation type 2 holds its value (UNVERIFIED); the others are drawn linear.
+  sample(frame: number, out: number[] = [0, 0, 0]): number[] {
+    const k = this.keys;
+    if (frame <= k[0][0] || k.length === 1) { out[0] = k[0][2]; out[1] = k[0][3]; out[2] = k[0][4]; return out; }
+    for (let i = 1; i < k.length; i++) {
+      if (frame < k[i][0]) {
+        const a = k[i - 1], b = k[i];
+        const f = a[1] === 2 ? 0 : (frame - a[0]) / Math.max(1e-6, b[0] - a[0]);
+        out[0] = a[2] + (b[2] - a[2]) * f; out[1] = a[3] + (b[3] - a[3]) * f; out[2] = a[4] + (b[4] - a[4]) * f;
+        return out;
+      }
+    }
+    const l = k[k.length - 1]; out[0] = l[2]; out[1] = l[3]; out[2] = l[4];
+    return out;
+  }
+  value(frame: number): number { return this.sample(frame, tmp3)[2]; }
+}
+const tmp3 = [0, 0, 0];
+
+// Position, rotation or scale: X/Y/Z curves; a missing axis follows X when the axes are connected.
+class Vec3Curve {
+  private readonly axes: (Curve | null)[];
+  constructor(t: Tree | undefined, private readonly fallback: number) {
+    const connected = num(t, 'ACT') !== 0;
+    const x = Curve.of(get(t, 'X'));
+    this.axes = [x, Curve.of(get(t, 'Y')) ?? (connected ? x : null), Curve.of(get(t, 'Z')) ?? (connected ? x : null)];
+  }
+  get empty(): boolean { return this.axes.every((a) => !a); }
+  sample(frame: number, out: THREE.Vector3): THREE.Vector3 {
+    return out.set(this.axes[0]?.value(frame) ?? this.fallback, this.axes[1]?.value(frame) ?? this.fallback, this.axes[2]?.value(frame) ?? this.fallback);
+  }
+}
+
+class ColorCurve {
+  private readonly rgb: Curve | null; private readonly a: Curve | null;
+  private readonly scale: (Curve | null)[]; private readonly bright: Curve | null;
+  constructor(t: Tree | undefined) {
+    this.rgb = Curve.of(get(t, 'RGB')); this.a = Curve.of(get(t, 'A'));
+    this.scale = ['SclR', 'SclG', 'SclB', 'SclA'].map((n) => Curve.of(get(t, n)));
+    this.bright = Curve.of(get(t, 'Bri'));
+  }
+  sample(frame: number, out: THREE.Vector4): THREE.Vector4 {
+    const c = this.rgb ? this.rgb.sample(frame, [0, 0, 0]) : [1, 1, 1];
+    const b = this.bright?.value(frame) ?? 1;
+    out.set(c[0] * (this.scale[0]?.value(frame) ?? 1) * b, c[1] * (this.scale[1]?.value(frame) ?? 1) * b,
+      c[2] * (this.scale[2]?.value(frame) ?? 1) * b, (this.a?.value(frame) ?? 1) * (this.scale[3]?.value(frame) ?? 1));
+    return out;
+  }
+}
+
+interface UvSet { scale: Vec3Curve; scroll: Vec3Curve; rot: Curve | null }
+
+const enum Kind { Powder = 1, Windmill = 2, Line = 3, Model = 5, Polyline = 6, Quad = 8, Decal = 10, DecalRing = 11, Disc = 12, LightModel = 13, Laser = 14 }
+
+interface ParticleDef {
+  kind: number;
+  additive: boolean;
+  billboard: boolean;
+  life: number; lifeRandom: number;
+  loop: [number, number];
+  pos: Vec3Curve; rot: Vec3Curve; scl: Vec3Curve;
+  color: ColorCurve;
+  texture: number; uvSet: number; uvSets: UvSet[]; wrap: [THREE.Wrapping, THREE.Wrapping]; border: [boolean, boolean];
+  model: number;
+  width: Curve | null; ringWidth: Curve | null;
+  depthTest: boolean;
+  priority: number;
+}
+
+interface EmitterItem { enabled: boolean; target: number; probability: number; count: number; delay: number }
+
+interface EmitterDef {
+  kind: number;
+  life: number;
+  loop: [number, number];
+  count: Curve | null; interval: Curve | null;
+  pos: Vec3Curve; rot: Vec3Curve; scl: Vec3Curve;
+  radius: Curve | null; length: Curve | null; model: number;
+  particles: EmitterItem[];
+  emitters: EmitterItem[];
+}
+
+interface TimelineItem { enabled: boolean; start: number; end: number; emitter: number; binder: number }
+interface TimelineDef { loop: [number, number]; binder: number; items: TimelineItem[] }
+interface BinderPoint { target: boolean; offset: Vec3Curve }
+interface BinderDef { start: BinderPoint; goal: BinderPoint }
+
+class EffectDef {
+  readonly timelines: TimelineDef[];
+  readonly starts: { start: number; timeline: number }[];
+  readonly emitters: EmitterDef[];
+  readonly particles: ParticleDef[];
+  readonly binders: BinderDef[];
+  readonly textures: string[];
+  readonly models: THREE.BufferGeometry[];
+  readonly modelVertices: Float32Array[];
+  private readonly loaded = new Map<number, { source: THREE.Texture; copies: THREE.Texture[]; ready: boolean }>();
+
+  constructor(tree: Tree, private readonly base: string) {
+    const root = get<Tree>(tree, 'AVFX')!;
+    const schd = all<Tree>(root, 'Schd')[0];
+    this.starts = groups(all<Tree>(schd, 'Item'), 'bEna')
+      .filter((g) => num(g, 'bEna') !== 0 && num(g, 'TlNo', -1) >= 0)
+      .map((g) => ({ start: num(g, 'StTm'), timeline: num(g, 'TlNo') }));
+    this.timelines = all<Tree>(root, 'TmLn').map((t) => ({
+      loop: [num(t, 'LpSt'), num(t, 'LpEd')],
+      binder: num(t, 'BnNo', -1),
+      items: groups(all<Tree>(t, 'Item'), 'bEna').map((g) => ({
+        enabled: num(g, 'bEna') !== 0, start: num(g, 'StTm'), end: num(g, 'EdTm'), emitter: num(g, 'EmNo', -1), binder: num(g, 'BdNo', -1),
+      })),
+    }));
+    this.emitters = all<Tree>(root, 'Emit').map((e) => {
+      const data = get<Tree>(e, 'Data');
+      const items = (name: string) => groups(all<Tree>(e, name), 'bEnb').map((g) => ({
+        enabled: num(g, 'bEnb') !== 0, target: num(g, 'TgtB', -1), probability: num(g, 'CrPr', 100), count: num(g, 'CrCn', 0), delay: num(g, 'GenD'),
+      }));
+      return {
+        kind: num(e, 'EVT'),
+        life: num(get(e, 'Life'), 'Val', -1),
+        loop: [num(e, 'LpSt'), num(e, 'LpEd')] as [number, number],
+        count: Curve.of(get(e, 'CrC')), interval: Curve.of(get(e, 'CrI')),
+        pos: new Vec3Curve(get(e, 'Pos'), 0), rot: new Vec3Curve(get(e, 'Rot'), 0), scl: new Vec3Curve(get(e, 'Scl'), 1),
+        radius: Curve.of(get(data, 'Rads')) ?? Curve.of(get(data, 'Rad')), length: Curve.of(get(data, 'Len')), model: num(data, 'MdNo', -1),
+        particles: items('ItPr'), emitters: items('ItEm'),
+      };
+    });
+    this.particles = all<Tree>(root, 'Ptcl').map((p) => {
+      const data = get<Tree>(p, 'Data');
+      const tc1 = get<Tree>(p, 'TC1');
+      const life = get<Tree>(p, 'Life');
+      const rmt = num(p, 'RMT');
+      const rbdt = num(p, 'RBDT');
+      return {
+        kind: num(p, 'PrVT'),
+        // UNVERIFIED: draw mode 0 blends by alpha, the others add.
+        additive: rmt !== 0,
+        // UNVERIFIED: these rotation bases turn with the camera; the rest with the world.
+        billboard: [5, 6, 8, 9, 10].includes(rbdt),
+        life: num(life, 'Val', -1), lifeRandom: num(life, 'ValR'),
+        loop: [num(p, 'LpSt'), num(p, 'LpEd')] as [number, number],
+        pos: new Vec3Curve(get(p, 'Pos'), 0), rot: new Vec3Curve(get(p, 'Rot'), 0), scl: new Vec3Curve(get(p, 'Scl'), 1),
+        color: new ColorCurve(get(p, 'Col')),
+        // Chunks holding their default value are left out of the file, so a missing index is 0.
+        texture: tc1 && num(tc1, 'bEna') ? num(tc1, 'TLst', num(tc1, 'TxNo', 0)) : -1,
+        wrap: [wrapMode(num(tc1, 'TBUT')), wrapMode(num(tc1, 'TBVT'))] as [THREE.Wrapping, THREE.Wrapping],
+        border: [num(tc1, 'TBUT') === 2, num(tc1, 'TBVT') === 2] as [boolean, boolean],
+        uvSet: num(tc1, 'UvSN'),
+        uvSets: all<Tree>(p, 'UvSt').map((u) => ({ scale: new Vec3Curve(get(u, 'Scl'), 1), scroll: new Vec3Curve(get(u, 'Scr'), 0), rot: Curve.of(get(get<Tree>(u, 'Rot'), 'X')) })),
+        model: num(data, 'MdNo', num(data, 'MNO', -1)),
+        width: Curve.of(get(data, 'Wd')), ringWidth: Curve.of(get(data, 'WID')),
+        depthTest: num(p, 'DsDt', 1) !== 0,
+        priority: num(p, 'DwPr'),
+      };
+    });
+    this.binders = all<Tree>(root, 'Bind').map((b) => {
+      const point = (name: string): BinderPoint => {
+        const prp = get<Tree>(b, name);
+        return { target: num(prp, 'BPT') === 1, offset: new Vec3Curve(get(prp, 'Pos'), 0) };
+      };
+      return { start: point('PrpS'), goal: point('PrpG') };
+    });
+    this.textures = all<string>(root, 'Tex');
+    this.modelVertices = [];
+    this.models = all<Tree>(root, 'Modl').map((m) => {
+      const v = get<{ pos: number[]; nrm: number[]; col: number[]; uv: number[] }>(m, 'VDrw');
+      const idx = get<number[]>(m, 'VIdx');
+      const g = new THREE.BufferGeometry();
+      if (!v || !idx) { this.modelVertices.push(new Float32Array()); return g; }
+      const pos = new Float32Array(v.pos);
+      this.modelVertices.push(pos);
+      const uv = new Float32Array(v.uv.length / 2);
+      for (let i = 0; i < uv.length / 2; i++) { uv[i * 2] = v.uv[i * 4]; uv[i * 2 + 1] = v.uv[i * 4 + 1]; }
+      g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+      g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(v.col), 4));
+      g.setIndex(idx);
+      return g;
+    });
+  }
+
+  // A copy per particle, each with its own UV scroll; copies made before the image arrives are
+  // refreshed when it does.
+  texture(index: number): THREE.Texture | null {
+    if (index < 0 || index >= this.textures.length) return null;
+    let entry = this.loaded.get(index);
+    if (!entry) {
+      const copies: THREE.Texture[] = [];
+      const source = loader.load(`${this.base}${this.textures[index].replace(/\.atex$/, '.png')}`, () => {
+        entry!.ready = true;
+        for (const c of copies) c.needsUpdate = true;
+        copies.length = 0;
+      });
+      source.colorSpace = THREE.SRGBColorSpace;
+      entry = { source, copies, ready: false };
+      this.loaded.set(index, entry);
+    }
+    const copy = entry.source.clone();
+    if (entry.ready) copy.needsUpdate = true;
+    else { copy.version = 0; entry.copies.push(copy); }
+    return copy;
+  }
+}
+
+const loader = new THREE.TextureLoader();
+
+// Where an effect sits: its owner (a world spot or an actor) and, for binders, the target.
+export interface Anchor {
+  position(out: THREE.Vector3): THREE.Vector3;
+  rotation(): number;
+  scale?: THREE.Vector3;
+  target?(out: THREE.Vector3): THREE.Vector3 | null;
+}
+
+interface Particle {
+  def: ParticleDef;
+  age: number; life: number;
+  origin: THREE.Vector3;
+  emitter: EmitterRun;
+  object: THREE.Object3D;
+  material: THREE.MeshBasicMaterial;
+}
+
+interface EmitterRun {
+  def: EmitterDef;
+  age: number;
+  life: number;
+  next: number;
+  matrix: THREE.Matrix4;
+  rotation: THREE.Quaternion;
+  binder: BinderDef | null;
+  done: boolean;
+  emissions: number;
+  pending: { def: ParticleDef; at: number }[];
+}
+
+const quad = new THREE.PlaneGeometry(1, 1);
+const flat = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+
+export class Effect {
+  readonly group = new THREE.Group();
+  private frame = 0;
+  private readonly runs: EmitterRun[] = [];
+  private readonly particles: Particle[] = [];
+  private readonly started = new Set<string>();
+  private stopped = false;
+
+  constructor(private readonly def: EffectDef, private readonly anchor: Anchor) {}
+
+  stop(): void { this.stopped = true; }
+  get finished(): boolean { return this.stopped && this.particles.length === 0; }
+
+  update(dt: number, camera: THREE.Camera): void {
+    const step = dt * FPS;
+    this.frame += step;
+    const origin = this.anchor.position(new THREE.Vector3());
+    const ownerMatrix = new THREE.Matrix4().compose(origin, new THREE.Quaternion().setFromAxisAngle(UP, this.anchor.rotation()), this.anchor.scale ?? ONE);
+    if (!this.stopped) this.startTimelines();
+
+    for (const run of this.runs) {
+      if (run.done) continue;
+      run.age += step;
+      if (run.life >= 0 && run.age > run.life) { run.done = true; continue; }
+      const f = loopFrame(run.age, run.def.loop);
+      const p = run.def.pos.sample(f, v1), r = run.def.rot.sample(f, v2), s = run.def.scl.sample(f, v3);
+      run.rotation.setFromEuler(e1.set(r.x, r.y, r.z));
+      run.matrix.compose(p, run.rotation, s).premultiply(ownerMatrix);
+      if (this.stopped) continue;
+      for (let i = run.pending.length - 1; i >= 0; i--) {
+        if (run.age < run.pending[i].at) continue;
+        if (this.particles.length < MAX_PARTICLES) this.spawn(run.pending[i].def, run, f);
+        run.pending.splice(i, 1);
+      }
+      while (run.age >= run.next) {
+        this.emit(run, f);
+        const interval = run.def.interval?.value(f) ?? 0;
+        run.next = interval > 0 ? run.next + interval : Infinity;
+      }
+    }
+
+    for (let i = this.particles.length - 1; i >= 0; i--) {
+      const pt = this.particles[i];
+      pt.age += step;
+      const emitterGone = pt.emitter.done || this.stopped;
+      if ((pt.life >= 0 && pt.age > pt.life) || (pt.life < 0 && emitterGone)) {
+        this.group.remove(pt.object); pt.material.map?.dispose(); pt.material.dispose(); this.particles.splice(i, 1); continue;
+      }
+      this.draw(pt, camera, origin);
+    }
+  }
+
+  private startTimelines(): void {
+    for (const s of this.def.starts) {
+      if (this.frame < s.start) continue;
+      const tl = this.def.timelines[s.timeline];
+      if (!tl) continue;
+      const local = loopFrame(this.frame - s.start, tl.loop);
+      const lap = tl.loop[1] > tl.loop[0] && this.frame - s.start >= tl.loop[1] ? Math.floor((this.frame - s.start - tl.loop[0]) / (tl.loop[1] - tl.loop[0])) : 0;
+      tl.items.forEach((item, i) => {
+        if (!item.enabled || item.emitter < 0 || local < item.start) return;
+        const key = `${s.timeline}:${i}:${lap}`;
+        if (this.started.has(key)) return;
+        this.started.add(key);
+        const def = this.def.emitters[item.emitter];
+        if (!def) return;
+        const binderIndex = item.binder >= 0 ? item.binder : tl.binder;
+        const window = item.end > item.start ? item.end - item.start : -1;
+        const life = def.life >= 0 ? (window >= 0 ? Math.min(def.life, window) : def.life) : window;
+        this.runs.push({ def, age: 0, life, next: 0, matrix: new THREE.Matrix4(), rotation: new THREE.Quaternion(), binder: this.def.binders[binderIndex] ?? null, done: false, emissions: 0, pending: [] });
+      });
+    }
+  }
+
+  // A particle that lives as long as its emitter is created once, not on every interval.
+  private emit(run: EmitterRun, frame: number): void {
+    const count = Math.max(1, Math.round(run.def.count?.value(frame) ?? 1));
+    const first = run.emissions++ === 0;
+    for (const item of run.def.particles) {
+      if (!item.enabled || item.target < 0 || Math.random() * 100 >= item.probability) continue;
+      const def = this.def.particles[item.target];
+      if (!def || (def.life < 0 && !first) || (debug.only && !debug.only.has(item.target))) continue;
+      for (let n = 0; n < count; n++) run.pending.push({ def, at: run.age + item.delay });
+    }
+  }
+
+  private spawn(def: ParticleDef, run: EmitterRun, frame: number): void {
+    const origin = new THREE.Vector3();
+    const radius = run.def.radius?.value(frame) ?? 0;
+    if (run.def.kind === 3 && radius > 0) origin.randomDirection().multiplyScalar(radius * Math.cbrt(Math.random()));
+    else if (run.def.kind === 4 && radius > 0) {
+      const a = Math.random() * Math.PI * 2;
+      origin.set(Math.cos(a) * radius, (Math.random() - 0.5) * (run.def.length?.value(frame) ?? 0), Math.sin(a) * radius);
+    } else if (run.def.kind === 5 && run.def.model >= 0) {
+      const v = this.def.modelVertices[run.def.model];
+      if (v?.length) { const i = Math.floor(Math.random() * (v.length / 3)) * 3; origin.set(v[i], v[i + 1], v[i + 2]); }
+    }
+    const map = this.def.texture(def.texture);
+    if (map) { map.wrapS = def.wrap[0]; map.wrapT = def.wrap[1]; }
+    const material = new THREE.MeshBasicMaterial({
+      map, transparent: true, depthWrite: false, depthTest: def.depthTest,
+      side: THREE.DoubleSide, blending: def.additive ? THREE.AdditiveBlending : THREE.NormalBlending,
+      vertexColors: def.kind === Kind.Model || def.kind === Kind.LightModel,
+    });
+    const object = this.makeObject(def, material);
+    if (map && (def.border[0] || def.border[1])) clearBorder(material, def.border);
+    object.renderOrder = def.priority; // Higher draw priority draws later, over the rest.
+    this.group.add(object);
+    const life = def.life >= 0 ? def.life + def.lifeRandom * Math.random() : -1;
+    this.particles.push({ def, age: 0, life, origin, emitter: run, object, material });
+  }
+
+  private makeObject(def: ParticleDef, material: THREE.MeshBasicMaterial): THREE.Object3D {
+    switch (def.kind) {
+      case Kind.Model: case Kind.LightModel: {
+        const g = this.def.models[def.model];
+        return new THREE.Mesh(g ?? quad, material);
+      }
+      case Kind.Decal: case Kind.Disc: return new THREE.Mesh(flat, material);
+      case Kind.DecalRing: return new THREE.Mesh(new THREE.RingGeometry(0.5, 1, 48).rotateX(-Math.PI / 2), material);
+      case Kind.Polyline: case Kind.Laser: case Kind.Line: return new THREE.Mesh(strip(16), material);
+      // UNVERIFIED: a quad lies in the XZ plane until rotated.
+      default: return new THREE.Mesh(def.kind === Kind.Quad || def.kind === Kind.Windmill ? flat : quad, material);
+    }
+  }
+
+  private draw(pt: Particle, camera: THREE.Camera, ownerPos: THREE.Vector3): void {
+    const def = pt.def;
+    const f = loopFrame(pt.age, def.loop);
+    const color = def.color.sample(f, c1);
+    pt.material.color.setRGB(Math.min(color.x, 4), Math.min(color.y, 4), Math.min(color.z, 4));
+    pt.material.opacity = THREE.MathUtils.clamp(color.w, 0, 1);
+    const uv = def.uvSets[def.uvSet];
+    if (pt.material.map && uv) {
+      const s = uv.scale.sample(f, v1), o = uv.scroll.sample(f, v2);
+      pt.material.map.repeat.set(s.x || 1, s.y || 1);
+      // UNVERIFIED: texture coordinates are uv * scale - scroll.
+      pt.material.map.offset.set(-o.x, -o.y);
+    }
+    const local = def.pos.sample(f, v1).add(pt.origin);
+    const scale = def.scl.sample(f, v3);
+    const rot = def.rot.sample(f, v2);
+    const o = pt.object;
+    if (def.kind === Kind.Polyline || def.kind === Kind.Laser || def.kind === Kind.Line) {
+      this.drawStrip(pt, f, camera, ownerPos);
+      return;
+    }
+    const world = v4.copy(local).applyMatrix4(pt.emitter.matrix);
+    o.position.copy(world);
+    if (def.kind === Kind.Powder) {
+      o.quaternion.copy(camera.quaternion);
+      o.rotateZ(rot.z);
+    } else if (def.billboard) {
+      o.quaternion.copy(camera.quaternion).multiply(pt.emitter.rotation).multiply(q1.setFromEuler(e1.set(rot.x, rot.y, rot.z)));
+    } else {
+      pt.emitter.matrix.decompose(v5, q2, v6);
+      o.quaternion.copy(q2).multiply(q1.setFromEuler(e1.set(rot.x, rot.y, rot.z)));
+    }
+    if (def.kind === Kind.DecalRing) { const w = def.ringWidth?.value(f) ?? 0.5; o.scale.set(scale.x, 1, scale.x).multiplyScalar(1 / Math.max(0.01, 1 - w * 0.5)); }
+    else o.scale.copy(scale); // UNVERIFIED: a unit quad spans a metre.
+  }
+
+  // Tethers and lasers: a camera-facing ribbon from the binder's start to its goal.
+  private drawStrip(pt: Particle, f: number, camera: THREE.Camera, ownerPos: THREE.Vector3): void {
+    const binder = pt.emitter.binder;
+    const start = v4.copy(ownerPos);
+    const goal = v5;
+    if (binder) start.add(binder.start.offset.sample(f, v6));
+    const target = this.anchor.target?.(goal);
+    if (!target) { pt.object.visible = false; return; }
+    if (binder) goal.add(binder.goal.offset.sample(f, v6));
+    pt.object.visible = true;
+    const width = (pt.def.width?.value(f) ?? 1) * 0.5;
+    const mesh = pt.object as THREE.Mesh;
+    const pos = mesh.geometry.getAttribute('position') as THREE.BufferAttribute;
+    const dir = v6.subVectors(goal, start);
+    const side = v1.crossVectors(dir, v2.subVectors(camera.position, start)).normalize().multiplyScalar(width);
+    const rows = pos.count / 2;
+    for (let i = 0; i < rows; i++) {
+      const t = i / (rows - 1);
+      const p = v3.copy(start).addScaledVector(dir, t);
+      pos.setXYZ(i * 2, p.x - side.x, p.y - side.y, p.z - side.z);
+      pos.setXYZ(i * 2 + 1, p.x + side.x, p.y + side.y, p.z + side.z);
+    }
+    pos.needsUpdate = true;
+    mesh.geometry.computeBoundingSphere();
+    mesh.position.set(0, 0, 0); mesh.quaternion.identity(); mesh.scale.set(1, 1, 1);
+  }
+}
+
+// A ribbon of `rows` cross-sections, two vertices each, with U across it and V along its length.
+function strip(rows: number): THREE.BufferGeometry {
+  const g = new THREE.BufferGeometry();
+  const uv = new Float32Array(rows * 4), idx: number[] = [];
+  for (let i = 0; i < rows; i++) {
+    uv.set([0, i / (rows - 1), 1, i / (rows - 1)], i * 4);
+    if (i > 0) { const a = (i - 1) * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+  }
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(rows * 6), 3));
+  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  return g;
+}
+
+// Texture coordinates past the edge on a bordered axis sample nothing.
+function clearBorder(material: THREE.MeshBasicMaterial, [u, v]: [boolean, boolean]): void {
+  const test = [u ? 'vMapUv.x < 0.0 || vMapUv.x > 1.0' : '', v ? 'vMapUv.y < 0.0 || vMapUv.y > 1.0' : ''].filter(Boolean).join(' || ');
+  material.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>',
+      `#include <map_fragment>\n#ifdef USE_MAP\nif (${test}) diffuseColor.a = 0.0;\n#endif`);
+  };
+  material.customProgramCacheKey = () => `border${+u}${+v}`;
+}
+
+// UNVERIFIED: 0 repeats, 1 clamps, 2 clamps to a clear border (drawn clamped), 3 mirrors.
+function wrapMode(type: number): THREE.Wrapping {
+  return type === 0 ? THREE.RepeatWrapping : type === 3 ? THREE.MirroredRepeatWrapping : THREE.ClampToEdgeWrapping;
+}
+
+function loopFrame(age: number, loop: [number, number]): number {
+  const [a, b] = loop;
+  return b > a && age > b ? a + ((age - a) % (b - a)) : age;
+}
+
+const UP = new THREE.Vector3(0, 1, 0), ONE = new THREE.Vector3(1, 1, 1);
+const v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), v3 = new THREE.Vector3(), v4 = new THREE.Vector3(), v5 = new THREE.Vector3(), v6 = new THREE.Vector3();
+const q1 = new THREE.Quaternion(), q2 = new THREE.Quaternion(), e1 = new THREE.Euler(), c1 = new THREE.Vector4();
+
+// Loads effect files once and runs every live effect each frame.
+export class VfxSystem {
+  readonly group = new THREE.Group();
+  private readonly defs = new Map<string, Promise<EffectDef | null>>();
+  private readonly live = new Set<Effect>();
+  private index: { channeling: Record<string, { path: string }>; lockon: Record<string, string>; vfx: Record<string, string>; statusLoop: Record<string, string[]> } | null = null;
+  private readonly base = `${import.meta.env.BASE_URL}assets/`;
+
+  constructor() {
+    fetch(`${this.base}vfx/index.json`).then((r) => (r.ok ? r.json() : null)).then((j) => { this.index = j; }).catch(() => {});
+  }
+
+  tetherPath(id: number): string | null { return this.index?.channeling[id]?.path ?? null; }
+  lockonPath(id: number): string | null { return this.index?.lockon[id] ?? null; }
+  groundPath(id: number): string | null { return this.index?.vfx[id] ?? null; }
+  statusLoopPaths(id: number): string[] { return this.index?.statusLoop[id] ?? []; }
+
+  private load(path: string): Promise<EffectDef | null> {
+    let p = this.defs.get(path);
+    if (!p) {
+      p = fetch(`${this.base}${path.replace(/\.avfx$/, '.json')}`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((tree) => (tree ? new EffectDef(tree as Tree, this.base) : null))
+        .catch(() => null);
+      this.defs.set(path, p);
+    }
+    return p;
+  }
+
+  // Resolves to null when the effect wasn't extracted, so callers can keep a stand-in.
+  async spawn(path: string, anchor: Anchor): Promise<Effect | null> {
+    const def = await this.load(path);
+    if (!def) return null;
+    const effect = new Effect(def, anchor);
+    this.live.add(effect);
+    this.group.add(effect.group);
+    return effect;
+  }
+
+  remove(effect: Effect): void { effect.stop(); }
+
+  update(dt: number, camera: THREE.Camera): void {
+    for (const e of this.live) {
+      e.update(dt, camera);
+      if (e.finished) { this.live.delete(e); this.group.remove(e.group); }
+    }
+  }
+}

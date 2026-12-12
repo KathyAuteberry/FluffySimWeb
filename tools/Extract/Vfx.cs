@@ -1,0 +1,189 @@
+using System.Buffers.Binary;
+using System.Text;
+using System.Text.Json;
+using Lumina;
+using Lumina.Data.Files;
+
+// AVFX effects as JSON for the page to interpret: the file's chunk tree as [name, value] pairs, with
+// curve keys and model vertices decoded and every texture written as PNG beside it. What the chunks
+// mean (schedulers, timelines, emitters, particles, binders) is left to web/src/vfx.
+static class Vfx
+{
+    // Chunks whose payload is data, never nested chunks, though it can happen to parse as them.
+    private static readonly HashSet<string> Leaves = ["Keys", "VDrw", "VIdx", "VNum", "VEmt", "Clip", "Tex", "Path"];
+
+    public static void Run(GameData game, Options opts)
+    {
+        var paths = opts.Positional.SelectMany(a => a.Split(',')).Where(p => p.EndsWith(".avfx")).Distinct().ToList();
+        var done = 0;
+        foreach (var path in paths)
+        {
+            var file = game.GetFile(path);
+            if (file is null) { Console.WriteLine($"  missing {path}"); continue; }
+            var textures = new List<string>();
+            object tree;
+            try { tree = Container(file.Data, 0, file.Data.Length, textures); }
+            catch (Exception e) { Console.Error.WriteLine($"  {path}: {e.Message}"); continue; }
+            var target = Path.Combine(opts.Out, Path.ChangeExtension(path, ".json"));
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            File.WriteAllText(target, JsonSerializer.Serialize(tree));
+            foreach (var tex in textures) Texture(game, tex, opts);
+            done++;
+        }
+        WriteIndex(game, opts);
+        Console.WriteLine($"vfx: {done}/{paths.Count} effects → {Path.Combine(opts.Out, "vfx")}");
+    }
+
+    // Tether ids (Channeling) and head-marker ids (Lockon) to the effect files they name.
+    private static void WriteIndex(GameData game, Options opts)
+    {
+        var channeling = game.GetExcelSheet<Lumina.Excel.Sheets.Channeling>()!
+            .Where(r => !r.File.IsEmpty).ToDictionary(r => r.RowId.ToString(), r => new { path = $"vfx/channeling/eff/{r.File}.avfx", width = r.WidthScale });
+        var lockon = game.GetExcelSheet<Lumina.Excel.Sheets.Lockon>()!
+            .Where(r => !r.IconName.IsEmpty).ToDictionary(r => r.RowId.ToString(), r => $"vfx/lockon/eff/{r.IconName}.avfx");
+        var vfx = game.GetExcelSheet<Lumina.Excel.Sheets.VFX>()!
+            .Where(r => !r.Location.IsEmpty).ToDictionary(r => r.RowId.ToString(), r => CommonPath(r.Location.ToString()));
+        var loops = game.GetExcelSheet<Lumina.Excel.Sheets.StatusLoopVFX>()!;
+        var statusLoop = game.GetExcelSheet<Lumina.Excel.Sheets.Status>()!
+            .Where(s => s.VFX.RowId != 0 && loops.HasRow(s.VFX.RowId))
+            .Select(s => (s.RowId, Paths: loops.GetRow(s.VFX.RowId).VFX.Where(v => v.RowId != 0 && v.IsValid && !v.Value.Location.IsEmpty)
+                .Select(v => CommonPath(v.Value.Location.ToString())).ToArray()))
+            .Where(x => x.Paths.Length > 0).ToDictionary(x => x.RowId.ToString(), x => x.Paths);
+        Directory.CreateDirectory(Path.Combine(opts.Out, "vfx"));
+        File.WriteAllText(Path.Combine(opts.Out, "vfx", "index.json"), JsonSerializer.Serialize(new { channeling, lockon, vfx, statusLoop }));
+    }
+
+    // The ground markers the field-marker sheet draws, A-D then 1-4.
+    public static readonly string[] Waymarks = new[] { "a", "b", "c", "d", "1", "2", "3", "4" }.Select(m => $"vfx/common/eff/fld_mark_{m}0f.avfx").ToArray();
+
+    // The effect files that tethers, head markers, ground effects and status loops name.
+    public static IEnumerable<string> Resolve(GameData game, IEnumerable<uint> tethers, IEnumerable<uint> lockons, IEnumerable<uint> ground, IEnumerable<uint> statuses)
+    {
+        var channeling = game.GetExcelSheet<Lumina.Excel.Sheets.Channeling>()!;
+        var lockon = game.GetExcelSheet<Lumina.Excel.Sheets.Lockon>()!;
+        var vfx = game.GetExcelSheet<Lumina.Excel.Sheets.VFX>()!;
+        var status = game.GetExcelSheet<Lumina.Excel.Sheets.Status>()!;
+        var loops = game.GetExcelSheet<Lumina.Excel.Sheets.StatusLoopVFX>()!;
+        foreach (var id in tethers) if (channeling.GetRowOrDefault(id) is { } r && !r.File.IsEmpty) yield return $"vfx/channeling/eff/{r.File}.avfx";
+        foreach (var id in lockons) if (lockon.GetRowOrDefault(id) is { } r && !r.IconName.IsEmpty) yield return $"vfx/lockon/eff/{r.IconName}.avfx";
+        foreach (var id in ground) if (vfx.GetRowOrDefault(id) is { } r && !r.Location.IsEmpty) yield return CommonPath(r.Location.ToString());
+        foreach (var id in statuses)
+            if (status.GetRowOrDefault(id) is { } s && loops.GetRowOrDefault(s.VFX.RowId) is { } loop)
+                foreach (var v in loop.VFX) if (v.RowId != 0 && v.IsValid && !v.Value.Location.IsEmpty) yield return CommonPath(v.Value.Location.ToString());
+    }
+
+    // The VFX sheet names effects kept with the common ones.
+    public static string CommonPath(string location) => $"vfx/common/eff/{location}.avfx";
+
+    private static List<object> Container(byte[] d, int off, int end, List<string> textures)
+    {
+        var list = new List<object>();
+        while (off + 8 <= end)
+        {
+            var name = Name(d, off);
+            var size = (int)BinaryPrimitives.ReadUInt32LittleEndian(d.AsSpan(off + 4));
+            var body = off + 8;
+            if (body + size > end) throw new InvalidDataException($"chunk {name} overruns its parent");
+            list.Add(new object[] { name, Value(d, name, body, size, textures) });
+            off = (body + size + 3) & ~3;
+        }
+        return list;
+    }
+
+    private static object Value(byte[] d, string name, int at, int size, List<string> textures)
+    {
+        var span = d.AsSpan(at, size);
+        switch (name)
+        {
+            case "Keys": return Keys(span);
+            case "VDrw": return Vertices(span);
+            case "VIdx": return Enumerable.Range(0, size / 2).Select(i => (int)BinaryPrimitives.ReadUInt16LittleEndian(d.AsSpan(at + i * 2))).ToArray();
+            case "Tex":
+            case "Path":
+                var text = Encoding.UTF8.GetString(span).TrimEnd('\0');
+                if (name == "Tex" && text.Length > 0) textures.Add(text);
+                return text;
+        }
+        if (size == 1) return span[0];
+        if (size == 4)
+        {
+            // A small magnitude is an int or enum; anything else is a float's bit pattern.
+            var i = BinaryPrimitives.ReadInt32LittleEndian(span);
+            return Math.Abs((long)i) < (1 << 20) ? i : Math.Round(BinaryPrimitives.ReadSingleLittleEndian(span), 6);
+        }
+        if (!Leaves.Contains(name) && size >= 8 && ParsesAsChunks(d, at, at + size)) return Container(d, at, at + size, textures);
+        return Convert.ToBase64String(span);
+    }
+
+    // Each key: frame, interpolation type, then X, Y, Z (a scalar curve keeps its value in Z).
+    private static double[][] Keys(ReadOnlySpan<byte> s)
+    {
+        var keys = new double[s.Length / 16][];
+        for (var k = 0; k < keys.Length; k++)
+        {
+            var b = s[(k * 16)..];
+            keys[k] = [BinaryPrimitives.ReadUInt16LittleEndian(b), BinaryPrimitives.ReadUInt16LittleEndian(b[2..]),
+                Math.Round(BinaryPrimitives.ReadSingleLittleEndian(b[4..]), 6), Math.Round(BinaryPrimitives.ReadSingleLittleEndian(b[8..]), 6),
+                Math.Round(BinaryPrimitives.ReadSingleLittleEndian(b[12..]), 6)];
+        }
+        return keys;
+    }
+
+    // 36-byte vertices: half4 position, byte4 normal, byte4 tangent, byte4 colour, half4 UV, half4 UV.
+    private static object Vertices(ReadOnlySpan<byte> s)
+    {
+        var n = s.Length / 36;
+        var pos = new float[n * 3]; var nrm = new float[n * 3]; var col = new float[n * 4]; var uv = new float[n * 4];
+        for (var i = 0; i < n; i++)
+        {
+            var v = s[(i * 36)..];
+            for (var c = 0; c < 3; c++) pos[i * 3 + c] = R((float)BinaryPrimitives.ReadHalfLittleEndian(v[(c * 2)..]));
+            for (var c = 0; c < 3; c++) nrm[i * 3 + c] = R(v[8 + c] / 127.5f - 1);
+            for (var c = 0; c < 4; c++) col[i * 4 + c] = R(v[16 + c] / 255f);
+            for (var c = 0; c < 4; c++) uv[i * 4 + c] = R((float)BinaryPrimitives.ReadHalfLittleEndian(v[(20 + c * 2)..]));
+        }
+        return new { pos, nrm, col, uv };
+    }
+
+    private static float R(float f) => MathF.Round(f, 4);
+
+    private static void Texture(GameData game, string path, Options opts)
+    {
+        var target = Path.Combine(opts.Out, Path.ChangeExtension(path, ".png"));
+        try
+        {
+            var tex = game.GetFile<TexFile>(path);
+            if (tex is null) { Console.WriteLine($"  missing {path}"); return; }
+            var (bgra, w, h) = Png.Downscale(tex.ImageData, tex.Header.Width, tex.Header.Height, opts.MaxTexture);
+            // UNVERIFIED: an opaque effect texture carries its shape in colour, so black is clear.
+            // An alpha-only texture is a mask the particle colours.
+            if (Enumerable.Range(0, w * h).All(i => bgra[i * 4] == 0 && bgra[i * 4 + 1] == 0 && bgra[i * 4 + 2] == 0))
+                for (var i = 0; i < w * h; i++) bgra[i * 4] = bgra[i * 4 + 1] = bgra[i * 4 + 2] = 255;
+            else if (Enumerable.Range(0, w * h).All(i => bgra[i * 4 + 3] == 255))
+                for (var i = 0; i < w * h; i++) bgra[i * 4 + 3] = Math.Max(bgra[i * 4], Math.Max(bgra[i * 4 + 1], bgra[i * 4 + 2]));
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            File.WriteAllBytes(target, Png.FromBgra(bgra, w, h));
+        }
+        catch (Exception e) { Console.Error.WriteLine($"  texture {path}: {e.Message}"); }
+    }
+
+    private static string Name(byte[] d, int off)
+    {
+        Span<byte> b = stackalloc byte[4];
+        for (var i = 0; i < 4; i++) b[i] = d[off + 3 - i];
+        return Encoding.ASCII.GetString(b).Trim('\0', ' ');
+    }
+
+    private static bool ParsesAsChunks(byte[] d, int off, int end)
+    {
+        while (off < end)
+        {
+            if (off + 8 > end) return false;
+            for (var i = 0; i < 4; i++) { var c = d[off + i]; if (c != 0 && c != ' ' && !char.IsAsciiLetterOrDigit((char)c)) return false; }
+            var size = BinaryPrimitives.ReadUInt32LittleEndian(d.AsSpan(off + 4));
+            if (off + 8 + size > end) return false;
+            off = (int)((off + 8 + size + 3) & ~3);
+        }
+        return true;
+    }
+}

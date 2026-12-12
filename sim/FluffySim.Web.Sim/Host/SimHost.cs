@@ -294,6 +294,9 @@ public static partial class SimHost
             if (member.EntityId != 0) roles[member.EntityId] = role;
         var enemies = world.Children.OfType<SimEnemy>().Where(e => e.EntityId != 0).ToDictionary(e => e.EntityId);
         var seen = new HashSet<(uint, ushort, uint)>();
+        var attached = AttachedVfx.Characters(world).Where(c => c.EntityId != 0)
+            .Select(c => (c.EntityId, Paths: AttachedVfx.Of(c).ToList())).Where(x => x.Paths.Count > 0)
+            .GroupBy(x => x.EntityId).ToDictionary(g => g.Key, g => g.SelectMany(x => x.Paths).ToList());
 
         w.WriteStartArray("actors");
         for (var slot = -1; slot < 100; ++slot)
@@ -345,6 +348,12 @@ public static partial class SimHost
                 }
                 if (cast.Target is { } target) w.WriteNumber("target", target.ObjectId);
                 w.WriteEndObject();
+            }
+            if (attached.TryGetValue(a.EntityId, out var effects))
+            {
+                w.WriteStartArray("avfx");
+                foreach (var path in effects) w.WriteStringValue(path);
+                w.WriteEndArray();
             }
             w.WriteStartArray("statuses");
             // FakeCharacter.Statuses regroups every slot with LINQ on each read; too slow per frame here.

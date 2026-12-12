@@ -6,12 +6,16 @@ const NO_TARGET = 0xE0000000;
 export interface NativeTether { id: number; target: number; }
 export interface Lockon { id: number; until: number; }
 export interface Talk { text: string; until: number; }
+export interface GroundVfx { id: number; x: number; y: number; z: number; key: number; }
 
 // Client-side state built from FluffySim's multiplayer packets: what the fakes keep no record of.
 // The same packets reach an in-game peer, so this grows into the web peer's whole world model.
 export class PacketClient {
   readonly tethers = new Map<number, NativeTether>();
   readonly lockons = new Map<number, Lockon>();
+  // VFX-sheet effects placed on the ground, not yet handed to the scene.
+  readonly ground: GroundVfx[] = [];
+  private groundKey = 0;
   // Party signs: Marker sheet row - 1 (FluffySim's Sign) → the marked object.
   readonly signs = new Map<number, number>();
   talk: Talk | null = null;
@@ -29,7 +33,7 @@ export class PacketClient {
   }
   clock = 0;
 
-  reset(): void { this.tethers.clear(); this.lockons.clear(); this.signs.clear(); this.mapEffects.clear(); this.actions.clear(); this.mapVersion++; this.talk = null; }
+  reset(): void { this.tethers.clear(); this.lockons.clear(); this.signs.clear(); this.mapEffects.clear(); this.actions.clear(); this.ground.length = 0; this.mapVersion++; this.talk = null; }
 
   // FluffySim's PacketActor: 1-8 are party seats in PartyRole order, 9 the receiving player,
   // anything above a spawned object's own id.
@@ -78,6 +82,7 @@ export class PacketClient {
       case 0x23: this.tethers.set(actor, { id: args[1] ?? 0, target: argActor || args[2] || 0 }); break;
       case 0x2F: this.tethers.delete(actor); break;
       case 0x22: this.lockons.set(actor, { id: args[0] ?? 0, until: this.clock + 6 }); break;
+      case 0xB7: this.ground.push({ id: args[0] ?? 0, x: dequantize(args[1]), y: dequantize(args[2]), z: dequantize(args[3]), key: ++this.groundKey }); break;
       case 0x1F6: {
         const sign = args[0] ?? 0;
         if (!argActor || argActor === NO_TARGET) this.signs.delete(sign);
@@ -87,3 +92,6 @@ export class PacketClient {
     }
   }
 }
+
+// FluffySim's MathUtil.QuantizePosition, undone.
+function dequantize(v: number | undefined): number { return (v ?? 0) / (100 * 0.32767) - 1000; }

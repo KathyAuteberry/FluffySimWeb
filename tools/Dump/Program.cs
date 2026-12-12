@@ -119,6 +119,8 @@ public static class Program
             {
                 fake.Frame(Step, game.Tick);
                 Collect(recorder, game.World.Events.Elapsed, assets, packets);
+                foreach (var character in AttachedVfx.Characters(game.World))
+                foreach (var path in AttachedVfx.Of(character)) assets.Add("vfx", path);
             }
             for (var slot = -1; slot < 100; ++slot)
                 if (fake.BattleCharas.ActorAt(slot) is { ClassJob: not 0 } chara && game.World.Party.FilledSlots().Any(m => m.member.EntityId == chara.EntityId))

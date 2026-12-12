@@ -41,6 +41,7 @@ export interface Actor {
   hostile?: boolean;
   cast?: Cast;
   statuses: Status[];
+  avfx?: string[];
 }
 
 export interface EventObject {

@@ -17,6 +17,7 @@ static class FromDump
         var jobs = new SortedSet<uint>();
         var actions = new SortedSet<uint>();
         var music = new SortedSet<uint>();
+        var effects = new SortedSet<string>(Vfx.Waymarks);
         var arenas = new SortedDictionary<uint, (float X, float Z)>();
         foreach (var entry in index.RootElement.GetProperty("scenarios").EnumerateArray())
         {
@@ -27,6 +28,8 @@ static class FromDump
             foreach (var id in Ids(assets, "classJob")) jobs.Add(id);
             foreach (var id in Ids(assets, "action")) actions.Add(id);
             foreach (var id in Ids(assets, "bgm")) music.Add(id);
+            if (assets.TryGetProperty("vfx", out var paths)) foreach (var p in paths.EnumerateArray()) effects.Add(p.GetString()!);
+            foreach (var p in Vfx.Resolve(game, Ids(assets, "tether"), Ids(assets, "lockon"), Ids(assets, "groundVfx"), Ids(assets, "status"))) effects.Add(p);
             var origin = doc.RootElement.GetProperty("runs")[0].GetProperty("origin");
             foreach (var t in Ids(assets, "territory"))
                 arenas.TryAdd(t, (origin[0].GetSingle(), origin[2].GetSingle()));
@@ -40,6 +43,7 @@ static class FromDump
         if (bnpcs.Count > 0) Bnpc.Run(game, opts.With(string.Join(',', bnpcs)));
         if (music.Count > 0) Music.Run(game, opts, music);
         if (jobs.Count > 0) Human.Run(game, opts.With(string.Join(',', jobs)));
+        Vfx.Run(game, opts.With(string.Join(',', effects)));
     }
 
     private static IEnumerable<uint> Ids(JsonElement assets, string kind)

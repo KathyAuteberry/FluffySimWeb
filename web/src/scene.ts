@@ -7,6 +7,7 @@ import type { PacketClient } from './client';
 import type { ModelLibrary } from './models';
 import { iconUrl, markerIconUrl } from './gamedata';
 import { activeLayerSets, hiddenWithoutSet } from './arenas';
+import { SceneEffects, tethers } from './effects';
 
 interface ActorView {
   key: string;
@@ -85,6 +86,8 @@ export class SceneView {
   private readonly tethers = new THREE.Group();
   private readonly eobjs = new THREE.Group();
   private readonly waymarks = new THREE.Group();
+  private readonly effects = new SceneEffects();
+  private marks: Waymark[] = [];
   private arena: THREE.Object3D | null = null;
   private readonly clock = new THREE.Clock();
   private arenaKey = '';
@@ -100,7 +103,7 @@ export class SceneView {
     const hemi = new THREE.HemisphereLight(0xbfd4ff, 0x202030, 1.6);
     const sun = new THREE.DirectionalLight(0xffffff, 1.8);
     sun.position.set(30, 60, 20);
-    this.scene.add(hemi, sun, this.tethers, this.eobjs, this.waymarks);
+    this.scene.add(hemi, sun, this.tethers, this.eobjs, this.waymarks, this.effects.vfx.group);
     this.resize();
     window.addEventListener('resize', () => this.resize());
   }
@@ -240,6 +243,7 @@ export class SceneView {
     if (key === this.waymarkKey) return;
     this.waymarkKey = key;
     this.waymarks.clear();
+    this.marks = marks;
     for (const m of marks) this.waymarks.add(waymarkMesh(m));
   }
 
@@ -268,6 +272,9 @@ export class SceneView {
       this.scene.remove(omen.group); disposeGroup(omen.group); this.castOmens.delete(id);
     }
     this.updateVfx(snap);
+    this.effects.update(snap, client, dt, this.camera, this.marks);
+    // The game's own ground markers replace the icon stand-ins once they load.
+    this.waymarks.visible = !this.marks.some((m) => this.effects.has(`waymark:${m.slot}:${m.x}:${m.z}`));
     this.updateTethers(snap, client);
     this.updateEventObjects(snap);
     this.updateLabels(snap, focus, client);
@@ -388,10 +395,7 @@ export class SceneView {
     this.tethers.children.forEach((c) => disposeGroup(c));
     this.tethers.clear();
     const byId = new Map((snap.actors ?? []).map((a) => [a.id, a]));
-    const all = [...(snap.tethers ?? [])];
-    for (const [actor, t] of client?.tethers ?? []) {
-      if (!all.some((x) => (x.a === actor && x.b === t.target) || (x.b === actor && x.a === t.target))) all.push({ id: t.id, a: actor, b: t.target });
-    }
+    const all = tethers(snap, client).filter((t) => !this.effects.has(`tether:${t.id}:${t.a}:${t.b}`));
     for (const t of all) {
       const a = byId.get(t.a), b = byId.get(t.b);
       if (!a || !b) continue;
