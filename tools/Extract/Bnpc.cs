@@ -28,8 +28,12 @@ static class Bnpc
             var glb = new Glb();
             var textures = new Dictionary<string, byte[]?>();
             var meshes = 0;
+            var skeleton = LoadSkeleton(game, mc.Type, mc.Model, mc.Base);
+            var bones = skeleton?.Names.Select((n, i) => (n, i)).GroupBy(x => x.n).ToDictionary(g => g.Key, g => g.First().i);
+            var skin = skeleton is null ? ((int, int[])?)null : glb.Skeleton(skeleton);
             foreach (var path in paths)
-                if (MeshExport.Build(game, glb, path, mc.Variant, textures, opts.MaxTexture) is { } mesh) { glb.Node(Path.GetFileNameWithoutExtension(path), mesh, Matrix4x4.Identity); meshes++; }
+                if (MeshExport.Build(game, glb, path, mc.Variant, textures, opts.MaxTexture, bones) is { } mesh) { glb.Node(Path.GetFileNameWithoutExtension(path), mesh, Matrix4x4.Identity, skin?.Item1); meshes++; }
+            if (skeleton is not null && skin is { } sk) AddAnimations(game, glb, mc.Type, mc.Model, skeleton, sk.Item2);
             if (meshes == 0) { Console.WriteLine($"bnpc {id}: no model at {paths[0]}"); manifest[id.ToString()] = new(null, bnpc.Scale, mc.Type); continue; }
             var file = $"{id}.glb";
             File.WriteAllBytes(Path.Combine(dir, file), glb.Build());
@@ -37,6 +41,33 @@ static class Bnpc
             Console.WriteLine($"bnpc {id}: {paths[0]} v{mc.Variant} scale {bnpc.Scale} → {file}");
         }
         File.WriteAllText(manifestPath, JsonSerializer.Serialize(manifest, new JsonSerializerOptions { WriteIndented = true }));
+    }
+
+    private static string Kind(byte type) => type == 3 ? "monster" : "demihuman";
+    private static string Prefix(byte type, ushort model) => $"{(type == 3 ? 'm' : 'd')}{model:D4}";
+
+    private static Skeleton? LoadSkeleton(GameData game, byte type, ushort model, byte @base)
+    {
+        var path = $"chara/{Kind(type)}/{Prefix(type, model)}/skeleton/base/b0001/skl_{Prefix(type, model)}b0001.sklb";
+        var file = game.GetFile(path);
+        if (file is null) { Console.WriteLine($"  no skeleton at {path}"); return null; }
+        try { return Skeleton.FromSklb(file.Data); }
+        catch (Exception e) { Console.Error.WriteLine($"  skeleton {path}: {e.Message}"); return null; }
+    }
+
+    // Every animation of the resident battle set (idle, deaths, generic casts).
+    private static void AddAnimations(GameData game, Glb glb, byte type, ushort model, Skeleton skeleton, int[] joints)
+    {
+        var dir = $"chara/{Kind(type)}/{Prefix(type, model)}/animation/a0001/bt_common/resident";
+        var path = $"{dir}/{Kind(type)}.pap";
+        var file = game.GetFile(path) ?? game.GetFile(path = $"{dir}/idle.pap");
+        if (file is null) { Console.WriteLine($"  no animations at {path}"); return; }
+        var tf = Pap.Havok(file.Data);
+        foreach (var info in Pap.Animations(file.Data))
+        {
+            try { glb.Animation(Pap.Sample(tf, info, skeleton), joints, skeleton); Console.WriteLine($"  anim {info.Name}"); }
+            catch (Exception e) { Console.Error.WriteLine($"  anim {info.Name}: {e.Message}"); }
+        }
     }
 
     public sealed record Entry(string? File, float Scale, byte Type, bool Invisible = false);

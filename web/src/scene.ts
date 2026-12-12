@@ -12,6 +12,35 @@ interface ActorView {
   ring: THREE.Mesh | null;
   label: HTMLDivElement;
   marker: HTMLImageElement | null;
+  anim: ActorAnimation | null;
+}
+
+// Plays the resident battle animations: the idle loop, and the death once HP reaches zero.
+class ActorAnimation {
+  private readonly mixer: THREE.AnimationMixer;
+  private current: string | null = null;
+  constructor(object: THREE.Object3D, private readonly clips: THREE.AnimationClip[]) {
+    this.mixer = new THREE.AnimationMixer(object);
+  }
+
+  private clip(suffix: string): THREE.AnimationClip | undefined {
+    return this.clips.find((c) => c.name.endsWith(suffix));
+  }
+
+  update(dead: boolean, dt: number): void {
+    const want = dead ? '_ded' : '_id0';
+    if (want !== this.current) {
+      this.current = want;
+      this.mixer.stopAllAction();
+      const clip = this.clip(want);
+      if (clip) {
+        const action = this.mixer.clipAction(clip);
+        if (dead) { action.setLoop(THREE.LoopOnce, 1); action.clampWhenFinished = true; }
+        action.play();
+      }
+    }
+    this.mixer.update(dt);
+  }
 }
 
 interface KeyedView { key: string; group: THREE.Group; }
@@ -28,6 +57,7 @@ export class SceneView {
   private readonly eobjs = new THREE.Group();
   private readonly waymarks = new THREE.Group();
   private arena: THREE.Object3D | null = null;
+  private readonly clock = new THREE.Clock();
   private arenaKey = '';
   private waymarkKey = '';
 
@@ -108,6 +138,7 @@ export class SceneView {
 
   update(snap: Snapshot, focus: number | null, client?: PacketClient): void {
     const live = new Set<number>();
+    const dt = Math.min(this.clock.getDelta(), 0.1) * (snap.paused ? 0 : 1);
     for (const a of snap.actors ?? []) {
       live.add(a.id);
       let view = this.actors.get(a.id);
@@ -116,6 +147,7 @@ export class SceneView {
       view.root.position.set(a.x, a.y, a.z);
       view.root.rotation.y = a.rot;
       (view.body.material as THREE.MeshStandardMaterial).opacity = a.hp > 0 || !a.role ? 1 : 0.35;
+      view.anim?.update(a.hp <= 0 && a.maxHp > 0, dt);
       this.updateCastOmen(a);
     }
     for (const [id, view] of this.actors) {
@@ -181,15 +213,17 @@ export class SceneView {
       const scale = this.models.scale(a.bnpcBase);
       void this.models.instance(a.bnpcBase).then((model) => {
         if (!model) { body.visible = true; nose.visible = true; return; }
-        model.scale.setScalar(scale);
-        root.add(model);
+        model.object.scale.setScalar(scale);
+        root.add(model.object);
+        if (model.clips.length) view.anim = new ActorAnimation(model.object, model.clips);
       });
     }
     this.scene.add(root);
     const label = document.createElement('div');
     label.className = 'nameplate' + (isParty ? ' party' : ' enemy');
     this.overlay.appendChild(label);
-    return { root, body, ring, label, marker: null };
+    const view: ActorView = { root, body, ring, label, marker: null, anim: null };
+    return view;
   }
 
   private updateCastOmen(a: Actor): void {

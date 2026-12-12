@@ -8,7 +8,9 @@ sealed class Glb
 {
     private readonly MemoryStream bin = new();
     private readonly JsonArray bufferViews = [], accessors = [], meshes = [], nodes = [], materials = [], textures = [], images = [];
+    private readonly JsonArray skins = [], animations = [];
     private readonly Dictionary<string, int> materialIndex = new();
+    private readonly HashSet<int> childNodes = new();
 
     private int View(ReadOnlySpan<byte> data, int? target = null)
     {
@@ -49,7 +51,8 @@ sealed class Glb
         return materialIndex[key] = materials.Count - 1;
     }
 
-    public sealed record Primitive(Vector3[] Positions, Vector3[] Normals, Vector2[] Uvs, Vector4[]? Colors, uint[] Indices, int Material);
+    public sealed record Primitive(Vector3[] Positions, Vector3[] Normals, Vector2[] Uvs, Vector4[]? Colors, uint[] Indices, int Material,
+        ushort[]? Joints = null, float[]? Weights = null);
 
     public int Mesh(string name, IReadOnlyList<Primitive> primitives)
     {
@@ -65,6 +68,11 @@ sealed class Glb
                 ["TEXCOORD_0"] = Accessor(View(Bytes(p.Uvs), 34962), 5126, p.Uvs.Length, "VEC2"),
             };
             if (p.Colors is { } colors) attributes["COLOR_0"] = Accessor(View(Bytes(colors), 34962), 5126, colors.Length, "VEC4");
+            if (p.Joints is { } joints && p.Weights is { } weights)
+            {
+                attributes["JOINTS_0"] = Accessor(View(Bytes(joints), 34962), 5123, joints.Length / 4, "VEC4");
+                attributes["WEIGHTS_0"] = Accessor(View(Bytes(weights), 34962), 5126, weights.Length / 4, "VEC4");
+            }
             prims.Add(new JsonObject
             {
                 ["attributes"] = attributes,
@@ -76,13 +84,85 @@ sealed class Glb
         return meshes.Count - 1;
     }
 
-    public void Node(string name, int mesh, Matrix4x4 m)
+    public void Node(string name, int mesh, Matrix4x4 m, int? skin = null)
     {
-        nodes.Add(new JsonObject
+        var node = new JsonObject { ["name"] = name, ["mesh"] = mesh };
+        if (skin is { } s) node["skin"] = s;
+        else node["matrix"] = Matrix(m);
+        nodes.Add(node);
+    }
+
+    private static JsonArray Matrix(Matrix4x4 m) =>
+        new(m.M11, m.M12, m.M13, m.M14, m.M21, m.M22, m.M23, m.M24, m.M31, m.M32, m.M33, m.M34, m.M41, m.M42, m.M43, m.M44);
+
+    // The skeleton as a node hierarchy in its reference pose, plus a skin binding to it.
+    public (int Skin, int[] Joints) Skeleton(Skeleton s)
+    {
+        var first = nodes.Count;
+        for (var i = 0; i < s.Names.Length; i++)
         {
-            ["name"] = name, ["mesh"] = mesh,
-            ["matrix"] = new JsonArray(m.M11, m.M12, m.M13, m.M14, m.M21, m.M22, m.M23, m.M24, m.M31, m.M32, m.M33, m.M34, m.M41, m.M42, m.M43, m.M44),
+            var t = s.Translations[i]; var r = s.Rotations[i]; var sc = s.Scales[i];
+            nodes.Add(new JsonObject
+            {
+                ["name"] = s.Names[i],
+                ["translation"] = new JsonArray(t.X, t.Y, t.Z),
+                ["rotation"] = new JsonArray(r.X, r.Y, r.Z, r.W),
+                ["scale"] = new JsonArray(sc.X, sc.Y, sc.Z),
+            });
+        }
+        for (var i = 0; i < s.Names.Length; i++)
+        {
+            if (s.Parents[i] < 0) continue;
+            var parent = nodes[first + s.Parents[i]]!.AsObject();
+            if (parent["children"] is not JsonArray kids) parent["children"] = kids = new JsonArray();
+            kids.Add(first + i);
+            childNodes.Add(first + i);
+        }
+        var world = s.WorldMatrices();
+        var inverse = new float[world.Length * 16];
+        for (var i = 0; i < world.Length; i++)
+        {
+            Matrix4x4.Invert(world[i], out var inv);
+            var m = inv;
+            float[] f = [m.M11, m.M12, m.M13, m.M14, m.M21, m.M22, m.M23, m.M24, m.M31, m.M32, m.M33, m.M34, m.M41, m.M42, m.M43, m.M44];
+            f.CopyTo(inverse, i * 16);
+        }
+        var joints = Enumerable.Range(first, s.Names.Length).ToArray();
+        skins.Add(new JsonObject
+        {
+            ["joints"] = new JsonArray(joints.Select(j => (JsonNode)j).ToArray()),
+            ["inverseBindMatrices"] = Accessor(View(Bytes(inverse)), 5126, world.Length, "MAT4"),
+            ["skeleton"] = first + Array.FindIndex(s.Parents, p => p < 0),
         });
+        return (skins.Count - 1, joints);
+    }
+
+    // Channels that never leave the reference pose are dropped.
+    public void Animation(SampledAnimation a, int[] joints, Skeleton s)
+    {
+        var times = Enumerable.Range(0, a.Frames).Select(f => f * a.FrameDuration).ToArray();
+        var input = Accessor(View(Bytes(times)), 5126, times.Length, "SCALAR", new JsonArray(times[0]), new JsonArray(times[^1]));
+        var samplers = new JsonArray(); var channels = new JsonArray();
+        void Channel(int node, string path, float[] values, string type)
+        {
+            samplers.Add(new JsonObject { ["input"] = input, ["output"] = Accessor(View(Bytes(values)), 5126, a.Frames, type), ["interpolation"] = "LINEAR" });
+            channels.Add(new JsonObject { ["sampler"] = samplers.Count - 1, ["target"] = new JsonObject { ["node"] = node, ["path"] = path } });
+        }
+        foreach (var (bone, (t, r, sc)) in a.Tracks)
+        {
+            if (t.Any(v => Vector3.DistanceSquared(v, s.Translations[bone]) > 1e-8f))
+                Channel(joints[bone], "translation", t.SelectMany(v => new[] { v.X, v.Y, v.Z }).ToArray(), "VEC3");
+            if (r.Any(q => MathF.Abs(Quaternion.Dot(q, s.Rotations[bone])) < 0.99999f))
+            {
+                // Keep successive keys in the same hemisphere so interpolation takes the short way.
+                var fixedR = (Quaternion[])r.Clone();
+                for (var i = 1; i < fixedR.Length; i++) if (Quaternion.Dot(fixedR[i], fixedR[i - 1]) < 0) fixedR[i] = Quaternion.Negate(fixedR[i]);
+                Channel(joints[bone], "rotation", fixedR.SelectMany(q => new[] { q.X, q.Y, q.Z, q.W }).ToArray(), "VEC4");
+            }
+            if (sc.Any(v => Vector3.DistanceSquared(v, s.Scales[bone]) > 1e-8f))
+                Channel(joints[bone], "scale", sc.SelectMany(v => new[] { v.X, v.Y, v.Z }).ToArray(), "VEC3");
+        }
+        if (channels.Count > 0) animations.Add(new JsonObject { ["name"] = a.Name, ["samplers"] = samplers, ["channels"] = channels });
     }
 
     public byte[] Build()
@@ -91,10 +171,12 @@ sealed class Glb
         {
             ["asset"] = new JsonObject { ["version"] = "2.0", ["generator"] = "FluffySimWeb extractor" },
             ["scene"] = 0,
-            ["scenes"] = new JsonArray(new JsonObject { ["nodes"] = new JsonArray(Enumerable.Range(0, nodes.Count).Select(i => (JsonNode)i).ToArray()) }),
+            ["scenes"] = new JsonArray(new JsonObject { ["nodes"] = new JsonArray(Enumerable.Range(0, nodes.Count).Where(i => !childNodes.Contains(i)).Select(i => (JsonNode)i).ToArray()) }),
             ["nodes"] = nodes, ["meshes"] = meshes, ["materials"] = materials, ["accessors"] = accessors,
             ["bufferViews"] = bufferViews, ["buffers"] = new JsonArray(new JsonObject { ["byteLength"] = bin.Length }),
         };
+        if (skins.Count > 0) root["skins"] = skins;
+        if (animations.Count > 0) root["animations"] = animations;
         if (textures.Count > 0) { root["textures"] = textures; root["images"] = images; root["samplers"] = new JsonArray(new JsonObject { ["wrapS"] = 10497, ["wrapT"] = 10497 }); foreach (var t in textures) t!["sampler"] = 0; }
         var json = Encoding.UTF8.GetBytes(root.ToJsonString());
         var jsonPad = (4 - json.Length % 4) % 4;

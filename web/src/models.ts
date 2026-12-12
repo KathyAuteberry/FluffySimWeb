@@ -1,12 +1,15 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
+
+export interface ModelInstance { object: THREE.Object3D; clips: THREE.AnimationClip[]; }
 
 interface BnpcEntry { File: string | null; Scale: number; Type: number; Invisible?: boolean; }
 
 // Battle NPC models tools/Extract wrote (assets/bnpc), keyed by BNpcBase id.
 export class ModelLibrary {
   private manifest: Record<string, BnpcEntry> = {};
-  private readonly loading = new Map<string, Promise<THREE.Object3D | null>>();
+  private readonly loading = new Map<string, Promise<GLTF | null>>();
   private readonly loader = new GLTFLoader();
 
   async load(): Promise<void> {
@@ -22,17 +25,19 @@ export class ModelLibrary {
 
   invisible(bnpcBase: number): boolean { return !!this.manifest[bnpcBase]?.Invisible; }
 
-  async instance(bnpcBase: number): Promise<THREE.Object3D | null> {
+  async instance(bnpcBase: number): Promise<ModelInstance | null> {
     const entry = this.manifest[bnpcBase];
     if (!entry?.File) return null;
     let template = this.loading.get(entry.File);
     if (!template) {
       template = this.loader.loadAsync(`${import.meta.env.BASE_URL}assets/bnpc/${entry.File}`)
-        .then((g) => g.scene as THREE.Object3D)
         .catch((e) => { console.warn(`model ${entry.File}`, e); return null; });
       this.loading.set(entry.File, template);
     }
-    const scene = await template;
-    return scene ? scene.clone(true) : null;
+    const gltf = await template;
+    if (!gltf) return null;
+    const object = cloneSkinned(gltf.scene);
+    object.traverse((o) => { o.frustumCulled = false; });
+    return { object, clips: gltf.animations };
   }
 }
