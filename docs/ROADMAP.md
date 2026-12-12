@@ -5,33 +5,37 @@
 | Area | State |
 |---|---|
 | Simulation | FluffySim's own `Game`/`ScenarioSession` in WebAssembly; Mana strat clears with autopilot (seed 7, Succeeded at t≈80.6) |
-| Player | Any seat; Standard (character-based) or Legacy (camera-based) movement at 6 y/s; autopilot toggle, pause, restart, seeds |
+| Player | Any seat, drawn with that seat's job model; Standard or Legacy movement at 6 y/s; autopilot, pause, restart, seeds from an on-screen bar; anti-knockback (Arm's Length/Surecast), Rampart and the tank 40% cooldown on 1–3, resolved as FluffySim's UserActions does |
 | Frame rate | 90–170 fps on the dev machine through the whole run: sim step ~1–2 ms (FluffySim's own tick ~0.4 ms), render ~4–7 ms at ~230 draw calls and ~600k triangles |
 | Asset dump | `tools/Dump` runs all 134 catalog scenarios headless (every strat clears) and lists the assets each one uses |
-| Arena | Real FRU geometry and textures from the territory's LGB/SGB layout, per-phase layers hidden |
-| Bosses and NPCs | Usurper, Oracle, Gaia, drachen and the rest as skinned models with idle/death animations |
+| Arena | Real FRU geometry and textures from the territory's LGB/SGB layout. Shared groups follow the content director's map-effect slots (`ContentDirectorManagedSG` maps slot → layout instance), so the P4 Oracle floor and the six Crystallize Time hourglasses appear and change as the sim sends them; layers follow the sim's layer holds and their layer sets; a stand-in edge glow at the sim's boundary |
+| Bosses and NPCs | Usurper, Oracle, Gaia, drachen and the rest as skinned models with idle/death animations, the cast loop each cast bar names and each action's release animation |
 | Party | Hyur per job in the job's top-level gear, idle and run animations |
 | Telegraphs | Omens from the Action sheet's cast type and omen path (circle, cone, rect, donut, cross, charge) |
 | HUD | Party list with HP and real status icons, boss cast bars, own statuses, banner, event log |
-| Packets | The full multiplayer `GamePacket` stream reaches the page; tethers and lock-ons drawn from it |
-| Waymarks | Placed by the scenario |
+| Packets | The full multiplayer `GamePacket` stream reaches the page (seat ids resolved to party members); tethers, lock-ons, party signs (game icons, JP role labels) and map effects drawn from it |
+| Music | The phase's BGM, converted by FluffySim's own `ScdOgg`, following the sim's BGM calls; volume in the menu |
+| Waymarks | Placed by the scenario, drawn with the game's waymark icons |
 
 ## Known gaps and UNVERIFIED choices
 
-- **VFX.** No AVFX rendering. Omens are drawn as flat shapes, not the game's omen textures;
-  hourglasses and fate fragments show as placeholder crystals.
+- **VFX.** No AVFX rendering. Omens are drawn as flat shapes, not the game's omen textures; the
+  Fragment of Fate (its map-effect group holds no model, only VFX), tethers, the arena wall and
+  waymark ground circles are stand-ins.
+- **Hourglass states.** All of an hourglass group's models show while its slot is visible; which
+  of them each state (flowing, draining, emptying) plays comes from SGB timelines not read yet.
 - **Tether colours** (133 purple, 134 yellow) are UNVERIFIED guesses.
 - **Donut inner radius** comes from the omen path and is UNVERIFIED.
-- **P4 arena layers** (which LGB layers are hidden) are UNVERIFIED; the snowy floor may belong
-  to another phase, and some floor decals render dark (blend modes not modelled).
+- **Active layer sets** per phase (`web/src/arenas.ts`) are inferred from which sets each phase's
+  layers name, and the flower field (layers without a set) is hidden outside P5 by hand. Both are
+  UNVERIFIED until a `/fluffysim dump` capture's arena snapshots show what retail has active.
 - **Materials.** Base colour only: no normal maps, specular, emissive, dye or skin/hair colour
   from `Customize`. Hair is a flat brown.
 - **Humans.** Weapons missing; physics bones (skirts, capes) stay in bind pose; races other than
   Hyur Midlander not exported; c0201 falls back to c0101 models where gear has no female model.
-- **Animation.** Only resident idle/run/death clips; no cast, attack or emote animations, no
-  knockback or jump motion.
+- **Animation.** Party members have only idle/run/death; no knockback or jump motion.
 - **Sheets** come from FluffySim's pinned xivapi download, not the local install.
-- **Sound and BGM** not played.
+- **Sound effects** not played; music loops the whole track (SCD loop points not used).
 - **Movement feel.** Standard's backpedal speed (40% of run) and keyboard turn rate (180°/s) are
   UNVERIFIED; Standard's optional camera snap-behind isn't modelled; the camera can't be turned
   from the keyboard yet.
@@ -40,23 +44,21 @@
 - **Dump coverage.** It records what the sim tells the client. What the client derives on its own
   (an action's animation timeline and its VFX, a status's loop VFX, ModelChara files) has to be
   resolved from sheets by the extractor; only BNpc models, party jobs, the arena and icons are so far.
-- **Hotbars and actions.** The player can only move. FluffySim's local actions (sprint, knockback
-  immunity, …) aren't wired up yet.
+- **Actions.** Only anti-knockback, Rampart and the 40% cooldown; no sprint, LB or job actions.
 
 ## Next steps
 
-1. **Player actions.** Wire FluffySim's `UserActions` (sprint, Arm's Length/Surecast, LB) to keys,
-   so the page plays like the plugin.
+1. **Read a capture.** Parse `/fluffysim dump` and `record` files; replace `arenas.ts` with the
+   active layers and instance states the arena snapshots show.
 2. **VFX.** Parse AVFX/omen textures for the omens first (the most learning-relevant visuals),
    then the hourglass/fragment layout objects and tether VFX.
-3. **Animations.** Export the action PAPs (cast loops, attacks) and play them from the cast and
-   effect packets; move the run speed and facing from movement packets.
+3. **Animations.** Party action animations; SGB timelines for map-effect states.
 4. **Appearance from packets.** NPC spawn packets already carry `NpcAppearance` (customize +
    equipment). Build humans in the page from per-part GLBs keyed by race/slot/model, so a real
    player's look can be drawn instead of the job stand-in.
 5. **Sheets from the install.** Let `tools/Extract` write the sheets the sim reads, dropping the
    xivapi dependency.
-6. **Audio.** BGM and SE from the install through Web Audio.
+6. **Audio.** Sound effects (action and VFX SCDs) through Web Audio; BGM loop points.
 
 ## Web ↔ game multiplayer
 
