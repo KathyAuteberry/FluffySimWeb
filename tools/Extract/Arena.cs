@@ -9,7 +9,7 @@ using static Lumina.Data.Parsing.Layer.LayerCommon;
 // near the arena, as one .glb.
 static class Arena
 {
-    private sealed record Placed(string Mdl, Matrix4x4 World, string Layer, uint Group = 0);
+    private sealed record Placed(string Mdl, Matrix4x4 World, string Layer, uint Group = 0, uint Sub = 0);
 
     public static void Run(GameData game, Options opts)
     {
@@ -39,7 +39,7 @@ static class Arena
                 var key = $"{lgbName}:{layer.LayerId}:{layer.Name}";
                 if (layer.LayerSetReferences.Length > 0) layerSets[layer.LayerId.ToString()] = layer.LayerSetReferences.Select(r => r.LayerSetId).ToArray();
                 var before = placed.Count;
-                foreach (var obj in layer.InstanceObjects) Collect(game, obj, Matrix4x4.Identity, key, placed, 0, obj.InstanceId);
+                foreach (var obj in layer.InstanceObjects) Collect(game, obj, Matrix4x4.Identity, key, placed, 0, obj.InstanceId, 0);
                 if (opts.List && placed.Count > before)
                     Console.WriteLine($"  layer {key} festival={layer.FestivalID}/{layer.FestivalPhaseID} temporary={layer.IsTemporary} housing={layer.IsHousing} bush={layer.IsBushLayer} sets={string.Join(',', layer.LayerSetReferences.Select(r => r.LayerSetId))}: {placed.Count - before} models");
             }
@@ -64,8 +64,11 @@ static class Arena
         foreach (var p in selected)
         {
             if (!meshCache.TryGetValue(p.Mdl, out var mesh))
+            {
                 meshCache[p.Mdl] = mesh = MeshExport.Build(game, glb, p.Mdl, 0, textureCache, opts.MaxTexture);
-            if (mesh is { } m) { glb.Node($"{p.Layer}|{Path.GetFileNameWithoutExtension(p.Mdl)}|{p.Group}", m, p.World); n++; }
+                if (mesh is null) Console.WriteLine($"  no mesh: {p.Mdl}");
+            }
+            if (mesh is { } m) { glb.Node($"{p.Layer}|{Path.GetFileNameWithoutExtension(p.Mdl)}|{p.Group}|{p.Sub}", m, p.World); n++; }
         }
         var dir = Path.Combine(opts.Out, "territory", territory.ToString());
         Directory.CreateDirectory(dir);
@@ -77,13 +80,16 @@ static class Arena
         Console.WriteLine($"arena: {n} nodes, {meshCache.Count(c => c.Value != null)} meshes, {bytes.Length / 1024 / 1024} MiB → {dir}/arena.glb");
     }
 
-    private static void Collect(GameData game, InstanceObject obj, Matrix4x4 parent, string layer, List<Placed> placed, int depth, uint group)
+    // sub: the object's place inside its top-level shared group as the client numbers it (an arena
+    // snapshot's SubId), one byte of SGB instance id per nesting level, outermost first.
+    private static void Collect(GameData game, InstanceObject obj, Matrix4x4 parent, string layer, List<Placed> placed, int depth, uint group, uint sub)
     {
         var world = ToMatrix(obj.Transform) * parent;
         switch (obj.Object)
         {
-            case BGInstanceObject bgObj when bgObj.AssetPath.EndsWith(".mdl"):
-                placed.Add(new(bgObj.AssetPath, world, layer, depth == 0 ? 0 : group));
+            // Light shafts and fog volumes are additive effects, not geometry.
+            case BGInstanceObject bgObj when bgObj.AssetPath.EndsWith(".mdl") && !System.Text.RegularExpressions.Regex.IsMatch(bgObj.AssetPath, @"_(lsf|vfog|vfg)\d*\.mdl$"):
+                placed.Add(new(bgObj.AssetPath, world, layer, depth == 0 ? 0 : group, sub));
                 break;
             case SharedGroupInstanceObject sg when depth < 6:
                 var sgb = game.GetFile<SgbFile>(sg.AssetPath);
@@ -91,7 +97,7 @@ static class Arena
                 foreach (var layerGroup in sgb.LayerGroups)
                 foreach (var l in layerGroup.Layers)
                 foreach (var child in l.InstanceObjects)
-                    Collect(game, child, world, layer, placed, depth + 1, group);
+                    Collect(game, child, world, layer, placed, depth + 1, group, depth < 4 ? sub | (child.InstanceId & 0xFF) << (8 * (3 - depth)) : sub);
                 break;
         }
     }

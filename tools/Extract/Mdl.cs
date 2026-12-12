@@ -5,7 +5,7 @@ using System.Text;
 sealed class Mdl
 {
     public readonly record struct Element(byte Stream, byte Offset, byte Type, byte Usage, byte UsageIndex);
-    public readonly record struct Lod(ushort MeshIndex, ushort MeshCount, uint VertexDataOffset, uint IndexDataOffset);
+    public readonly record struct Lod(ushort MeshIndex, ushort MeshCount, uint VertexDataOffset, uint IndexDataOffset, ushort[] Extra);
     public readonly record struct Mesh(ushort VertexCount, uint IndexCount, ushort MaterialIndex, ushort BoneTableIndex, uint StartIndex, uint[] VertexBufferOffset, byte[] VertexBufferStride);
 
     public uint Version;
@@ -70,8 +70,10 @@ sealed class Mdl
         {
             var meshIndex = r.ReadUInt16();
             var count = r.ReadUInt16();
-            r.ReadBytes(8 + 16 + 24);
-            m.Lods[i] = new Lod(meshIndex, count, r.ReadUInt32(), r.ReadUInt32());
+            r.ReadBytes(8);
+            var extra = Enumerable.Range(0, 8).Select(_ => r.ReadUInt16()).ToArray();
+            r.ReadBytes(24);
+            m.Lods[i] = new Lod(meshIndex, count, r.ReadUInt32(), r.ReadUInt32(), extra);
         }
         if ((flags2 & 0x10) != 0) r.ReadBytes(3 * 40);
         m.Meshes = new Mesh[meshCount];

@@ -1,6 +1,7 @@
 // Which layout layer sets each phase has active. The client gets these from the server, not from
 // game files, so they are inferred from which sets each phase's own layers name.
-// UNVERIFIED: replace with what a /fluffysim capture's arena snapshots show.
+// They only decide layers outside map-effect groups. P4 matches a retail capture; the other
+// phases are UNVERIFIED.
 const ACTIVE_LAYER_SETS: Record<number, Record<string, number[]>> = {
   1238: { P1: [0], P2: [2], P3: [1, 9, 15, 18], P4: [1, 11], P5: [6] },
 };

@@ -19,6 +19,8 @@ using static Lumina.Data.Parsing.Layer.LayerCommon;
 //   extract probe <TypeSuffix>...
 
 if (args.Length > 1 && args[0] == "sheet") { SheetDump.Run(new GameData(Options.Parse([]).Game, new LuminaOptions { PanicOnSheetChecksumMismatch = false }), args[1], args.Length > 2 ? uint.Parse(args[2]) : null); return 0; }
+if (args.Length > 1 && args[0] == "sgb") { SgbTree.Run(new GameData(Options.Parse([]).Game, new LuminaOptions { PanicOnSheetChecksumMismatch = false }), args[1]); return 0; }
+if (args.Length > 1 && args[0] == "mdl") { MdlProbe.Run(new GameData(Options.Parse([]).Game, new LuminaOptions { PanicOnSheetChecksumMismatch = false }), args[1]); return 0; }
 if (args.Length > 0 && args[0] == "probe") { foreach (var a in args.Skip(1)) Probe.Dump(a); return 0; }
 
 var opts = Options.Parse(args);

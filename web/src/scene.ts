@@ -138,6 +138,13 @@ export class SceneView {
           if (r.ok && (r.headers.get('content-type') ?? '').includes('json'))
             this.mapEffectGroups = new Map(Object.entries((await r.json()).slots as Record<string, number>).map(([k, v]) => [Number(k), v]));
         } catch { this.mapEffectGroups.clear(); }
+        try {
+          const r = await fetch(`${import.meta.env.BASE_URL}data/mapstates-${territory}.json`);
+          if (!r.ok) throw new Error();
+          const table = await r.json() as Record<string, Record<string, number[]>>;
+          this.mapStates = new Map(Object.entries(table).map(([g, states]) =>
+            [Number(g), new Map(Object.entries(states).map(([st, subs]) => [Number(st), new Set(subs)]))]));
+        } catch { this.mapStates.clear(); }
         this.applyLayerFilter();
         return;
       }
@@ -158,11 +165,13 @@ export class SceneView {
   private heldLayers = new Map<number, boolean>();
   private mapEffects = new Map<number, number>();
   private layerSets = new Map<number, number[]>();
+  // Shared group → slot state → the pieces retail draws in it (tools/mapstates.py).
+  private mapStates = new Map<number, Map<number, Set<number>>>();
   private arenaTerritory = 0;
   private arenaPhase: string | undefined;
 
   // What retail decides per frame: layers a phase holds on or off, and shared groups the
-  // content director's map effects show or hide (state 4 hides; FluffySim's MapEffect.Hidden).
+  // content director's map effects switch piece by piece, as a retail capture recorded them.
   setArenaState(phase: string | undefined, layers: [number, boolean][], mapEffects: Map<number, number>, version: number): void {
     const key = `${phase}|${JSON.stringify(layers)}|${version}`;
     this.arenaPhase = phase;
@@ -184,7 +193,12 @@ export class SceneView {
       const layerId = Number(/^(?:bg|planmap|planevent|planlive)(\d+)/.exec(parts[0])?.[1] ?? NaN);
       const group = Number(parts[2]);
       const slot = groupSlot.get(group);
-      if (slot !== undefined) { const state = this.mapEffects.get(slot) ?? 4; o.visible = state !== 4 && state !== 0; return; }
+      if (slot !== undefined) {
+        const state = this.mapEffects.get(slot) ?? 0;
+        const shown = this.mapStates.get(group)?.get(state);
+        o.visible = shown ? shown.has(Number(parts[3])) : state !== 4 && state !== 0;
+        return;
+      }
       if (!Number.isFinite(layerId)) { o.visible = true; return; }
       const held = this.heldLayers.get(layerId & 0xFFFF);
       if (held !== undefined) { o.visible = held; return; }

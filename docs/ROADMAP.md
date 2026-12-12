@@ -8,7 +8,7 @@
 | Player | Any seat, drawn with that seat's job model; Standard or Legacy movement at 6 y/s; autopilot, pause, restart, seeds from an on-screen bar; anti-knockback (Arm's Length/Surecast), Rampart and the tank 40% cooldown on 1–3, resolved as FluffySim's UserActions does |
 | Frame rate | 90–170 fps on the dev machine through the whole run: sim step ~1–2 ms (FluffySim's own tick ~0.4 ms), render ~4–7 ms at ~230 draw calls and ~600k triangles |
 | Asset dump | `tools/Dump` runs all 134 catalog scenarios headless (every strat clears) and lists the assets each one uses |
-| Arena | Real FRU geometry and textures from the territory's LGB/SGB layout. Shared groups follow the content director's map-effect slots (`ContentDirectorManagedSG` maps slot → layout instance), so the P4 Oracle floor and the six Crystallize Time hourglasses appear and change as the sim sends them; layers follow the sim's layer holds and their layer sets; a stand-in edge glow at the sim's boundary |
+| Arena | Real FRU geometry and textures from the territory's LGB/SGB layout. Shared groups follow the content director's map-effect slots (`ContentDirectorManagedSG` maps slot → layout instance), and each slot state shows the pieces a retail capture recorded for it (the P4 floor variant, one model per hourglass state); layers follow the sim's layer holds and their layer sets; a stand-in edge glow at the sim's boundary |
 | Bosses and NPCs | Usurper, Oracle, Gaia, drachen and the rest as skinned models with idle/death animations, the cast loop each cast bar names and each action's release animation |
 | Party | Female Miqo'te (c0801, with tail) per job in the job's top-level gear, idle and run animations |
 | Telegraphs | Omens from the Action sheet's cast type and omen path (circle, cone, rect, donut, cross, charge) |
@@ -22,13 +22,12 @@
 - **VFX.** No AVFX rendering. Omens are drawn as flat shapes, not the game's omen textures; the
   Fragment of Fate (its map-effect group holds no model, only VFX), tethers, the arena wall and
   waymark ground circles are stand-ins.
-- **Hourglass states.** All of an hourglass group's models show while its slot is visible; which
-  of them each state (flowing, draining, emptying) plays comes from SGB timelines not read yet.
 - **Tether colours** (133 purple, 134 yellow) are UNVERIFIED guesses.
 - **Donut inner radius** comes from the omen path and is UNVERIFIED.
-- **Active layer sets** per phase (`web/src/arenas.ts`) are inferred from which sets each phase's
-  layers name, and the flower field (layers without a set) is hidden outside P5 by hand. Both are
-  UNVERIFIED until a `/fluffysim dump` capture's arena snapshots show what retail has active.
+- **Map-effect pieces** come from `tools/mapstates.py` run over a retail `/fluffysim record`
+  capture into gitignored `web/public/data/`; without one, a visible group shows all its pieces.
+- **Active layer sets** per phase (`web/src/arenas.ts`) match a retail capture for P4 only; the
+  other phases' sets and the flower field rule stay UNVERIFIED.
 - **Materials.** Base colour only: no normal maps, specular, emissive, dye or skin/hair colour
   from `Customize`. Hair is a flat brown.
 - **Humans.** Weapons missing; physics bones (skirts, capes, tail) stay in bind pose; gear with no

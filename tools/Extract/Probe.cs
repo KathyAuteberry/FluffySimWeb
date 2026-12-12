@@ -42,3 +42,37 @@ static class SheetDump
         }
     }
 }
+
+static class SgbTree
+{
+    public static void Run(Lumina.GameData game, string path, int depth = 0)
+    {
+        var sgb = game.GetFile<Lumina.Data.Files.SgbFile>(path);
+        if (sgb is null) { Console.WriteLine(new string(' ', depth * 2) + "missing " + path); return; }
+        foreach (var g in sgb.LayerGroups)
+        foreach (var l in g.Layers)
+        foreach (var o in l.InstanceObjects)
+        {
+            var asset = o.Object switch
+            {
+                Lumina.Data.Parsing.Layer.LayerCommon.BGInstanceObject b => b.AssetPath,
+                Lumina.Data.Parsing.Layer.LayerCommon.SharedGroupInstanceObject s => s.AssetPath,
+                _ => "",
+            };
+            Console.WriteLine($"{new string(' ', depth * 2)}{o.AssetType} id={o.InstanceId:X} {asset}");
+            if (o.Object is Lumina.Data.Parsing.Layer.LayerCommon.SharedGroupInstanceObject sg && depth < 5) Run(game, sg.AssetPath, depth + 1);
+        }
+    }
+}
+
+static class MdlProbe
+{
+    public static void Run(Lumina.GameData game, string path)
+    {
+        var m = Mdl.Parse(game.GetFile(path)!.Data);
+        Console.WriteLine($"v{m.Version:X} lods {string.Join(" ", m.Lods.Select(l => $"[{l.MeshIndex}+{l.MeshCount} x{string.Join('/', l.Extra)} v{l.VertexDataOffset} i{l.IndexDataOffset}]"))} meshes {m.Meshes.Length} mats {string.Join(",", m.Materials)}");
+        foreach (var me in m.Meshes) Console.WriteLine($"  vc={me.VertexCount} ic={me.IndexCount} mat={me.MaterialIndex}");
+        var r = new MdlReader(m);
+        foreach (var me in r.Meshes) Console.WriteLine($"  read pos={me.Positions.Length} idx={me.Indices.Length}");
+    }
+}
