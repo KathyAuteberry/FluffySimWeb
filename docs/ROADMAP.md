@@ -21,12 +21,15 @@
 
 - **Arena shading.** Materials carry their shader and colour constants (g_DiffuseColor,
   g_EmissiveColor, lightshaft's tint and scrolls); a light shaft's second texture is exported as
-  the emissive texture and masks its first, scrolling (UNVERIFIED). Lightshaft pieces are additive
-  and unlit; other pieces take the diffuse tint and glow by the emissive colour scaled to peak at
-  0.6 (UNVERIFIED). Still wrong against the game: CT shows the a3 floor set with 48 bright
-  `mag` line pieces where the game shows faint lines (likely a layer or lightshaft fade the page
-  doesn't read), the circles don't turn, the hourglasses are dark purple instead of glossy teal,
-  and the scenery doesn't animate (the rings around the arena stand still). Scenery reaches 130 m
+  the emissive texture and masks its first, scrolling (UNVERIFIED). The arena draws in its own
+  pass, lit by the layout's spotlights over it (`lights.json`; game intensity × 0.4, cone as
+  half-angle, no falloff, all UNVERIFIED) and a faint fill, so characters keep their own lights.
+  Lightshaft pieces are additive and unlit at 0.35 of their colour; bg.shpk's emissive colour is
+  not drawn (lit that way the CT floor came out teal). Both tuned by eye against retail
+  screenshots: the CT floor's colour between the lines now measures within a few levels of
+  retail. Point lights aren't used, and the per-weather environment (`genv_n4gw.envb`, partly
+  decoded) isn't read. Still wrong against the game: the circles don't turn, the hourglasses are
+  dark purple instead of glossy teal, and the scenery doesn't animate (the rings around the arena stand still). Scenery reaches 130 m
   from the arena centre. Layout effects are exported and play while their layer or map-effect
   group shows; the ones CT's layer holds are short bursts, likely started by the layout's own
   timelines, which the page doesn't run. The territory's `vfx.lgb` effects play always: one draws
@@ -50,7 +53,10 @@
   other phases' sets and the flower field rule stay UNVERIFIED.
 - **Materials.** Base colour only: no normal maps, specular, emissive or dye. Skin, hair and eyes
   take the character creator's swatch colour from `human.cmp` (skin and iris textures multiplied,
-  hair flat), not what the shaders compute from the colour parameters; highlights aren't drawn.
+  hair by its mask's strand shading, opacity from the normal map's alpha), not what the shaders
+  compute from the colour parameters; highlights aren't drawn. Face paint is hidden, and the
+  eye-socket occlusion darkens by its alpha at 0.6 (UNVERIFIED). Characters are lit by a warm
+  fill, a sun and a light that follows the camera, tuned by eye (UNVERIFIED).
 - **Humans.** Weapons missing; physics bones (skirts, capes, tail) stay in bind pose; gear with no
   Miqo'te model borrows the nearest ancestor race's (c0201, then c0101), deformed by human.pbd;
   gear attributes that hide overlapped body parts aren't applied.
