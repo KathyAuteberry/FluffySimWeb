@@ -1,3 +1,4 @@
+import { Targeting } from './targeting';
 import * as THREE from 'three';
 import { Sim } from './sim';
 import { SceneView } from './scene';
@@ -28,6 +29,7 @@ const volumeInput = $<HTMLInputElement>('volume');
 const view = new SceneView($<HTMLCanvasElement>('view'), $('overlay'), models);
 const controls = new Controls($('view'));
 const hud = new Hud();
+const targeting = new Targeting($('view'), view.camera, view.scene);
 const DEFAULT_SCENARIO = 'Crystallize Time';
 
 let sim: Sim | null = null;
@@ -135,7 +137,8 @@ const ACTIONS: Record<string, string> = { Digit1: 'antikb', Digit2: 'rampart', D
 for (const kind of Object.values(ACTIONS)) $(`tb-${kind}`).addEventListener('click', () => useAction(kind));
 window.addEventListener('keydown', (e) => {
   if ((e.target as HTMLElement).tagName === 'INPUT' || (e.target as HTMLElement).tagName === 'SELECT') return;
-  if (e.code === 'Escape') menu.classList.toggle('hidden');
+  if (e.code === 'Escape' && !targeting.clear()) menu.classList.toggle('hidden');
+  if (e.code === 'Tab') { targeting.cycle(); e.preventDefault(); }
   if (e.code === 'Space') { togglePause(); e.preventDefault(); }
   if (e.code === 'Enter') start();
   if (ACTIONS[e.code] && !e.repeat) useAction(ACTIONS[e.code]);
@@ -180,6 +183,7 @@ function loop(now: number): void {
     if (me) focus.lerp(new THREE.Vector3(me.x, me.y, me.z), Math.min(1, dt * 20));
     view.update(last, me?.id ?? null, client);
     hud.update(last, client);
+    targeting.update(last.actors ?? []);
     music.update(last);
     update = performance.now() - t0;
   }

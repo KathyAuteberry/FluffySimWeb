@@ -10,7 +10,9 @@
   <canvas id="view"></canvas>
   <div id="overlay"></div>
   <div id="hud">
+    <div id="target-bar" style="display:none"></div>
     <div id="cast-bars"></div>
+    <div id="enemy-list" style="display:none"></div>
     <div id="party-list"></div>
     <div id="self-status"></div>
     <div id="clock"></div>
@@ -39,7 +41,7 @@
     <label>Music <input id="volume" type="range" min="0" max="1" step="0.05" /></label>
     <label class="check"><input id="autopilot" type="checkbox" /> Autopilot (bot plays your seat)</label>
     <div class="buttons"><button id="start">Start</button><button id="pause">Pause</button><button id="stop">Stop</button></div>
-    <p class="hint">Legacy: WASD/QE move relative to the camera · Standard: W/S forward/back, A/D turn, Q/E strafe, right-drag faces camera · drag to look · both buttons run · wheel zoom · Space pause · Enter restart · Esc menu · 1 anti-knockback · 2 Rampart · 3 tank 40% · F3 frame rate</p>
+    <p class="hint">Legacy: WASD/QE move relative to the camera · Standard: W/S forward/back, A/D turn, Q/E strafe, right-drag faces camera · drag to look · both buttons run · wheel zoom · Space pause · Enter restart · click or Tab to target · Esc drops the target, then opens the menu · 1 anti-knockback · 2 Rampart · 3 tank 40% · F3 frame rate</p>
     <p id="load-status">Loading…</p>
   </div>
   <script type="module" src="/src/main.ts"></script>
