@@ -48,10 +48,12 @@
   capture into gitignored `web/public/data/`; without one, a visible group shows all its pieces.
 - **Active layer sets** per phase (`web/src/arenas.ts`) match a retail capture for P4 only; the
   other phases' sets and the flower field rule stay UNVERIFIED.
-- **Materials.** Base colour only: no normal maps, specular, emissive, dye or skin/hair colour
-  from `Customize`. Hair is a flat brown.
+- **Materials.** Base colour only: no normal maps, specular, emissive or dye. Skin, hair and eyes
+  take the character creator's swatch colour from `human.cmp` (skin and iris textures multiplied,
+  hair flat), not what the shaders compute from the colour parameters; highlights aren't drawn.
 - **Humans.** Weapons missing; physics bones (skirts, capes, tail) stay in bind pose; gear with no
-  Miqo'te model uses the Midlander female one without the race deform (human.pbd).
+  Miqo'te model borrows the nearest ancestor race's (c0201, then c0101), deformed by human.pbd;
+  gear attributes that hide overlapped body parts aren't applied.
 - **Animation.** Party members have only idle/run/death; no knockback or jump motion.
 - **Sheets** come from FluffySim's pinned xivapi download, not the local install.
 - **Sound effects** not played; music loops the whole track (SCD loop points not used).
