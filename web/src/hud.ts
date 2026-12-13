@@ -3,10 +3,10 @@ import type { PacketClient } from './client';
 import { ROLES, ROLE_SHORT } from './roles';
 import { statusIconUrl, statusInfo } from './gamedata';
 
-// DOM HUD: party list, target/boss cast bars, the player's own statuses, event log.
+// DOM HUD: party list, the player's own statuses, event log. Boss casts show in the enemy list,
+// as in game.
 export class Hud {
   private readonly party = document.getElementById('party-list')!;
-  private readonly casts = document.getElementById('cast-bars')!;
   private readonly self = document.getElementById('self-status')!;
   private readonly log = document.getElementById('event-log')!;
   private readonly clock = document.getElementById('clock')!;
@@ -20,7 +20,6 @@ export class Hud {
     const actors = snap.actors ?? [];
     this.clock.textContent = snap.t !== undefined ? `${snap.status ?? ''} · t=${snap.t.toFixed(1)}s${snap.paused ? ' · paused' : ''}` : '';
     this.renderParty(actors);
-    this.renderCasts(actors);
     const me = actors.find((a) => a.player);
     this.self.innerHTML = me ? statusRow(me.statuses, true) : '';
     for (const e of snap.events) this.addLog(e);
@@ -57,16 +56,6 @@ export class Hud {
     if (this.party.innerHTML !== html) this.party.innerHTML = html;
   }
 
-  private renderCasts(actors: Actor[]): void {
-    const casting = actors.filter((a) => !a.role && !a.player && a.cast && (a.targetable || !a.hidden) && a.cast.name);
-    const html = casting.map((a) => {
-      const c = a.cast!;
-      return `<div class="castbar"><div class="who">${esc(a.displayName || a.name)}</div>
-        <div class="bar"><div style="width:${(100 * c.current) / Math.max(0.01, c.total)}%"></div></div>
-        <div class="what">${esc(c.name)} <span>${Math.max(0, c.total - c.current).toFixed(1)}</span></div></div>`;
-    }).join('');
-    if (this.casts.innerHTML !== html) this.casts.innerHTML = html;
-  }
 }
 
 function statusRow(statuses: Status[], large: boolean): string {

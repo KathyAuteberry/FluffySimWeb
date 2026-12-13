@@ -6,6 +6,7 @@ const NO_TARGET = 0xE0000000;
 export interface NativeTether { id: number; target: number; }
 export interface Lockon { id: number; until: number; }
 export interface Talk { text: string; until: number; }
+export interface Fired { actor: number; action: number; x: number; y: number; z: number; rot: number; target: number | null; targets: number[] }
 export interface GroundVfx { id: number; x: number; y: number; z: number; key: number; }
 
 // Client-side state built from FluffySim's multiplayer packets: what the fakes keep no record of.
@@ -24,6 +25,8 @@ export class PacketClient {
   mapVersion = 0;
   // Actions each actor resolved since the scene last looked, for their release animations.
   private readonly actions = new Map<number, number[]>();
+  // Every action resolved since the scene last looked, for their timelines' effects.
+  readonly fired: Fired[] = [];
 
   takeActions(actor: number): number[] {
     const list = this.actions.get(actor);
@@ -33,7 +36,7 @@ export class PacketClient {
   }
   clock = 0;
 
-  reset(): void { this.tethers.clear(); this.lockons.clear(); this.signs.clear(); this.mapEffects.clear(); this.actions.clear(); this.ground.length = 0; this.mapVersion++; this.talk = null; }
+  reset(): void { this.tethers.clear(); this.lockons.clear(); this.signs.clear(); this.mapEffects.clear(); this.actions.clear(); this.fired.length = 0; this.ground.length = 0; this.mapVersion++; this.talk = null; }
 
   // FluffySim's PacketActor: 1-8 are party seats in PartyRole order, 9 the receiving player,
   // anything above a spawned object's own id.
@@ -61,6 +64,12 @@ export class PacketClient {
           const list = this.actions.get(actor) ?? [];
           list.push(p.ActionId as number);
           this.actions.set(actor, list.slice(-4));
+          const target = this.id(p.AnimationTarget as number);
+          const targets = ((p.Targets as { Target: number }[] | null) ?? []).map((t) => this.id(t.Target)).filter((t) => t && t !== NO_TARGET);
+          if (this.fired.length < 64) this.fired.push({
+            actor, action: p.ActionId as number, x: p.X as number, y: p.Y as number, z: p.Z as number, rot: p.Rotation as number,
+            target: target && target !== NO_TARGET && target !== actor ? target : null, targets,
+          });
           break;
         }
         case 'mapSnapshot':

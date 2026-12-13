@@ -14,8 +14,8 @@ export class Targeting {
   private down: { x: number; y: number } | null = null;
 
   constructor(canvas: HTMLElement, private readonly camera: THREE.Camera, scene: THREE.Scene) {
-    this.ring = new THREE.Mesh(new THREE.RingGeometry(0.92, 1, 48).rotateX(-Math.PI / 2),
-      new THREE.MeshBasicMaterial({ color: 0xff5050, transparent: true, opacity: 0.85, depthWrite: false }));
+    this.ring = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 2.4).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ map: ringTexture(), color: 0xff5050, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
     this.ring.renderOrder = 5;
     this.ring.visible = false;
     scene.add(this.ring);
@@ -81,7 +81,8 @@ export class Targeting {
       const r = target.role || target.player ? 0.6 : Math.max(0.8, target.radius);
       this.ring.position.set(target.x, target.y + 0.04, target.z);
       this.ring.scale.setScalar(r);
-      (this.ring.material as THREE.MeshBasicMaterial).color.set(target.hostile ? 0xff5050 : 0x60c0ff);
+      this.ring.rotation.y = performance.now() / 4000;
+      (this.ring.material as THREE.MeshBasicMaterial).color.set(target.hostile ? 0xff4a3a : 0x60c0ff);
     }
     this.renderBar(target);
     this.renderList();
@@ -104,8 +105,10 @@ export class Targeting {
   private renderList(): void {
     const html = Targeting.enemies(this.actors).map((a) => {
       const pct = a.maxHp > 0 ? (100 * a.hp) / a.maxHp : 0;
+      const cast = a.cast?.name ? `<div class="cast"><span>${esc(a.cast.name)}</span>
+        <div class="bar"><div style="width:${(100 * a.cast.current) / Math.max(0.01, a.cast.total)}%"></div></div></div>` : '';
       return `<div class="enemy ${a.id === this.id ? 'targeted' : ''}" data-id="${a.id}">
-        <span>${esc(a.displayName || a.name)}</span><div class="hp"><div style="width:${pct}%"></div></div></div>`;
+        <span>${esc(a.displayName || a.name)}</span><div class="hp"><div style="width:${pct}%"></div></div>${cast}</div>`;
     }).join('');
     if (this.list.innerHTML !== html) this.list.innerHTML = html;
     this.list.style.display = html ? '' : 'none';
@@ -116,4 +119,32 @@ function distanceToSegment(px: number, py: number, a: { x: number; y: number }, 
   const dx = b.x - a.x, dy = b.y - a.y;
   const t = dx || dy ? Math.max(0, Math.min(1, ((px - a.x) * dx + (py - a.y) * dy) / (dx * dx + dy * dy))) : 0;
   return Math.hypot(px - (a.x + t * dx), py - (a.y + t * dy));
+}
+
+// The game's target circle: a glowing band with three chevrons pointing in, drawn white and
+// tinted by the material colour.
+function ringTexture(): THREE.Texture {
+  const size = 256, c = document.createElement('canvas');
+  c.width = c.height = size;
+  const g = c.getContext('2d')!, mid = size / 2, r = size / 2.4;
+  const glow = g.createRadialGradient(mid, mid, r * 0.7, mid, mid, r * 1.15);
+  glow.addColorStop(0, 'rgba(255,255,255,0)');
+  glow.addColorStop(0.55, 'rgba(255,255,255,0.55)');
+  glow.addColorStop(0.62, 'rgba(255,255,255,1)');
+  glow.addColorStop(0.7, 'rgba(255,255,255,0.35)');
+  glow.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = glow;
+  g.fillRect(0, 0, size, size);
+  g.fillStyle = '#fff';
+  for (let i = 0; i < 3; i++) {
+    const a = (i * 2 * Math.PI) / 3 - Math.PI / 2;
+    g.save();
+    g.translate(mid + Math.cos(a) * r * 1.02, mid + Math.sin(a) * r * 1.02);
+    g.rotate(a);
+    g.beginPath(); g.moveTo(-10, 0); g.lineTo(10, -11); g.lineTo(6, 0); g.lineTo(10, 11); g.closePath(); g.fill();
+    g.restore();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
 }

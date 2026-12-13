@@ -12,10 +12,11 @@
 | Bosses and NPCs | Usurper, Oracle, Gaia, drachen and the rest as skinned models with idle/death animations, the cast loop each cast bar names and each action's release animation |
 | Party | Female Miqo'te (c0801, with tail) per job in the job's top-level gear, idle and run animations |
 | Telegraphs | Omens from the Action sheet's cast type and omen path (circle, cone, rect, donut, cross, charge) |
-| HUD | Party list with HP and real status icons, boss cast bars, own statuses, banner, event log |
+| HUD | Party list with HP and real status icons, an enemy list with each boss's cast, a target bar, own statuses, banner, event log; a glowing red ring under the target |
 | Packets | The full multiplayer `GamePacket` stream reaches the page (seat ids resolved to party members); tethers, lock-ons, party signs (game icons, JP role labels) and map effects drawn from it |
 | Music | The phase's BGM, converted by FluffySim's own `ScdOgg`, following the sim's BGM calls; volume in the menu |
-| Waymarks | Placed by the scenario, drawn with the game's waymark icons |
+| Waymarks | Placed by the scenario, drawn with the game's waymark effects (letters face the camera, rising squares) |
+| Action effects | Each action's cast glow (ActionCastVFX) and the VFX entries of its cast, release and hit timelines (TMB C012), read by `tools/Extract/Tmb.cs` for the bosses' skeletons |
 
 ## Known gaps and UNVERIFIED choices
 
@@ -93,8 +94,11 @@ Still served from the deployment: the sheets (`public/data/sheets`) and the dump
 
 1. **Read a capture.** Parse `/fluffysim dump` and `record` files; replace `arenas.ts` with the
    active layers and instance states the arena snapshots show.
-2. **VFX.** Calibrate omen brightness against the game; layout VFX (Fragment of Fate, hourglasses) from the SGBs;
-   check the runtime's guesses against the game side by side.
+2. **VFX.** Layout VFX (hourglasses) from the SGBs; check the runtime's guesses against the game
+   side by side. Bind points are heights on the body (`BIND_POINT_HEIGHT`), not bones.
+   **Fragment of Fate:** BNpcBase 9020 has no model (ModelChara 480 is type 0), so its crystal is an
+   effect still to find; the figures inside are 17844, a human NPC (ModelChara 2720 type 1,
+   BNpcCustomize 875, NpcEquip 1834), which needs the human builder of step 4.
 3. **Animations.** Party action animations; SGB timelines for map-effect states.
 4. **Appearance from packets.** NPC spawn packets already carry `NpcAppearance` (customize +
    equipment). Build humans in the page from per-part GLBs keyed by race/slot/model, so a real

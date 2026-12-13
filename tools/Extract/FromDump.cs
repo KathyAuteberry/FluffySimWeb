@@ -47,6 +47,7 @@ static class FromDump
             ? party.EnumerateArray().Select(p => p.Deserialize<Human.Preset>()!).ToDictionary(p => (uint)p.ClassJob)
             : [];
         if (jobs.Count > 0) Human.Run(game, opts.With(string.Join(',', jobs)), presets);
+        foreach (var p in Tmb.Run(game, opts, actions, bnpcs.Select(b => Bnpc.SkeletonOf(game, b)).OfType<string>().Distinct())) effects.Add(p);
         Vfx.Run(game, opts.With(string.Join(',', effects)));
     }
 

@@ -893,5 +893,45 @@
     "caption": "Later in the same run: clocks over the party and the hourglasses."
    }
   ]
+ },
+ {
+  "title": "Bosses cast for real",
+  "shots": [
+   {
+    "file": "shots/2026-12-13-001.webp",
+    "time": "2026-12-13T00:00:00.000Z",
+    "caption": "Boss casts now sit in the enemy list, one bar under each boss, as in game."
+   },
+   {
+    "file": "shots/2026-12-13-002.webp",
+    "time": "2026-12-13T00:01:00.000Z",
+    "caption": "The targeted boss gets a glowing red ring with chevrons instead of a thin line."
+   },
+   {
+    "file": "shots/2026-12-13-003.webp",
+    "time": "2026-12-13T00:02:00.000Z",
+    "caption": "Boss attacks play their own effects now, read from the action timelines: this is Dark Water III."
+   },
+   {
+    "file": "shots/2026-12-13-004.webp",
+    "time": "2026-12-13T00:03:00.000Z",
+    "caption": "Unholy Darkness, the full-party stack, bursting from its target."
+   },
+   {
+    "file": "shots/2026-12-13-005.webp",
+    "time": "2026-12-13T00:04:00.000Z",
+    "caption": "The spell-casting glow every boss shows while casting."
+   },
+   {
+    "file": "shots/2026-12-13-006.webp",
+    "time": "2026-12-13T00:05:00.000Z",
+    "caption": "Omens fade from a faint fill to a bright rim, as the game draws them."
+   },
+   {
+    "file": "shots/2026-12-13-007.webp",
+    "time": "2026-12-13T00:06:00.000Z",
+    "caption": "The Quicken clock tether, brighter now that its glow is no longer clamped away."
+   }
+  ]
  }
 ]

@@ -91,7 +91,11 @@ export class SceneView {
   private readonly tethers = new THREE.Group();
   private readonly eobjs = new THREE.Group();
   private readonly waymarks = new THREE.Group();
-  private readonly effects = new SceneEffects((id) => this.bodyHeight(id));
+  private readonly lastActors = new Map<number, Actor>();
+  private readonly effects = new SceneEffects((id) => this.bodyHeight(id), (id) => {
+    const b = this.lastActors.get(id)?.bnpcBase;
+    return b ? this.models.skeleton(b) : null;
+  });
   private marks: Waymark[] = [];
   private arena: THREE.Object3D | null = null;
   private scenery: THREE.Object3D[] = [];
@@ -307,6 +311,7 @@ export class SceneView {
     scrollMasks(dt);
     for (const a of snap.actors ?? []) {
       live.add(a.id);
+      this.lastActors.set(a.id, a);
       let view = this.actors.get(a.id);
       // The player's job and seat are set when a run starts, after the actor first shows up.
       if (view && view.key !== actorKey(a)) { this.removeActor(a.id, view); view = undefined; }

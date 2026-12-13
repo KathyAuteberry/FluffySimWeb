@@ -21,10 +21,11 @@ static class Bnpc
             var id = uint.Parse(arg);
             if (bases.GetRowOrDefault(id) is not { } bnpc) { Console.WriteLine($"bnpc {id}: no row"); continue; }
             var mc = bnpc.ModelChara.Value;
+            var skl = mc.Type is 2 or 3 ? Prefix(mc.Type, mc.Model) : null;
             // The generic helper body: retail never draws it, the encounter's VFX stand in.
-            if (mc.Type == 3 && mc.Model == 9994) { manifest[id.ToString()] = new(null, bnpc.Scale, mc.Type, true); Console.WriteLine($"bnpc {id}: invisible helper"); continue; }
+            if (mc.Type == 3 && mc.Model == 9994) { manifest[id.ToString()] = new(null, bnpc.Scale, mc.Type, true, Skeleton: skl); Console.WriteLine($"bnpc {id}: invisible helper"); continue; }
             var paths = ModelPaths(mc.Type, mc.Model, mc.Base);
-            if (paths.Count == 0) { Console.WriteLine($"bnpc {id}: ModelChara {bnpc.ModelChara.RowId} type {mc.Type} not supported"); manifest[id.ToString()] = new(null, bnpc.Scale, mc.Type); continue; }
+            if (paths.Count == 0) { Console.WriteLine($"bnpc {id}: ModelChara {bnpc.ModelChara.RowId} type {mc.Type} not supported"); manifest[id.ToString()] = new(null, bnpc.Scale, mc.Type, Skeleton: skl); continue; }
             var glb = new Glb();
             var textures = new Dictionary<string, byte[]?>();
             var meshes = 0;
@@ -35,14 +36,18 @@ static class Bnpc
                 if (MeshExport.Build(game, glb, path, mc.Variant, textures, opts.MaxTexture, bones) is { } mesh) { glb.Node(Path.GetFileNameWithoutExtension(path), mesh, Matrix4x4.Identity, skin?.Item1); meshes++; }
             var casts = new Dictionary<string, string>();
             if (skeleton is not null && skin is { } sk) { AddAnimations(game, glb, mc.Type, mc.Model, skeleton, sk.Item2); AddActionAnimations(game, glb, mc.Type, mc.Model, skeleton, sk.Item2, opts.Actions, casts); }
-            if (meshes == 0) { Console.WriteLine($"bnpc {id}: no model at {paths[0]}"); manifest[id.ToString()] = new(null, bnpc.Scale, mc.Type); continue; }
+            if (meshes == 0) { Console.WriteLine($"bnpc {id}: no model at {paths[0]}"); manifest[id.ToString()] = new(null, bnpc.Scale, mc.Type, Skeleton: skl); continue; }
             var file = $"{id}.glb";
             File.WriteAllBytes(Path.Combine(dir, file), glb.Build());
-            manifest[id.ToString()] = new(file, bnpc.Scale, mc.Type, Casts: casts.Count > 0 ? casts : null);
+            manifest[id.ToString()] = new(file, bnpc.Scale, mc.Type, Casts: casts.Count > 0 ? casts : null, Skeleton: skl);
             Console.WriteLine($"bnpc {id}: {paths[0]} v{mc.Variant} scale {bnpc.Scale} → {file}");
         }
         File.WriteAllText(manifestPath, JsonSerializer.Serialize(manifest, new JsonSerializerOptions { WriteIndented = true }));
     }
+
+    // The skeleton id a [SKL_ID] timeline key resolves with.
+    public static string? SkeletonOf(GameData game, uint bnpcBase)
+        => game.GetExcelSheet<Lumina.Excel.Sheets.BNpcBase>()!.GetRowOrDefault(bnpcBase)?.ModelChara.ValueNullable is { Type: 2 or 3 } mc ? Prefix(mc.Type, mc.Model) : null;
 
     private static string Kind(byte type) => type == 3 ? "monster" : "demihuman";
     private static string Prefix(byte type, ushort model) => $"{(type == 3 ? 'm' : 'd')}{model:D4}";
@@ -99,7 +104,7 @@ static class Bnpc
         }
     }
 
-    public sealed record Entry(string? File, float Scale, byte Type, bool Invisible = false, Dictionary<string, string>? Casts = null);
+    public sealed record Entry(string? File, float Scale, byte Type, bool Invisible = false, Dictionary<string, string>? Casts = null, string? Skeleton = null);
 
     private static List<string> ModelPaths(byte type, ushort model, byte @base) => type switch
     {

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { PacketClient } from './client';
 import type { Actor, Snapshot, Waymark } from './types';
-import { VfxSystem, type Effect } from './vfx';
+import { VfxSystem, type Anchor, type Effect } from './vfx';
 
 const WAYMARK_FILES: Record<string, string> = { A: 'a', B: 'b', C: 'c', D: 'd', One: '1', Two: '2', Three: '3', Four: '4' };
 // The game's waymarks (a glow on the ground, the letter high above it); `?waymarkicons` keeps the
@@ -21,8 +21,14 @@ export class SceneEffects {
   private readonly live = new Map<string, Live>();
   private readonly actors = new Map<number, Actor>();
   private frame = 0;
+  private clock = 0;
+  // Actor → the action whose cast effects already started.
+  private readonly casting = new Map<number, number>();
+  // Timeline effects waiting for their frame.
+  private readonly queued: { at: number; path: string; anchor: Anchor; hold: number }[] = [];
+  private readonly lastSeen = new Map<number, THREE.Vector3>();
 
-  constructor(private readonly bodyHeight: (id: number) => number) {}
+  constructor(private readonly bodyHeight: (id: number) => number, private readonly skeleton: (id: number) => string | null) {}
 
   has(key: string): boolean { return !!this.live.get(key)?.effect; }
 
@@ -42,6 +48,8 @@ export class SceneEffects {
       const lockonPath = lockon ? this.vfx.lockonPath(lockon.id) : null;
       if (lockonPath) this.keep(`lockon:${a.id}:${lockon!.id}`, lockonPath, this.actorAnchor(a.id, headHeight(a)));
     }
+    this.clock += dt;
+    this.actionEffects(snap, client);
     if (WAYMARK_EFFECTS) for (const m of waymarks) {
       const file = WAYMARK_FILES[m.slot];
       if (file) this.keep(`waymark:${m.slot}:${m.x}:${m.z}`, `vfx/common/eff/fld_mark_${file}0f.avfx`, fixed(m.x, m.y, m.z, 0));
@@ -60,6 +68,62 @@ export class SceneEffects {
     }
     this.frame++;
     this.vfx.update(dt, camera);
+  }
+
+  // What the game's action timelines start: the cast effect for as long as the cast bar runs,
+  // the cast timeline once when it begins, and when the action resolves the release timeline on
+  // the caster (its goal the target or the target spot) and the hit timeline on every target.
+  private actionEffects(snap: Snapshot, client: PacketClient | undefined): void {
+    for (const a of snap.actors ?? []) {
+      this.lastSeen.set(a.id, (this.lastSeen.get(a.id) ?? new THREE.Vector3()).set(a.x, a.y, a.z));
+      const fx = a.cast ? this.vfx.action(a.cast.action) : null;
+      if (!a.cast || !fx) { this.casting.delete(a.id); continue; }
+      if (fx.castVfx) this.keep(`cast:${a.id}:${a.cast.action}`, fx.castVfx, this.actorAnchor(a.id, 0));
+      if (this.casting.get(a.id) === a.cast.action) continue;
+      this.casting.set(a.id, a.cast.action);
+      this.queueTimeline(fx.cast, a.id, this.follow(a.id), a.cast.target && a.cast.target !== a.id ? this.follow(a.cast.target) : undefined);
+    }
+    while (client?.fired.length) {
+      const f = client.fired.shift()!;
+      const fx = this.vfx.action(f.action);
+      if (!fx) continue;
+      const spot = f.x || f.y || f.z ? new THREE.Vector3(f.x, f.y, f.z) : null;
+      const goal = f.target ? this.follow(f.target) : spot ? (out: THREE.Vector3) => out.copy(spot) : undefined;
+      this.queueTimeline(fx.release, f.actor, this.follow(f.actor), goal, f.target ?? f.actor);
+      for (const t of f.targets) this.queueTimeline(fx.hit, t, this.follow(t), this.follow(f.actor), f.actor);
+    }
+    for (let i = this.queued.length - 1; i >= 0; i--) {
+      const q = this.queued[i];
+      if (q.at > this.clock) continue;
+      this.queued.splice(i, 1);
+      void this.vfx.oneShot(q.path, q.anchor, q.hold);
+    }
+  }
+
+  private queueTimeline(key: string | undefined, owner: number, position: (out: THREE.Vector3) => THREE.Vector3 | null,
+    target?: (out: THREE.Vector3) => THREE.Vector3 | null, targetId?: number): void {
+    for (const e of this.vfx.timeline(key, this.skeleton(owner))) {
+      if (!e.path.endsWith('.avfx')) continue;
+      const scale = e.scale.some((v) => v !== 1) ? new THREE.Vector3(e.scale[0], e.scale[1], e.scale[2]) : undefined;
+      const anchor: Anchor = {
+        position: (out) => position(out) ?? out,
+        rotation: () => this.actors.get(owner)?.rot ?? 0,
+        scale,
+        target: target ? (out) => target(out) : undefined,
+        bodyHeight: (onTarget) => this.bodyHeight(onTarget && targetId !== undefined ? targetId : owner),
+      };
+      this.queued.push({ at: this.clock + e.time / 30, path: e.path, anchor, hold: Math.max(e.duration, 1) / 30 });
+    }
+  }
+
+  // Where an actor stands, or last stood once it is gone.
+  private follow(id: number) {
+    return (out: THREE.Vector3): THREE.Vector3 | null => {
+      const a = this.actors.get(id);
+      if (a) return out.set(a.x, a.y, a.z);
+      const last = this.lastSeen.get(id);
+      return last ? out.copy(last) : null;
+    };
   }
 
   // A cast's telegraph, scaled as the client scales it: rectangles by half width × length,
@@ -94,6 +158,8 @@ export class SceneEffects {
   }
 
   clear(): void {
+    this.queued.length = 0;
+    this.casting.clear();
     for (const l of this.live.values()) if (l.effect) this.vfx.remove(l.effect);
     this.live.clear();
   }

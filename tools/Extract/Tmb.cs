@@ -1,0 +1,87 @@
+using System.Buffers.Binary;
+using System.Text;
+using System.Text.Json;
+using Lumina;
+
+// Action timelines (TMB): the effects an action starts when its cast begins, when it is released
+// and where it hits. Writes vfx/actions.json (action → cast effect and timeline keys) and
+// vfx/tmb.json (timeline file → its C012 effect entries), and returns the effect files they name.
+static class Tmb
+{
+    // A C012 entry: the effect starts at Time (frames at 30/s, UNVERIFIED) and is held Duration frames.
+    // Bind origin: 0 default, 1 caster, 2 target. Bind point -1 is the actor's own root.
+    public sealed record Fx(int Time, int Duration, string Path, int Origin, int Bind, int Origin2, int Bind2, float[] Scale, float[] Rotation, float[] Position);
+
+    public sealed record ActionFx(string? CastVfx, string? Cast, string? Release, string? Hit);
+
+    public static List<Fx> Read(byte[] d)
+    {
+        var list = new List<Fx>();
+        var end = Math.Min(d.Length, BinaryPrimitives.ReadInt32LittleEndian(d.AsSpan(4)));
+        for (var at = 12; at + 8 <= end;)
+        {
+            var magic = Encoding.ASCII.GetString(d, at, 4);
+            var size = BinaryPrimitives.ReadInt32LittleEndian(d.AsSpan(at + 4));
+            if (size <= 0) break;
+            if (magic == "C012" && size >= 0x48)
+            {
+                int I(int o) => BinaryPrimitives.ReadInt32LittleEndian(d.AsSpan(at + o));
+                short H(int o) => BinaryPrimitives.ReadInt16LittleEndian(d.AsSpan(at + o));
+                list.Add(new Fx(H(10), I(12), Str(d, at + 8 + I(20)), (sbyte)d[at + 24], H(26), (sbyte)d[at + 28], H(30),
+                    Floats(d, at, 32, 1), Floats(d, at, 40, 0), Floats(d, at, 48, 0)));
+            }
+            at += size;
+        }
+        return list;
+    }
+
+    private static string Str(byte[] d, int at)
+    {
+        var e = at;
+        while (e < d.Length && d[e] != 0) e++;
+        return Encoding.UTF8.GetString(d, at, e - at);
+    }
+
+    private static float[] Floats(byte[] d, int item, int field, float fallback)
+    {
+        var off = BinaryPrimitives.ReadInt32LittleEndian(d.AsSpan(item + field));
+        var count = BinaryPrimitives.ReadInt32LittleEndian(d.AsSpan(item + field + 4));
+        if (count != 3 || off == 0) return [fallback, fallback, fallback];
+        return Enumerable.Range(0, 3).Select(i => MathF.Round(BinaryPrimitives.ReadSingleLittleEndian(d.AsSpan(item + 8 + off + i * 4)), 4)).ToArray();
+    }
+
+    public static IEnumerable<string> Run(GameData game, Options opts, IEnumerable<uint> actions, IEnumerable<string> skeletons)
+    {
+        var sheet = game.GetExcelSheet<Lumina.Excel.Sheets.Action>()!;
+        var table = new SortedDictionary<string, ActionFx>();
+        var keys = new SortedSet<string>();
+        foreach (var id in actions)
+        {
+            if (sheet.GetRowOrDefault(id) is not { } a) continue;
+            var cast = a.AnimationStart.ValueNullable?.Name.ValueNullable?.Key.ToString();
+            var castVfx = a.VFX.ValueNullable?.VFX.ValueNullable?.Location.ToString();
+            var release = a.AnimationEnd.ValueNullable?.Key.ToString();
+            var hit = a.ActionTimelineHit.ValueNullable?.Key.ToString();
+            var fx = new ActionFx(string.IsNullOrEmpty(castVfx) ? null : Vfx.CommonPath(castVfx), Blank(cast), Blank(release), Blank(hit));
+            table[id.ToString()] = fx;
+            foreach (var k in new[] { fx.Cast, fx.Release, fx.Hit }) if (k is not null) keys.Add(k);
+        }
+        var files = new SortedDictionary<string, List<Fx>>();
+        foreach (var key in keys)
+            foreach (var path in key.Contains("[SKL_ID]") ? skeletons.Select(s => TmbPath(key, s)) : [TmbPath(key, "")])
+                if (game.GetFile(path) is { } f)
+                    try { if (Read(f.Data) is { Count: > 0 } list) files[path] = list; }
+                    catch (Exception e) { Console.Error.WriteLine($"  tmb {path}: {e.Message}"); }
+        var dir = Path.Combine(opts.Out, "vfx");
+        Directory.CreateDirectory(dir);
+        var json = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull };
+        File.WriteAllText(Path.Combine(dir, "actions.json"), JsonSerializer.Serialize(table, json));
+        File.WriteAllText(Path.Combine(dir, "tmb.json"), JsonSerializer.Serialize(files, json));
+        Console.WriteLine($"tmb: {table.Count} actions, {files.Count} timelines with effects");
+        return table.Values.Select(v => v.CastVfx).OfType<string>().Concat(files.Values.SelectMany(l => l.Select(x => x.Path))).Where(p => p.EndsWith(".avfx")).Distinct();
+    }
+
+    public static string TmbPath(string key, string skeleton) => $"chara/action/{key.Replace("[SKL_ID]", skeleton)}.tmb";
+
+    private static string? Blank(string? s) => string.IsNullOrEmpty(s) ? null : s;
+}
