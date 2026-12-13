@@ -89,7 +89,6 @@ export class SceneView {
   private readonly castOmens = new Map<number, KeyedView>();
   private readonly vfxOmens = new Map<string, KeyedView>();
   private readonly tethers = new THREE.Group();
-  private readonly eobjs = new THREE.Group();
   private readonly waymarks = new THREE.Group();
   private readonly lastActors = new Map<number, Actor>();
   private readonly effects = new SceneEffects((id) => this.bodyHeight(id), (id) => {
@@ -120,7 +119,7 @@ export class SceneView {
     const hemi = new THREE.HemisphereLight(0xfff6ee, 0x403838, 3);
     const sun = new THREE.DirectionalLight(0xffffff, 1.2);
     sun.position.set(30, 60, 20);
-    this.scene.add(hemi, sun, this.cameraLight, this.cameraLight.target, this.tethers, this.eobjs, this.waymarks, this.effects.vfx.group);
+    this.scene.add(hemi, sun, this.cameraLight, this.cameraLight.target, this.tethers, this.waymarks, this.effects.vfx.group);
     this.resize();
     window.addEventListener('resize', () => this.resize());
   }
@@ -337,7 +336,6 @@ export class SceneView {
     // The game's own ground markers replace the icon stand-ins once they load.
     this.waymarks.visible = !this.marks.some((m) => this.effects.has(`waymark:${m.slot}:${m.x}:${m.z}`));
     this.updateTethers(snap, client);
-    this.updateEventObjects(snap);
     this.updateLabels(snap, focus, client);
   }
 
@@ -499,16 +497,7 @@ export class SceneView {
     }
   }
 
-  private updateEventObjects(snap: Snapshot): void {
-    this.eobjs.children.forEach((c) => disposeGroup(c));
-    this.eobjs.clear();
-    for (const o of snap.eobjs ?? []) {
-      if (o.hidden) continue;
-      const m = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 0.08, 24), new THREE.MeshStandardMaterial({ color: 0x55c8ff, emissive: 0x114466, transparent: true, opacity: 0.75 }));
-      m.position.set(o.x, o.y + 0.04, o.z);
-      this.eobjs.add(m);
-    }
-  }
+
 
   private updateLabels(snap: Snapshot, focus: number | null, client?: PacketClient): void {
     const w = this.canvas.clientWidth, h = this.canvas.clientHeight;

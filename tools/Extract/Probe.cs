@@ -57,6 +57,7 @@ static class SgbTree
             {
                 Lumina.Data.Parsing.Layer.LayerCommon.BGInstanceObject b => b.AssetPath,
                 Lumina.Data.Parsing.Layer.LayerCommon.SharedGroupInstanceObject s => s.AssetPath,
+                Lumina.Data.Parsing.Layer.LayerCommon.VFXInstanceObject v => $"{v.AssetPath} scale={o.Transform.Scale.X:0.##}",
                 _ => "",
             };
             Console.WriteLine($"{new string(' ', depth * 2)}{o.AssetType} id={o.InstanceId:X} {asset}");

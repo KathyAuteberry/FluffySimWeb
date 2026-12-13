@@ -941,6 +941,11 @@
     "file": "shots/2026-12-13-009.webp",
     "time": "2026-12-13T14:01:00.000Z",
     "caption": "Lettered waymarks get their ground circle, mirrored whole from a quarter-ring texture."
+   },
+   {
+    "file": "shots/2026-12-13-010.webp",
+    "time": "2026-12-13T15:10:00.000Z",
+    "caption": "Release flashes stop after their burst, so the arena stays readable instead of turning white."
    }
   ]
  }

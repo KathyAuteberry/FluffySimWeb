@@ -12,6 +12,7 @@ const OMEN_EFFECTS = !new URLSearchParams(location.search).has('omenshapes');
 const GROUND_SECONDS = 8; // UNVERIFIED: how long a placed ground effect plays before it is let go.
 
 interface Live { effect: Effect | null; pending: boolean; seen: number }
+interface PlacedEffect { path: string; position: number[]; rotation: number[]; scale: number[] }
 
 // Keeps the game's own effects in step with what the sim shows: tethers, effects attached to
 // characters (head markers, status loops, scenario effects), ground effects and waymarks. Anything
@@ -27,8 +28,15 @@ export class SceneEffects {
   // Timeline effects waiting for their frame.
   private readonly queued: { at: number; path: string; anchor: Anchor; hold: number }[] = [];
   private readonly lastSeen = new Map<number, THREE.Vector3>();
+  // EObj row → the effects its shared group places, relative to the object.
+  private eobjEffects = new Map<number, PlacedEffect[]>();
 
-  constructor(private readonly bodyHeight: (id: number) => number, private readonly skeleton: (id: number) => string | null) {}
+  constructor(private readonly bodyHeight: (id: number) => number, private readonly skeleton: (id: number) => string | null) {
+    void fetch(`${import.meta.env.BASE_URL}assets/eobj.json`)
+      .then((r) => (r.ok && (r.headers.get('content-type') ?? '').includes('json') ? r.json() : {}))
+      .then((j: Record<string, PlacedEffect[]>) => { this.eobjEffects = new Map(Object.entries(j).map(([k, v]) => [Number(k), v])); })
+      .catch(() => {});
+  }
 
   has(key: string): boolean { return !!this.live.get(key)?.effect; }
 
@@ -47,6 +55,18 @@ export class SceneEffects {
       const lockon = client?.lockons.get(a.id);
       const lockonPath = lockon ? this.vfx.lockonPath(lockon.id) : null;
       if (lockonPath) this.keep(`lockon:${a.id}:${lockon!.id}`, lockonPath, this.actorAnchor(a.id, headHeight(a)));
+    }
+    for (const o of snap.eobjs ?? []) {
+      if (o.hidden) continue;
+      (this.eobjEffects.get(o.eobj) ?? []).forEach((e, i) => {
+        const turn = new THREE.Quaternion().setFromAxisAngle(UP, o.rot);
+        const at = new THREE.Vector3(e.position[0], e.position[1], e.position[2]).applyQuaternion(turn).add(new THREE.Vector3(o.x, o.y, o.z));
+        this.keep(`eobj:${o.id}:${i}`, e.path, {
+          position: (out: THREE.Vector3) => out.copy(at), rotation: () => 0,
+          orientation: turn.multiply(new THREE.Quaternion(e.rotation[0], e.rotation[1], e.rotation[2], e.rotation[3])),
+          scale: new THREE.Vector3(e.scale[0], e.scale[1], e.scale[2]),
+        });
+      });
     }
     this.clock += dt;
     this.actionEffects(snap, client);
@@ -184,6 +204,8 @@ export class SceneEffects {
     };
   }
 }
+
+const UP = new THREE.Vector3(0, 1, 0);
 
 function fixed(x: number, y: number, z: number, rot: number, scale?: THREE.Vector3) {
   return { position: (out: THREE.Vector3) => out.set(x, y, z), rotation: () => rot, scale };

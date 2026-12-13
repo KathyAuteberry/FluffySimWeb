@@ -12,6 +12,7 @@ using static Lumina.Data.Parsing.Layer.LayerCommon;
 //   extract [--game <sqpack>] [--out <dir>] icons
 //   extract [--game <sqpack>] [--out <dir>] arena <territoryId> [--center x,z] [--radius r] [--layers a,b] [--list]
 //   extract [--game <sqpack>] [--out <dir>] bnpc <BNpcBase id,...>
+//   extract eobj <EObj id,...>   effects of event objects' shared groups
 //   extract [--game <sqpack>] [--out <dir>] human <ClassJob id,...>
 //   extract [--game <sqpack>] [--out <dir>] music <BGM id,...>
 //   extract [--game <sqpack>] [--out <dir>] dump <FluffySim.Dump output dir> [--filter text]
@@ -39,6 +40,7 @@ switch (opts.Command)
     case "bnpc": Bnpc.Run(game, opts); break;
     case "human": Human.Run(game, opts, new Dictionary<uint, Human.Preset>()); break;
     case "vfx": Vfx.Run(game, opts); break;
+    case "eobj": Vfx.Run(game, opts.With(string.Join(',', EObjs.Run(game, opts, opts.Positional.SelectMany(a => a.Split(',')).Select(uint.Parse))))); break;
     case "music": Music.Run(game, opts, opts.Positional.SelectMany(a => a.Split(',')).Select(uint.Parse)); break;
     case "dump": FromDump.Run(game, opts); break;
     case "debug": DebugCmd.Run(game, opts); break;

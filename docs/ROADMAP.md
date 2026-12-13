@@ -17,6 +17,7 @@
 | Music | The phase's BGM, converted by FluffySim's own `ScdOgg`, following the sim's BGM calls; volume in the menu |
 | Waymarks | Placed by the scenario, drawn with the game's waymark effects (letters face the camera, rising squares) |
 | Action effects | Each action's cast glow (ActionCastVFX) and the VFX entries of its cast, release and hit timelines (TMB C012), read by `tools/Extract/Tmb.cs` for the bosses' skeletons |
+| Event objects | `tools/Extract/EObjs.cs` writes the effects each event object's shared group places (`eobj.json`); objects without a shared group, such as the entrance barrier, draw nothing |
 
 ## Known gaps and UNVERIFIED choices
 
