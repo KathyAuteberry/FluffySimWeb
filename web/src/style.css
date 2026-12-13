@@ -5,6 +5,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0d1020; col
 .nameplate { position: absolute; left: 0; top: 0; padding: 1px 6px; font-size: 12px; font-weight: 600; white-space: nowrap;
   text-shadow: 0 0 3px #000, 0 0 2px #000; }
 .nameplate.enemy { color: #ffb1b1; font-size: 13px; }
+.nameplate.targetable { pointer-events: auto; cursor: pointer; }
 .nameplate.party { color: #d8f0ff; }
 .nameplate.focus { color: #fff27a; }
 .nameplate.dead { color: #888; text-decoration: line-through; }

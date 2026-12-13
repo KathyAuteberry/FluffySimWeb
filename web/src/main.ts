@@ -50,7 +50,7 @@ $<HTMLInputElement>('game-folder').addEventListener('change', (e) => {
     if (m.kind === 'done' && m.error) console.error(m.error);
   });
 });
-const targeting = new Targeting($('view'), view.camera, view.scene);
+const targeting = new Targeting($('view'), $('overlay'), view.camera, view.scene);
 const DEFAULT_SCENARIO = 'Crystallize Time';
 
 let sim: Sim | null = null;

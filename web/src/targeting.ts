@@ -13,7 +13,7 @@ export class Targeting {
   private readonly list = document.getElementById('enemy-list')!;
   private down: { x: number; y: number } | null = null;
 
-  constructor(canvas: HTMLElement, private readonly camera: THREE.Camera, scene: THREE.Scene) {
+  constructor(canvas: HTMLElement, overlay: HTMLElement, private readonly camera: THREE.Camera, scene: THREE.Scene) {
     this.ring = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 2.4).rotateX(-Math.PI / 2),
       new THREE.MeshBasicMaterial({ map: ringTexture(), color: 0xff5050, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
     this.ring.renderOrder = 5;
@@ -23,6 +23,10 @@ export class Targeting {
     canvas.addEventListener('pointerup', (e) => {
       if (!this.down || e.button !== 0 || Math.hypot(e.clientX - this.down.x, e.clientY - this.down.y) > 5) return;
       this.id = this.pick(e.clientX, e.clientY, canvas.getBoundingClientRect())?.id ?? null;
+    });
+    overlay.addEventListener('click', (e) => {
+      const id = (e.target as HTMLElement).closest<HTMLElement>('.nameplate.targetable')?.dataset.id;
+      if (id) this.id = Number(id);
     });
     this.list.addEventListener('click', (e) => {
       const id = (e.target as HTMLElement).closest<HTMLElement>('[data-id]')?.dataset.id;
