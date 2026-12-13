@@ -931,6 +931,16 @@
     "file": "shots/2026-12-13-007.webp",
     "time": "2026-12-13T00:06:00.000Z",
     "caption": "The Quicken clock tether, brighter now that its glow is no longer clamped away."
+   },
+   {
+    "file": "shots/2026-12-13-008.webp",
+    "time": "2026-12-13T14:00:00.000Z",
+    "caption": "Numbered waymarks: the rising squares now match the ground square."
+   },
+   {
+    "file": "shots/2026-12-13-009.webp",
+    "time": "2026-12-13T14:01:00.000Z",
+    "caption": "Lettered waymarks get their ground circle, mirrored whole from a quarter-ring texture."
    }
   ]
  }

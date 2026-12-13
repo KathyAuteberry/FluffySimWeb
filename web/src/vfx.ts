@@ -78,9 +78,10 @@ class Vec3Curve {
   constructor(t: Tree | undefined, private readonly fallback: number) {
     this.axes = ['X', 'Y', 'Z'].map((a) => Curve.of(get(t, a)));
     const [from, to] = AXIS_CONNECT[num(t, 'ACT')] ?? AXIS_CONNECT[0];
-    // UNVERIFIED: a connected axis takes the source's curve only when it has none of its own; files
-    // keep stale values in hidden axes too (a return marker's UV scale stores 2, 1 under X→Y).
-    for (const axis of to) this.axes[axis] ??= this.axes[from];
+    // A connected axis takes the source's curve even when it stores its own: files keep stale
+    // values in hidden axes (a round waymark's UV scale stores 2, 1 under X→Y, and only 2, 2
+    // mirrors its quarter-ring texture into a whole circle).
+    for (const axis of to) this.axes[axis] = this.axes[from];
   }
   get empty(): boolean { return this.axes.every((a) => !a); }
   sample(frame: number, out: THREE.Vector3): THREE.Vector3 {
@@ -564,12 +565,13 @@ export class Effect {
     if (pt.material.map && uv) {
       const s = uv.scale.sample(f, v1), o = uv.scroll.sample(f, v2);
       // UNVERIFIED: texture coordinates are scaled and turned about the texture's centre, then
-      // scrolled; it puts both of a circle omen's rings at its edge. three.js turns the other
-      // way: unflipped, a line AoE's glow sat on its centre line instead of its edges.
+      // scrolled; it puts both of a circle omen's rings at its edge. The game's V runs down the
+      // texture and three.js's up, so V scrolls and rotation turn the other way: unflipped, a line
+      // AoE's glow sat on its centre line, and a round waymark's quarter-rings missed its centre.
       const map = pt.material.map;
       map.center.set(0.5, 0.5);
       map.repeat.set(s.x || 1, s.y || 1);
-      map.offset.set(o.x, o.y);
+      map.offset.set(o.x, -o.y);
       map.rotation = -(uv.rot?.value(f) ?? 0);
     }
     const local = def.pos.sample(f, v1).add(pt.origin);
@@ -642,8 +644,9 @@ export class Effect {
       sp.mesh.position.copy(sp.pos);
       if (pt.def.flat) sp.mesh.quaternion.copy(q2);
       else sp.mesh.quaternion.copy(camera.quaternion);
-      const sx = (sd.scaleStart[0] + (sd.scaleEnd[0] - sd.scaleStart[0]) * t) * scale.x * v6.x;
-      const sy = (sd.scaleStart[1] + (sd.scaleEnd[1] - sd.scaleStart[1]) * t) * scale.y * v6.y;
+      // A unit sprite spans 2 m, as a powder particle's quad does.
+      const sx = 2 * (sd.scaleStart[0] + (sd.scaleEnd[0] - sd.scaleStart[0]) * t) * scale.x * v6.x;
+      const sy = 2 * (sd.scaleStart[1] + (sd.scaleEnd[1] - sd.scaleStart[1]) * t) * scale.y * v6.y;
       sp.mesh.scale.set(sx, pt.def.flat ? 1 : sy, pt.def.flat ? sy : 1);
     }
   }
