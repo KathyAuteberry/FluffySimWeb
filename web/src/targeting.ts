@@ -81,7 +81,7 @@ export class Targeting {
       const r = target.role || target.player ? 0.6 : Math.max(0.8, target.radius);
       this.ring.position.set(target.x, target.y + 0.04, target.z);
       this.ring.scale.setScalar(r);
-      this.ring.rotation.y = performance.now() / 4000;
+      this.ring.rotation.y = target.rot;
       (this.ring.material as THREE.MeshBasicMaterial).color.set(target.hostile ? 0xff4a3a : 0x60c0ff);
     }
     this.renderBar(target);
@@ -121,8 +121,8 @@ function distanceToSegment(px: number, py: number, a: { x: number; y: number }, 
   return Math.hypot(px - (a.x + t * dx), py - (a.y + t * dy));
 }
 
-// The game's target circle: a glowing band with three chevrons pointing in, drawn white and
-// tinted by the material colour.
+// The game's target circle: a glowing band with an arrow at the target's front, drawn white and
+// tinted by the material colour. The canvas's bottom edge lies toward +Z, the facing at rotation 0.
 function ringTexture(): THREE.Texture {
   const size = 256, c = document.createElement('canvas');
   c.width = c.height = size;
@@ -136,14 +136,10 @@ function ringTexture(): THREE.Texture {
   g.fillStyle = glow;
   g.fillRect(0, 0, size, size);
   g.fillStyle = '#fff';
-  for (let i = 0; i < 3; i++) {
-    const a = (i * 2 * Math.PI) / 3 - Math.PI / 2;
-    g.save();
-    g.translate(mid + Math.cos(a) * r * 1.02, mid + Math.sin(a) * r * 1.02);
-    g.rotate(a);
-    g.beginPath(); g.moveTo(-10, 0); g.lineTo(10, -11); g.lineTo(6, 0); g.lineTo(10, 11); g.closePath(); g.fill();
-    g.restore();
-  }
+  g.save();
+  g.translate(mid, mid + r * 1.08);
+  g.beginPath(); g.moveTo(0, 18); g.lineTo(-16, -6); g.lineTo(0, 2); g.lineTo(16, -6); g.closePath(); g.fill();
+  g.restore();
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
