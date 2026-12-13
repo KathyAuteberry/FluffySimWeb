@@ -210,7 +210,9 @@ const BIND_POINT_HEIGHT: Record<number, number> = {
   0: 0, 71: 0, 34: 0.03, 35: 0.03, 10: 0.2, 11: 0.2, 31: 0.55, 32: 0.5, 33: 0.5, 77: 0.5, 78: 0.5, 8: 0.6, 9: 0.6,
   30: 0.6, 16: 0.6, 28: 0.75, 29: 0.75, 6: 0.82, 7: 0.82, 1: 0.92, 27: 0.93, 43: 0.93, 44: 0.93, 26: 0.95, 25: 1, 42: 1.1,
 };
-interface BinderDef { start: BinderPoint; goal: BinderPoint }
+// carry: a linear binder's place for its emitters along the line from start (0) to goal (1).
+// UNVERIFIED as read: the Quicken/Slow tethers' clock, at 0.5, hangs halfway along the tether.
+interface BinderDef { start: BinderPoint; goal: BinderPoint; carry: Curve | null }
 
 class EffectDef {
   readonly timelines: TimelineDef[];
@@ -309,7 +311,7 @@ class EffectDef {
         const body = type === 3 ? BIND_POINT_HEIGHT[num(prp, 'BPID', 3)] ?? 0.5 : type === 2 ? 0.5 : 0;
         return { target: num(prp, 'BPT') === 1, body, offset: new Vec3Curve(get(prp, 'Pos'), 0) };
       };
-      return { start: point('PrpS'), goal: point('PrpG') };
+      return { start: point('PrpS'), goal: point('PrpG'), carry: num(b, 'BnVr') === 1 ? Curve.of(get(get<Tree>(b, 'Data'), 'COF')) ?? null : null };
     });
     this.textures = all<string>(root, 'Tex');
     this.modelVertices = [];
@@ -521,8 +523,10 @@ export class Effect {
         else { camera.getWorldPosition(v11).sub(v9); q3.setFromAxisAngle(UP, Math.atan2(v11.x, v11.z)); }
         run.matrix.compose(v9, q3.multiply(run.rotation), v10);
       }
-      if (run.binder && this.binderPoint(run.binder.start, false, f, origin, v7))
+      if (run.binder && this.binderPoint(run.binder.start, false, f, origin, v7)) {
+        if (run.binder.carry && this.anchor.target && this.binderPoint(run.binder.goal, true, f, origin, v12)) v7.lerp(v12, run.binder.carry.value(f));
         run.matrix.setPosition(v8.setFromMatrixPosition(run.matrix).sub(origin).add(v7));
+      }
       if (this.stopped) continue;
       for (let i = run.pending.length - 1; i >= 0; i--) {
         if (run.age < run.pending[i].at) continue;
@@ -900,7 +904,7 @@ function loopFrame(age: number, loop: [number, number]): number {
 
 const UP = new THREE.Vector3(0, 1, 0), ONE = new THREE.Vector3(1, 1, 1);
 const v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), v3 = new THREE.Vector3(), v4 = new THREE.Vector3(), v5 = new THREE.Vector3(), v6 = new THREE.Vector3();
-const v7 = new THREE.Vector3(), v8 = new THREE.Vector3();
+const v7 = new THREE.Vector3(), v8 = new THREE.Vector3(), v12 = new THREE.Vector3();
 const v9 = new THREE.Vector3(), v10 = new THREE.Vector3(), v11 = new THREE.Vector3(), q3 = new THREE.Quaternion();
 // The game names a rotation order by the order the axes apply in; three.js names its matrix
 // product, the reverse. UNVERIFIED: read as applying in the named order.
