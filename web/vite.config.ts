@@ -9,8 +9,9 @@ import { defineConfig } from 'vite';
 // preview or tunnel would serve it. The build copies public itself and leaves it out.
 export default defineConfig({
   server: { port: 5173, fs: { strict: false } },
-  // A Cloudflare quick tunnel (`cloudflared tunnel --url`) to show a built copy to friends.
-  preview: { port: 4173, allowedHosts: ['.trycloudflare.com'] },
+  // A Cloudflare quick tunnel (`cloudflared tunnel --url`) to show a built copy to friends, or
+  // `vite preview --host` for other computers on the home network.
+  preview: { port: 4173, allowedHosts: ['.trycloudflare.com', '.lan'] },
   build: { target: 'es2022', assetsInlineLimit: 0, copyPublicDir: false },
   plugins: [{
     name: 'copy-public-without-game',
