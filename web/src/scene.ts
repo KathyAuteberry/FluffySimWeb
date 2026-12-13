@@ -524,6 +524,7 @@ export class SceneView {
         if (icon) {
           const img = document.createElement('img');
           img.className = 'sign';
+          img.onerror = () => img.remove();
           img.src = icon;
           view.label.prepend(img);
         }

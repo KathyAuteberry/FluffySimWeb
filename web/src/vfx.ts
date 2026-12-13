@@ -140,10 +140,14 @@ function setBlend(m: THREE.MeshBasicMaterial, mode: number): void {
 const enum Kind { Powder = 1, Windmill = 2, Line = 3, Model = 5, Polyline = 6, Quad = 8, Decal = 10, DecalRing = 11, Disc = 12, LightModel = 13, Laser = 14 }
 
 interface DiscDef { angle: number; width: number; inner: number[]; outer: number[] }
+// A model shaded by how squarely it faces the camera: begin colour (RGBA) where it faces the
+// camera, end colour along the silhouette, the falloff an exponent.
+interface FresnelDef { power: number; begin: number[]; end: number[] }
 
 interface ParticleDef {
   kind: number;
   disc: DiscDef | null;
+  fresnel: FresnelDef | null;
   additive: boolean;
   drawMode: number;
   billboard: boolean;
@@ -272,6 +276,7 @@ class EffectDef {
       return {
         kind: num(p, 'PrVT'),
         disc: num(p, 'PrVT') === Kind.Disc ? discOf(data) : null,
+        fresnel: num(p, 'PrVT') === Kind.Model && num(data, 'FrsT') !== 0 ? fresnelOf(data) : null,
         // UNVERIFIED: draw mode 0 blends by alpha, the others add; light models always add (a
         // status clock's dark crystal is a faint glow in game, not an opaque purple ball).
         additive: rmt !== 0 || num(p, 'PrVT') === Kind.LightModel,
@@ -331,6 +336,11 @@ class EffectDef {
       g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
       g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
       g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(v.col), 4));
+      if (v.nrm?.length) {
+        const stride = v.nrm.length / (pos.length / 3), nrm = new Float32Array(pos.length);
+        for (let i = 0; i < pos.length / 3; i++) for (let k = 0; k < 3; k++) nrm[i * 3 + k] = v.nrm[i * stride + k];
+        g.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
+      }
       g.setIndex(idx);
       return g;
     });
@@ -414,11 +424,19 @@ function firstKey(curve: Tree | undefined, fallback: number[]): number[] {
   return k ? k.slice(2) : fallback;
 }
 
+function rgbaOf(data: Tree | undefined, name: string): number[] {
+  const e = get<Tree>(data, name);
+  return [...firstKey(get<Tree>(e, 'RGB'), [1, 1, 1]), firstKey(get<Tree>(e, 'A'), [1, 1, 1])[2]];
+}
+
+// UNVERIFIED: FrC read as the exponent of (1 − facing); the Maelstrom's orbs (begin alpha 0,
+// exponent 5–8) then glow only toward their rims instead of showing as solid white balls.
+function fresnelOf(data: Tree | undefined): FresnelDef {
+  return { power: firstKey(get<Tree>(data, 'FrC'), [0, 0, 1])[2], begin: rgbaOf(data, 'ColB'), end: rgbaOf(data, 'ColE') };
+}
+
 function discOf(data: Tree | undefined): DiscDef {
-  const edge = (name: string) => {
-    const e = get<Tree>(data, name);
-    return [...firstKey(get<Tree>(e, 'RGB'), [1, 1, 1]), firstKey(get<Tree>(e, 'A'), [1, 1, 1])[2]];
-  };
+  const edge = (name: string) => rgbaOf(data, name);
   return { angle: firstKey(get<Tree>(data, 'Ang'), [0, 0, Math.PI * 2])[2], width: firstKey(get<Tree>(data, 'WB'), [0, 0, 1])[2], inner: edge('CEI'), outer: edge('CEO') };
 }
 
@@ -623,6 +641,7 @@ export class Effect {
     const object = this.makeObject(def, material);
     patchMap(material, map && (def.border[0] || def.border[1]) ? def.border : null,
       !!map && this.def.omen && (def.kind === Kind.Decal || def.kind === Kind.DecalRing), !!map && def.colorToAlpha, def.mask >= 0 ? this.def.texture(def.mask) : null);
+    if (def.fresnel && (object as THREE.Mesh).geometry?.getAttribute('normal')) withFresnel(material, def.fresnel);
     object.renderOrder = def.priority; // Higher draw priority draws later, over the rest.
     this.group.add(object);
     const life = def.life >= 0 ? def.life + def.lifeRandom * Math.random() : -1;
@@ -729,7 +748,7 @@ export class Effect {
     while (!this.stopped && pt.age >= pt.nextSprite) {
       for (let i = 0; i < sd.perInterval && sprites.length < sd.count; i++) {
         const pos = new THREE.Vector3((Math.random() * 2 - 1) * sd.area.x, (Math.random() * 2 - 1) * sd.area.y, (Math.random() * 2 - 1) * sd.area.z)
-          .multiply(v6).applyQuaternion(q2).add(world);
+          .multiply(scale).multiply(v6).applyQuaternion(q2).add(world);
         const dir = sd.scatter ? new THREE.Vector3().randomDirection() : new THREE.Vector3(0, 1, 0).applyQuaternion(q2);
         const vel = dir.multiplyScalar((sd.vmin + Math.random() * (sd.vmax - sd.vmin)) * v6.y);
         sprites.push({ pos, vel, age: 0 });
@@ -747,9 +766,11 @@ export class Effect {
       sp.pos.addScaledVector(sp.vel, step);
       const t = sd.life > 0 ? Math.min(1, sp.age / sd.life) : 0;
       const c = simpleColor(sd, sp.age, c2);
-      // A unit sprite spans 2 m, as a powder particle's quad does.
-      const sx = 2 * (sd.scaleStart[0] + (sd.scaleEnd[0] - sd.scaleStart[0]) * t) * scale.x * v6.x;
-      const sy = 2 * (sd.scaleStart[1] + (sd.scaleEnd[1] - sd.scaleStart[1]) * t) * scale.y * v6.y;
+      // A unit sprite spans 2 m, as a powder particle's quad does. UNVERIFIED: the particle's own
+      // scale spreads the sprites' create area instead of sizing them; multiplied in, the fragment
+      // of fate's 8→44 scale made its smoke sprites hundreds of metres wide.
+      const sx = 2 * (sd.scaleStart[0] + (sd.scaleEnd[0] - sd.scaleStart[0]) * t) * v6.x;
+      const sy = 2 * (sd.scaleStart[1] + (sd.scaleEnd[1] - sd.scaleStart[1]) * t) * v6.y;
       v9.set(sx, pt.def.flat ? 1 : sy, pt.def.flat ? sy : 1);
       m1.compose(sp.pos, facing, v9);
       mesh.setMatrixAt(n, m1);
@@ -811,6 +832,22 @@ function strip(rows: number): THREE.BufferGeometry {
   g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
   g.setIndex(idx);
   return g;
+}
+
+function withFresnel(material: THREE.MeshBasicMaterial, f: FresnelDef): void {
+  const before = material.onBeforeCompile.bind(material);
+  const key = material.customProgramCacheKey.bind(material);
+  material.onBeforeCompile = (shader, renderer) => {
+    before(shader, renderer);
+    shader.uniforms.frPower = { value: f.power };
+    shader.uniforms.frBegin = { value: new THREE.Vector4(...f.begin) };
+    shader.uniforms.frEnd = { value: new THREE.Vector4(...f.end) };
+    shader.vertexShader = `varying vec3 vFrNormal;\nvarying vec3 vFrView;\n${shader.vertexShader}`
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvFrNormal = normalize(normalMatrix * normal);\nvFrView = -mvPosition.xyz;');
+    shader.fragmentShader = `uniform float frPower;\nuniform vec4 frBegin;\nuniform vec4 frEnd;\nvarying vec3 vFrNormal;\nvarying vec3 vFrView;\n${shader.fragmentShader}`
+      .replace('#include <alphatest_fragment>', 'float facing = abs(dot(normalize(vFrNormal), normalize(vFrView)));\ndiffuseColor *= mix(frBegin, frEnd, pow(1.0 - facing, frPower));\n#include <alphatest_fragment>');
+  };
+  material.customProgramCacheKey = () => `${key()}|fresnel`;
 }
 
 // Fades each instanced sprite by its own alpha, on top of whatever patchMap already does.
