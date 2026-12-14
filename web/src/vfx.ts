@@ -13,6 +13,7 @@ const FPS = 30; // UNVERIFIED: AVFX frames per second.
 // Viewer aid: draw only these particle indices.
 export const debug: { only: Set<number> | null } = { only: null };
 const MAX_PARTICLES = 160;
+const MAX_RUNS = 64;
 
 function get<T = unknown>(t: Tree | undefined, name: string): T | undefined {
   if (!t) return undefined;
@@ -420,6 +421,8 @@ interface EmitterRun {
   done: boolean;
   emissions: number;
   pending: { def: ParticleDef; at: number; point?: number }[];
+  // A child emitter rides its parent, from one of the parent model's emit points.
+  parent?: { run: EmitterRun; at: THREE.Vector3 };
 }
 
 // A curve's first value: a disc's shape and colours are read as constants. Keys are
@@ -537,7 +540,8 @@ export class Effect {
       const f = loopFrame(run.age, run.def.loop);
       const p = run.def.pos.sample(f, v1), r = run.def.rot.sample(f, v2), s = run.def.scl.sample(f, v3);
       run.rotation.setFromEuler(e1.set(r.x, r.y, r.z, run.def.order));
-      run.matrix.compose(p, run.rotation, s).premultiply(ownerMatrix);
+      run.matrix.compose(p, run.rotation, s)
+        .premultiply(run.parent ? m1.copy(run.parent.run.matrix).multiply(m2.makeTranslation(run.parent.at)) : ownerMatrix);
       // UNVERIFIED: a facing emitter keeps its own rotation inside the turn toward the camera,
       // which replaces its owner's (a waymark's letter always shows its face).
       if (run.def.facing) {
@@ -562,6 +566,8 @@ export class Effect {
         run.next = interval > 0 ? run.next + interval : Infinity;
       }
     }
+
+    for (let i = this.runs.length - 1; i >= 0; i--) if (this.runs[i].done && this.runs[i].parent) this.runs.splice(i, 1);
 
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const pt = this.particles[i];
@@ -621,6 +627,17 @@ export class Effect {
         else run.pending.push({ def, at: run.age + item.delay });
       }
     }
+    // UNVERIFIED: a model emitter hands its count of child emitters to its emit points in turn:
+    // an exaline omen's 7 chevron columns come from a count of 7 on a model with 7 points.
+    const points = run.def.kind === 5 && run.def.model >= 0 ? this.def.emitPoints[run.def.model]?.length / 6 || 0 : 0;
+    for (const item of run.def.emitters) {
+      const def = this.def.emitters[item.target];
+      if (!item.enabled || !def || Math.random() * 100 >= item.probability) continue;
+      for (let n = 0; n < count && this.runs.length < MAX_RUNS; n++) {
+        const at = points ? new THREE.Vector3().fromArray(this.def.emitPoints[run.def.model], (n % points) * 6) : new THREE.Vector3();
+        this.runs.push({ def, age: 0, life: def.life, next: 0, matrix: new THREE.Matrix4(), rotation: new THREE.Quaternion(), binder: null, done: false, emissions: 0, pending: [], parent: { run, at } });
+      }
+    }
   }
 
   private spawn(def: ParticleDef, run: EmitterRun, frame: number, point?: number): void {
@@ -637,7 +654,9 @@ export class Effect {
     }
     const map = this.def.texture(def.texture);
     if (map) { map.wrapS = def.wrap[0]; map.wrapT = def.wrap[1]; }
-    const mask = def.mask >= 0 ? this.def.texture(def.mask) : null;
+    // A distortion map in the mask's slot bends the colour texture rather than cutting it: read
+    // as a mask, it left a Tidal Light wall almost invisible. UNVERIFIED, like the TC1 case.
+    const mask = def.mask >= 0 && !/\/dist_[^/]*$/.test(this.def.textures[def.mask] ?? '') ? this.def.texture(def.mask) : null;
     if (mask) { mask.wrapS = def.maskWrap[0]; mask.wrapT = def.maskWrap[1]; }
     const material = new THREE.MeshBasicMaterial({
       map, transparent: true, depthWrite: false, depthTest: def.depthTest,
@@ -970,7 +989,7 @@ const QUAD_BASE: (THREE.Quaternion | null)[] = [
   null,
 ];
 const q1 = new THREE.Quaternion(), q2 = new THREE.Quaternion(), e1 = new THREE.Euler(), c1 = new THREE.Vector4();
-const c2 = new THREE.Vector4(), col = new THREE.Color(), m1 = new THREE.Matrix4();
+const c2 = new THREE.Vector4(), col = new THREE.Color(), m1 = new THREE.Matrix4(), m2 = new THREE.Matrix4();
 
 // Loads effect files once and runs every live effect each frame.
 export class VfxSystem {
