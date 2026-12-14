@@ -117,7 +117,10 @@ export class SceneEffects {
       const fx = this.vfx.action(f.action);
       if (!fx) continue;
       const spot = f.x || f.y || f.z ? new THREE.Vector3(f.x, f.y, f.z) : null;
-      const goal = f.target ? this.follow(f.target) : spot ? (out: THREE.Vector3) => out.copy(spot) : undefined;
+      // A release's goal stays where its target stood when the action landed: the donut that
+      // follows a dragon head's pop binds to the player who hugged it, and in game it stays put
+      // while that player walks off.
+      const goal = f.target ? this.rooted(f.target) : spot ? (out: THREE.Vector3) => out.copy(spot) : undefined;
       this.queueTimeline(fx.release, f.actor, this.follow(f.actor), goal, f.target ?? f.actor);
       for (const t of f.targets) this.queueTimeline(fx.hit, t, this.follow(t), this.follow(f.actor), f.actor);
     }
@@ -143,6 +146,12 @@ export class SceneEffects {
       };
       this.queued.push({ at: this.clock + e.time / 30, path: e.path, anchor, hold: Math.max(e.duration, 1) / 30 });
     }
+  }
+
+  // Where an actor stands now, held there.
+  private rooted(id: number) {
+    const at = this.follow(id)(new THREE.Vector3());
+    return (out: THREE.Vector3): THREE.Vector3 | null => (at ? out.copy(at) : null);
   }
 
   // Where an actor stands, or last stood once it is gone.
