@@ -100,6 +100,18 @@ combine flags `TCCT`/`TCAT`, `Data`) reads `web/public/assets/vfx/**/<name>.json
   the fragment of fate's arena-wide burst, so powder stays in metres. The game's Rewind drop
   shows vertical light shafts ours lacks, and at t≈45 ours draws a white band across the arena
   where the game shows a yellow wall at its north edge.
+- A release's goal is held where its target stood when the action landed (`effects.ts`): the
+  donut after a dragon head's pop (helpers on the pop spots, t≈25.9, `n4gc_b_g12t0k1`) binds to
+  the player who hugged the head and had followed them; in game it stays on the ground. Hit
+  timelines still follow their target, with no evidence either way.
+- Matching method: the in-app browser throttles a covered window to a few frames a second. Drive
+  `main.ts`'s loop by hand instead: hold its `requestAnimationFrame` callbacks, call them with a
+  clock advanced 1/30 s each, pin `view.clock.getDelta` to 1/30, and yield to the event loop every
+  couple of frames so effect files still load on time. Pair shots with the game recording at
+  game time = video − 4.45 s, with the camera pinned on the arena centre.
+- Next, by size of the gap: the radial screen blur at the big hits (t≈12, 17, 25, 30); the Rewind
+  drop's light shafts (t≈29); the white band at t≈45 where the game has a yellow wall; the clock
+  tether's brightness; the Spell-in-Waiting marker's orange.
 - Joyless Dragonsong has no extracted effect; the fragment of fate needs a human model builder.
 
 **Rules:**
