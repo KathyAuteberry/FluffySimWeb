@@ -20,12 +20,14 @@ using static Lumina.Data.Parsing.Layer.LayerCommon;
 //   extract probe <TypeSuffix>...
 //   extract pbd <race> <ancestor race>...   how well a race deformer fits ancestors' bodies
 //   extract mtrl <material path>...   shader, textures and constants
+//   extract tex <out dir> <texture path>...   a texture as PNG
 
 if (args.Length > 1 && args[0] == "sheet") { SheetDump.Run(new GameData(Options.Parse([]).Game, new LuminaOptions { PanicOnSheetChecksumMismatch = false }), args[1], args.Length > 2 ? uint.Parse(args[2]) : null); return 0; }
 if (args.Length > 1 && args[0] == "sgb") { SgbTree.Run(new GameData(Options.Parse([]).Game, new LuminaOptions { PanicOnSheetChecksumMismatch = false }), args[1]); return 0; }
 if (args.Length > 2 && args[0] == "save") { var g = new GameData(Options.Parse([]).Game, new LuminaOptions { PanicOnSheetChecksumMismatch = false }); foreach (var p in args[2..]) { var f = g.GetFile(p); if (f is null) { Console.WriteLine($"missing {p}"); continue; } File.WriteAllBytes(Path.Combine(args[1], Path.GetFileName(p)), f.Data); } return 0; }
 if (args.Length > 1 && args[0] == "mdl") { MdlProbe.Run(new GameData(Options.Parse([]).Game, new LuminaOptions { PanicOnSheetChecksumMismatch = false }), args[1]); return 0; }
 if (args.Length > 1 && args[0] == "mtrl") { var g = new GameData(Options.Parse([]).Game, new LuminaOptions { PanicOnSheetChecksumMismatch = false }); foreach (var p in args[1..]) { if (g.GetFile(p) is not { } mf) { Console.WriteLine($"missing {p}"); continue; } var m = Materials.Parse(mf.Data); Console.WriteLine($"{p}: {m.Shader} [{string.Join(", ", m.Textures)}]"); var lm = g.GetFile<Lumina.Data.Files.MtrlFile>(p)!; foreach (var c in lm.Constants) Console.WriteLine($"    {c.ConstantId:X8} = {string.Join(", ", lm.ShaderValues.Skip(c.ValueOffset / 4).Take(c.ValueSize / 4).Select(v => v.ToString("0.###")))}"); Console.WriteLine("    keys " + string.Join(" ", lm.ShaderKeys.Select(k => $"{k.Category:X8}={k.Value:X8}"))); } return 0; }
+if (args.Length > 2 && args[0] == "tex") { var g = new GameData(Options.Parse([]).Game, new LuminaOptions { PanicOnSheetChecksumMismatch = false }); foreach (var p in args[2..]) { if (g.GetFile<TexFile>(p) is not { } t) { Console.WriteLine($"missing {p}"); continue; } File.WriteAllBytes(Path.Combine(args[1], Path.GetFileNameWithoutExtension(p) + ".png"), Png.FromBgra(t.ImageData, t.Header.Width, t.Header.Height)); } return 0; }
 if (args.Length > 2 && args[0] == "pbd") { PbdProbe.Run(new GameData(Options.Parse([]).Game, new LuminaOptions { PanicOnSheetChecksumMismatch = false }), int.Parse(args[1]), args[2..].Select(int.Parse).ToArray()); return 0; }
 if (args.Length > 1 && args[0] == "lights") { Lights.Run(new GameData(Options.Parse([]).Game, new LuminaOptions { PanicOnSheetChecksumMismatch = false }), args[1..]); return 0; }
 if (args.Length > 0 && args[0] == "probe") { foreach (var a in args.Skip(1)) Probe.Dump(a); return 0; }

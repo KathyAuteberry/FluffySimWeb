@@ -23,10 +23,14 @@ export interface MoveInput {
 
 const STORAGE_KEY = 'fsw.movement';
 
+// The game's own camera stops at 20 m. Further out, effects built to be seen from inside the arena
+// show their backs: the Oracle's dark sphere under the floor, for one.
+const MAX_DISTANCE = 20;
+
 export class Controls {
   yaw = Math.PI;      // camera sits south of the player, looking north
   pitch = 0.75;
-  distance = 24;
+  distance = MAX_DISTANCE;
   movementType: MovementType;
   private readonly keys = new Set<string>();
   private buttons = 0;
@@ -54,7 +58,7 @@ export class Controls {
       this.lastX = e.clientX; this.lastY = e.clientY;
     });
     element.addEventListener('wheel', (e) => {
-      this.distance = THREE.MathUtils.clamp(this.distance * Math.exp(e.deltaY * 0.001), 3, 60);
+      this.distance = THREE.MathUtils.clamp(this.distance * Math.exp(e.deltaY * 0.001), 3, MAX_DISTANCE);
       e.preventDefault();
     }, { passive: false });
     window.addEventListener('keydown', (e) => {

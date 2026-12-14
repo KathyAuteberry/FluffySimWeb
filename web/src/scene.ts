@@ -51,14 +51,24 @@ class ActorAnimation {
     this.current = null;
   }
 
+  // A cast loop's start and loop clips. UNVERIFIED: a skeleton without "_sp_<x>_1"/"_2lp" plays
+  // "_show_sp_<x>_start"/"_loop" (the Usurper carries only those for loop a, which most of its
+  // casts name).
+  private castClips(cast: string): [string | null, string | null] {
+    if (this.clip(`_sp_${cast}_1`) || this.clip(`_sp_${cast}_2lp`))
+      return [this.clip(`_sp_${cast}_1`) ? `_sp_${cast}_1` : null, this.clip(`_sp_${cast}_2lp`) ? `_sp_${cast}_2lp` : null];
+    return [this.clip(`_show_sp_${cast}_start`) ? `_show_sp_${cast}_start` : null, this.clip(`_show_sp_${cast}_loop`) ? `_show_sp_${cast}_loop` : null];
+  }
+
   update(dead: boolean, moving: boolean, dt: number, cast: string | null): void {
+    const [start, loop] = cast ? this.castClips(cast) : [null, null];
     if (!cast) this.castStage = null;
-    else if (!this.castStage && !this.oneShot) this.castStage = this.clip(`_sp_${cast}_1`) ? 'start' : 'loop';
+    else if (!this.castStage && !this.oneShot) this.castStage = start ? 'start' : 'loop';
     let want: string, once = false;
     if (dead) { want = '_ded'; once = true; }
     else if (this.oneShot) { want = this.oneShot; once = true; }
-    else if (cast && this.castStage === 'start') { want = `_sp_${cast}_1`; once = true; }
-    else if (cast && this.clip(`_sp_${cast}_2lp`)) want = `_sp_${cast}_2lp`;
+    else if (start && this.castStage === 'start') { want = start; once = true; }
+    else if (loop) want = loop;
     else want = moving ? '_02f_lp0' : '_id0';
     if (want !== this.current) {
       this.current = want;
@@ -314,6 +324,7 @@ export class SceneView {
     const live = new Set<number>();
     const dt = Math.min(this.clock.getDelta(), 0.1) * (snap.paused ? 0 : 1);
     scrollMasks(dt);
+    if (snap.t !== undefined) tintSkies(snap.t);
     for (const a of snap.actors ?? []) {
       live.add(a.id);
       this.lastActors.set(a.id, a);
@@ -641,6 +652,18 @@ function scrollMasks(dt: number): void {
   for (const s of scrolling) { s.texture.offset.x = (s.texture.offset.x + s.u * dt) % 1; s.texture.offset.y = (s.texture.offset.y + s.v * dt) % 1; }
 }
 
+// The space dome's grey clouds take a colour that steps round the hue circle every 2 s, flaring
+// and fading within each step: cyan from 3.1 s into the scenario, then blue, magenta, red, yellow,
+// green. UNVERIFIED: read off one recording of Crystallize Time; what drives it in the game (the
+// weather's environment set, most likely) is not extracted.
+const skies: THREE.MeshBasicMaterial[] = [];
+function tintSkies(t: number): void {
+  const step = Math.floor((t - 3.1) / 2);
+  const hue = (((180 + 60 * step) % 360) + 360) % 360 / 360;
+  const fade = 0.25 * Math.exp(-1.27 * (t - 3.1 - 2 * step - 0.5));
+  for (const sky of skies) sky.color.setHSL(hue, 1, 0.5).multiplyScalar(fade);
+}
+
 function shadeAsGame(material: THREE.Material): THREE.Material {
   const data = material.userData as { shader?: string; diffuse?: number[]; emissive?: number[]; color?: number[]; scroll1?: number[] };
   if (!(material instanceof THREE.MeshStandardMaterial) || !data.shader) return material;
@@ -665,9 +688,30 @@ function shadeAsGame(material: THREE.Material): THREE.Material {
     material.dispose();
     return glow;
   }
-  // bg.shpk's emissive colour is not drawn as a glow: lit that way the floors come out far
-  // brighter and greener than retail.
+  // A piece with no diffuse colour but an emissive one shows its texture as light: the space
+  // dome around the arena is drawn this way, and lit it came out black.
+  const dark = data.diffuse && Math.max(...data.diffuse) === 0;
+  if (dark && data.emissive && Math.max(...data.emissive) > 0 && material.map && !material.emissiveMap) {
+    const glow = new THREE.Color(...rgb(data.emissive));
+    const sky = new THREE.MeshBasicMaterial({
+      name: material.name, map: material.map, side: material.side, fog: false,
+      color: glow.multiplyScalar(1 / Math.max(1, glow.r, glow.g, glow.b)),
+    });
+    sky.userData = material.userData;
+    skies.push(sky);
+    material.dispose();
+    return sky;
+  }
+  // bg.shpk's emissive colour glows only through its mask (the extractor writes it as the
+  // emissive map): unmasked, the floors came out far brighter and greener than retail.
   if (data.diffuse) material.color.multiply(new THREE.Color(...rgb(data.diffuse)));
+  if (material.emissiveMap && data.emissive) {
+    material.emissiveMap.colorSpace = THREE.NoColorSpace;
+    // The constant is HDR (an hourglass's is 36, 16, 64): clamped per channel it went white, so
+    // it is scaled to keep its hue. UNVERIFIED: full brightness at the brightest channel.
+    const glow = new THREE.Color(...rgb(data.emissive));
+    material.emissive.copy(glow).multiplyScalar(1 / Math.max(1, glow.r, glow.g, glow.b));
+  } else material.emissive.setRGB(0, 0, 0);
   return material;
 }
 
