@@ -14,11 +14,30 @@ static class Tmb
 
     public sealed record ActionFx(string? CastVfx, string? Cast, string? Release, string? Hit);
 
-    public static List<Fx> Read(byte[] d)
+    public static List<Fx> Read(byte[] d) => Read(d, 0);
+
+    // A PAP's animations each carry their own timeline (a TMLB after the Havok data), in the
+    // order of the PAP's animation list.
+    public static List<List<Fx>> FromPap(byte[] pap)
+    {
+        var count = BinaryPrimitives.ReadUInt16LittleEndian(pap.AsSpan(0x08));
+        var list = new List<List<Fx>>();
+        var at = BinaryPrimitives.ReadInt32LittleEndian(pap.AsSpan(0x16));
+        while (list.Count < count && at + 8 <= pap.Length)
+        {
+            at = pap.AsSpan(at).IndexOf("TMLB"u8) is var k and >= 0 ? at + k : -1;
+            if (at < 0) break;
+            list.Add(Read(pap, at));
+            at += Math.Max(8, BinaryPrimitives.ReadInt32LittleEndian(pap.AsSpan(at + 4)));
+        }
+        return list;
+    }
+
+    private static List<Fx> Read(byte[] d, int start)
     {
         var list = new List<Fx>();
-        var end = Math.Min(d.Length, BinaryPrimitives.ReadInt32LittleEndian(d.AsSpan(4)));
-        for (var at = 12; at + 8 <= end;)
+        var end = Math.Min(d.Length, start + BinaryPrimitives.ReadInt32LittleEndian(d.AsSpan(start + 4)));
+        for (var at = start + 12; at + 8 <= end;)
         {
             var magic = Encoding.ASCII.GetString(d, at, 4);
             var size = BinaryPrimitives.ReadInt32LittleEndian(d.AsSpan(at + 4));

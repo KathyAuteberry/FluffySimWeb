@@ -4,7 +4,8 @@ import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js
 
 export interface ModelInstance { object: THREE.Object3D; clips: THREE.AnimationClip[]; }
 
-interface BnpcEntry { File: string | null; Scale: number; Type: number; Invisible?: boolean; Casts?: Record<string, string>; Skeleton?: string; }
+export interface AnimFx { Time: number; Duration: number; Path: string }
+interface BnpcEntry { File: string | null; Scale: number; Type: number; Invisible?: boolean; Casts?: Record<string, string>; Skeleton?: string; CastFx?: Record<string, AnimFx[]> }
 
 // Battle NPC models tools/Extract wrote (assets/bnpc), keyed by BNpcBase id.
 export class ModelLibrary {
@@ -33,6 +34,12 @@ export class ModelLibrary {
 
   // Which resident cast loop ("_sp_<x>_…") a cast of this action plays.
   castLoop(bnpcBase: number, action: number): string | null { return this.manifest[bnpcBase]?.Casts?.[action] ?? null; }
+
+  // The effects the cast loop of this action starts.
+  castFx(bnpcBase: number, action: number): AnimFx[] {
+    const loop = this.castLoop(bnpcBase, action);
+    return (loop && this.manifest[bnpcBase]?.CastFx?.[loop]) || [];
+  }
 
   // The skeleton id ([SKL_ID]) the actor's action timelines resolve with.
   skeleton(bnpcBase: number): string | null { return this.manifest[bnpcBase]?.Skeleton ?? null; }

@@ -166,8 +166,9 @@ interface ParticleDef {
   simple: SimpleDef | null;
   flat: boolean;
   // The second texture (TC2), read as a mask on the first: a waymark's glow takes its letter's
-  // shape. UNVERIFIED for its combine types, and its own UV set isn't applied.
-  mask: number;
+  // shape. It runs on its own UV set and border types, and with colour-to-alpha its brightness
+  // is the mask. UNVERIFIED for its combine types.
+  mask: number; maskUvSet: number; maskWrap: [THREE.Wrapping, THREE.Wrapping]; maskColorToAlpha: boolean;
 }
 
 // A powder particle's "simple animation": a small particle system of its own. Every interval it
@@ -294,6 +295,9 @@ class EffectDef {
         // Chunks holding their default value are left out of the file, so a missing index is 0.
         texture: tc1 && num(tc1, 'bEna') ? num(tc1, 'TLst', num(tc1, 'TxNo', 0)) : -1,
         mask: num(get<Tree>(p, 'TC2'), 'bEna') ? num(get<Tree>(p, 'TC2'), 'TxNo', -1) : -1,
+        maskUvSet: num(get<Tree>(p, 'TC2'), 'UvSN'),
+        maskWrap: [wrapMode(num(get<Tree>(p, 'TC2'), 'TBUT'), omen), wrapMode(num(get<Tree>(p, 'TC2'), 'TBVT'), omen)] as [THREE.Wrapping, THREE.Wrapping],
+        maskColorToAlpha: num(get<Tree>(p, 'TC2'), 'bC2A') !== 0,
         wrap: [wrapMode(num(tc1, 'TBUT'), omen), wrapMode(num(tc1, 'TBVT'), omen)] as [THREE.Wrapping, THREE.Wrapping],
         border: [omen && num(tc1, 'TBUT') === 2, omen && num(tc1, 'TBVT') === 2] as [boolean, boolean],
         colorToAlpha: num(tc1, 'bC2A') !== 0,
@@ -398,6 +402,7 @@ interface Particle {
   emitter: EmitterRun;
   object: THREE.Object3D;
   material: THREE.MeshBasicMaterial;
+  mask: THREE.Texture | null;
   sprites?: SimpleSprite[];
   // All of a particle's sprites in one draw: a burst can hold thousands.
   spriteMesh?: THREE.InstancedMesh;
@@ -512,7 +517,7 @@ export class Effect {
     return this.def.starts.every((s) => this.frame >= s.start) && this.runs.length > 0 && this.runs.every((r) => r.done) && this.particles.length === 0;
   }
   // Something with no end of its own (an endless emitter or particle) that only stop() ends.
-  get endless(): boolean { return this.runs.some((r) => !r.done && r.life < 0) || this.particles.some((p) => p.life < 0); }
+  get endless(): boolean { return this.runs.some((r) => !r.done && (r.life < 0 || held(r.def))) || this.particles.some((p) => p.life < 0); }
 
   private lastStep = 0;
 
@@ -528,7 +533,7 @@ export class Effect {
     for (const run of this.runs) {
       if (run.done) continue;
       run.age += step;
-      if (run.life >= 0 && run.age > run.life) { run.done = true; continue; }
+      if (run.life >= 0 && run.age > run.life && (this.stopped || !held(run.def))) { run.done = true; continue; }
       const f = loopFrame(run.age, run.def.loop);
       const p = run.def.pos.sample(f, v1), r = run.def.rot.sample(f, v2), s = run.def.scl.sample(f, v3);
       run.rotation.setFromEuler(e1.set(r.x, r.y, r.z, run.def.order));
@@ -632,6 +637,8 @@ export class Effect {
     }
     const map = this.def.texture(def.texture);
     if (map) { map.wrapS = def.wrap[0]; map.wrapT = def.wrap[1]; }
+    const mask = def.mask >= 0 ? this.def.texture(def.mask) : null;
+    if (mask) { mask.wrapS = def.maskWrap[0]; mask.wrapT = def.maskWrap[1]; }
     const material = new THREE.MeshBasicMaterial({
       map, transparent: true, depthWrite: false, depthTest: def.depthTest,
       side: THREE.DoubleSide,
@@ -640,7 +647,7 @@ export class Effect {
     setBlend(material, def.drawMode);
     const object = this.makeObject(def, material);
     patchMap(material, map && (def.border[0] || def.border[1]) ? def.border : null,
-      !!map && this.def.omen && (def.kind === Kind.Decal || def.kind === Kind.DecalRing), !!map && def.colorToAlpha, def.mask >= 0 ? this.def.texture(def.mask) : null);
+      !!map && this.def.omen && (def.kind === Kind.Decal || def.kind === Kind.DecalRing), !!map && def.colorToAlpha, mask, def.maskColorToAlpha);
     if (def.fresnel && (object as THREE.Mesh).geometry?.getAttribute('normal')) withFresnel(material, def.fresnel);
     object.renderOrder = def.priority; // Higher draw priority draws later, over the rest.
     this.group.add(object);
@@ -660,7 +667,7 @@ export class Effect {
       withSpriteAlpha(material);
       this.group.add(spriteMesh);
     }
-    this.particles.push({ def, age: 0, life, origin, onPoint: point !== undefined, emitter: run, object, material, sprites: def.simple ? [] : undefined, spriteMesh, nextSprite: 0 });
+    this.particles.push({ def, age: 0, life, origin, onPoint: point !== undefined, emitter: run, object, material, mask, sprites: def.simple ? [] : undefined, spriteMesh, nextSprite: 0 });
   }
 
   private makeObject(def: ParticleDef, material: THREE.MeshBasicMaterial): THREE.Object3D {
@@ -689,18 +696,9 @@ export class Effect {
     pt.material.color.setRGB(Math.min(color.x / over, 4), Math.min(color.y / over, 4), Math.min(color.z / over, 4));
     pt.material.opacity = THREE.MathUtils.clamp(color.w * over, 0, 1);
     const uv = def.uvSets[def.uvSet];
-    if (pt.material.map && uv) {
-      const s = uv.scale.sample(f, v1), o = uv.scroll.sample(f, v2);
-      // UNVERIFIED: texture coordinates are scaled and turned about the texture's centre, then
-      // scrolled; it puts both of a circle omen's rings at its edge. The game's V runs down the
-      // texture and three.js's up, so V scrolls and rotation turn the other way: unflipped, a line
-      // AoE's glow sat on its centre line, and a round waymark's quarter-rings missed its centre.
-      const map = pt.material.map;
-      map.center.set(0.5, 0.5);
-      map.repeat.set(s.x || 1, s.y || 1);
-      map.offset.set(o.x, -o.y);
-      map.rotation = -(uv.rot?.value(f) ?? 0);
-    }
+    if (pt.material.map && uv) placeTexture(pt.material.map, uv, f);
+    const maskUv = def.uvSets[def.maskUvSet];
+    if (pt.mask && maskUv) { placeTexture(pt.mask, maskUv, f); pt.mask.updateMatrix(); }
     const local = def.pos.sample(f, v1).add(pt.origin);
     const scale = def.scl.sample(f, v3);
     const rot = def.rot.sample(f, v2);
@@ -735,8 +733,7 @@ export class Effect {
     }
     // A decal ring's WID isn't read yet.
     if (def.kind === Kind.DecalRing) o.scale.set(scale.x, 1, scale.x);
-    // UNVERIFIED: a unit quad spans 2 m.
-    else if (def.kind === Kind.Quad || def.kind === Kind.Powder || def.kind === Kind.Windmill) o.scale.copy(scale).multiplyScalar(2);
+    // A unit quad spans 1 m: a waymark letter stands about 1.6 m tall in game.
     else o.scale.copy(scale);
     o.scale.multiply(v6);
   }
@@ -766,11 +763,11 @@ export class Effect {
       sp.pos.addScaledVector(sp.vel, step);
       const t = sd.life > 0 ? Math.min(1, sp.age / sd.life) : 0;
       const c = simpleColor(sd, sp.age, c2);
-      // A unit sprite spans 2 m, as a powder particle's quad does. UNVERIFIED: the particle's own
+      // A unit sprite spans 1 m, as a powder particle's quad does. UNVERIFIED: the particle's own
       // scale spreads the sprites' create area instead of sizing them; multiplied in, the fragment
       // of fate's 8→44 scale made its smoke sprites hundreds of metres wide.
-      const sx = 2 * (sd.scaleStart[0] + (sd.scaleEnd[0] - sd.scaleStart[0]) * t) * v6.x;
-      const sy = 2 * (sd.scaleStart[1] + (sd.scaleEnd[1] - sd.scaleStart[1]) * t) * v6.y;
+      const sx = (sd.scaleStart[0] + (sd.scaleEnd[0] - sd.scaleStart[0]) * t) * v6.x;
+      const sy = (sd.scaleStart[1] + (sd.scaleEnd[1] - sd.scaleStart[1]) * t) * v6.y;
       v9.set(sx, pt.def.flat ? 1 : sy, pt.def.flat ? sy : 1);
       m1.compose(sp.pos, facing, v9);
       mesh.setMatrixAt(n, m1);
@@ -870,7 +867,19 @@ function withSpriteAlpha(material: THREE.MeshBasicMaterial): void {
 // omen out to a flat cream disc). `colorToAlpha`: the texture's brightness is its opacity and
 // the particle keeps its own colour (UNVERIFIED reading of the format's colour-to-alpha flag; a
 // status clock's ring textures are bright rings on black).
-function patchMap(material: THREE.MeshBasicMaterial, border: [boolean, boolean] | null, shade: boolean, colorToAlpha = false, mask: THREE.Texture | null = null): void {
+// UNVERIFIED: texture coordinates are scaled and turned about the texture's centre, then
+// scrolled; it puts both of a circle omen's rings at its edge. The game's V runs down the texture
+// and three.js's up, so V scrolls and rotation turn the other way: unflipped, a line AoE's glow
+// sat on its centre line, and a round waymark's quarter-rings missed its centre.
+function placeTexture(map: THREE.Texture, uv: UvSet, f: number): void {
+  const s = uv.scale.sample(f, v1), o = uv.scroll.sample(f, v2);
+  map.center.set(0.5, 0.5);
+  map.repeat.set(s.x || 1, s.y || 1);
+  map.offset.set(o.x, -o.y);
+  map.rotation = -(uv.rot?.value(f) ?? 0);
+}
+
+function patchMap(material: THREE.MeshBasicMaterial, border: [boolean, boolean] | null, shade: boolean, colorToAlpha = false, mask: THREE.Texture | null = null, maskColorToAlpha = false): void {
   if (!border && !shade && !colorToAlpha && !mask) return;
   const test = border ? [border[0] ? 'vMapUv.x < 0.0 || vMapUv.x > 1.0' : '', border[1] ? 'vMapUv.y < 0.0 || vMapUv.y > 1.0' : ''].filter(Boolean).join(' || ') : '';
   material.onBeforeCompile = (shader) => {
@@ -880,14 +889,15 @@ function patchMap(material: THREE.MeshBasicMaterial, border: [boolean, boolean] 
         ? '#ifdef USE_MAP\nvec4 maskTexel = texture2D(map, vMapUv);\ndiffuseColor.a *= max(max(maskTexel.r, maskTexel.g), maskTexel.b);\n#endif'
         : '#include <map_fragment>';
     shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>',
-      `${mapPart}\n#ifdef USE_MAP\n${test ? `if (${test}) diffuseColor.a = 0.0;` : ''}\n#endif${mask ? '\ndiffuseColor.a *= texture2D(mask2, vMaskUv).a;' : ''}`);
+      `${mapPart}\n#ifdef USE_MAP\n${test ? `if (${test}) diffuseColor.a = 0.0;` : ''}\n#endif${mask ? `\nvec4 mask2Texel = texture2D(mask2, vMaskUv);\ndiffuseColor.a *= ${maskColorToAlpha ? 'max(max(mask2Texel.r, mask2Texel.g), mask2Texel.b)' : 'mask2Texel.a'};` : ''}`);
     if (mask) {
       shader.uniforms.mask2 = { value: mask };
+      shader.uniforms.mask2Transform = { value: mask.matrix };
       shader.fragmentShader = `uniform sampler2D mask2;\nvarying vec2 vMaskUv;\n${shader.fragmentShader}`;
-      shader.vertexShader = `varying vec2 vMaskUv;\n${shader.vertexShader}`.replace('#include <uv_vertex>', '#include <uv_vertex>\nvMaskUv = uv;');
+      shader.vertexShader = `uniform mat3 mask2Transform;\nvarying vec2 vMaskUv;\n${shader.vertexShader}`.replace('#include <uv_vertex>', '#include <uv_vertex>\nvMaskUv = (mask2Transform * vec3(uv, 1.0)).xy;');
     }
   };
-  material.customProgramCacheKey = () => `map${border ? `${+border[0]}${+border[1]}` : ''}${shade ? 's' : ''}${colorToAlpha ? 'c' : ''}${mask ? 'm' : ''}`;
+  material.customProgramCacheKey = () => `map${border ? `${+border[0]}${+border[1]}` : ''}${shade ? 's' : ''}${colorToAlpha ? 'c' : ''}${mask ? (maskColorToAlpha ? 'mc' : 'm') : ''}`;
 }
 
 // The format's border types are 0 repeat, 1 clamp, 2 mirror. Mirrored, a circle omen grows extra
@@ -933,6 +943,11 @@ function simpleColor(sd: SimpleDef, age: number, out: THREE.Vector4): THREE.Vect
     if (age <= f[i]) return out.copy(c[i - 1]).lerp(c[i], f[i] > f[i - 1] ? (age - f[i - 1]) / (f[i] - f[i - 1]) : 1);
   return out.copy(c[3]);
 }
+
+// An emitter with loop points repeats them until its effect is let go: the game's own end
+// (an "unlock loop point" clip on a triggered timeline) never comes on its own, which is how a
+// cast effect lasts the whole cast bar. UNVERIFIED for effects the game ends by trigger alone.
+function held(def: EmitterDef): boolean { return def.loop[1] > def.loop[0]; }
 
 function loopFrame(age: number, loop: [number, number]): number {
   const [a, b] = loop;

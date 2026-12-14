@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { PacketClient } from './client';
 import type { Actor, Snapshot, Waymark } from './types';
 import { VfxSystem, type Anchor, type Effect } from './vfx';
+import type { AnimFx } from './models';
 
 const WAYMARK_FILES: Record<string, string> = { A: 'a', B: 'b', C: 'c', D: 'd', One: '1', Two: '2', Three: '3', Four: '4' };
 // The game's waymarks (a glow on the ground, the letter high above it); `?waymarkicons` keeps the
@@ -23,15 +24,16 @@ export class SceneEffects {
   private readonly actors = new Map<number, Actor>();
   private frame = 0;
   private clock = 0;
-  // Actor → the action whose cast effects already started.
-  private readonly casting = new Map<number, number>();
+  // Actor → the action whose cast effects already started, and when.
+  private readonly casting = new Map<number, { action: number; at: number }>();
   // Timeline effects waiting for their frame.
   private readonly queued: { at: number; path: string; anchor: Anchor; hold: number }[] = [];
   private readonly lastSeen = new Map<number, THREE.Vector3>();
   // EObj row → the effects its shared group places, relative to the object.
   private eobjEffects = new Map<number, PlacedEffect[]>();
 
-  constructor(private readonly bodyHeight: (id: number) => number, private readonly skeleton: (id: number) => string | null) {
+  constructor(private readonly bodyHeight: (id: number) => number, private readonly skeleton: (id: number) => string | null,
+    private readonly castFx: (id: number, action: number) => AnimFx[], private readonly modelScale: (id: number) => number) {
     void fetch(`${import.meta.env.BASE_URL}assets/eobj.json`)
       .then((r) => (r.ok && (r.headers.get('content-type') ?? '').includes('json') ? r.json() : {}))
       .then((j: Record<string, PlacedEffect[]>) => { this.eobjEffects = new Map(Object.entries(j).map(([k, v]) => [Number(k), v])); })
@@ -54,7 +56,7 @@ export class SceneEffects {
       for (const s of a.statuses) for (const path of this.vfx.statusLoopPaths(s.id)) this.keep(`status:${a.id}:${s.id}:${path}`, path, this.actorAnchor(a.id, 0));
       const lockon = client?.lockons.get(a.id);
       const lockonPath = lockon ? this.vfx.lockonPath(lockon.id) : null;
-      if (lockonPath) this.keep(`lockon:${a.id}:${lockon!.id}`, lockonPath, this.actorAnchor(a.id, headHeight(a)));
+      if (lockonPath) this.keep(`lockon:${a.id}:${lockon!.id}`, lockonPath, this.actorAnchor(a.id, headHeight(a), undefined, false));
     }
     for (const o of snap.eobjs ?? []) {
       if (o.hidden) continue;
@@ -96,12 +98,19 @@ export class SceneEffects {
   private actionEffects(snap: Snapshot, client: PacketClient | undefined): void {
     for (const a of snap.actors ?? []) {
       this.lastSeen.set(a.id, (this.lastSeen.get(a.id) ?? new THREE.Vector3()).set(a.x, a.y, a.z));
-      const fx = a.cast ? this.vfx.action(a.cast.action) : null;
-      if (!a.cast || !fx) { this.casting.delete(a.id); continue; }
-      if (fx.castVfx) this.keep(`cast:${a.id}:${a.cast.action}`, fx.castVfx, this.actorAnchor(a.id, 0));
-      if (this.casting.get(a.id) === a.cast.action) continue;
-      this.casting.set(a.id, a.cast.action);
-      this.queueTimeline(fx.cast, a.id, this.follow(a.id), a.cast.target && a.cast.target !== a.id ? this.follow(a.cast.target) : undefined);
+      const cast = a.cast;
+      if (!cast) { this.casting.delete(a.id); continue; }
+      const fx = this.vfx.action(cast.action);
+      if (fx?.castVfx) this.keep(`cast:${a.id}:${cast.action}`, fx.castVfx, this.actorAnchor(a.id, 0));
+      // UNVERIFIED: the cast loop's animation effects are held for the whole cast, not their
+      // timeline's own duration (Crystallize Time's glow lasts the cast bar in game).
+      const since = this.casting.get(a.id)?.action === cast.action ? this.clock - this.casting.get(a.id)!.at : 0;
+      this.castFx(a.id, cast.action).forEach((e, i) => {
+        if (since >= e.Time / 30) this.keep(`castanim:${a.id}:${cast.action}:${i}`, e.Path, this.actorAnchor(a.id, 0));
+      });
+      if (this.casting.get(a.id)?.action === cast.action) continue;
+      this.casting.set(a.id, { action: cast.action, at: this.clock });
+      if (fx) this.queueTimeline(fx.cast, a.id, this.follow(a.id), cast.target && cast.target !== a.id ? this.follow(cast.target) : undefined);
     }
     while (client?.fired.length) {
       const f = client.fired.shift()!;
@@ -195,8 +204,13 @@ export class SceneEffects {
     });
   }
 
-  private actorAnchor(id: number, height: number, target?: number) {
+  private actorAnchor(id: number, height: number, target?: number, scaled = target === undefined) {
+    // An effect held on a character grows with its model: Crystallize Time's cast glow stands
+    // about as tall as the ×3.5 Usurper in game. Release timelines keep their own size (the
+    // fragment of fate's ×3.5 blast already fills the arena). UNVERIFIED for status loops.
+    const k = scaled ? this.modelScale(id) : 1;
     return {
+      scale: k !== 1 ? new THREE.Vector3(k, k, k) : undefined,
       position: (out: THREE.Vector3) => { const a = this.actors.get(id); return a ? out.set(a.x, a.y + height, a.z) : out; },
       rotation: () => this.actors.get(id)?.rot ?? 0,
       target: target === undefined ? undefined : (out: THREE.Vector3) => { const b = this.actors.get(target); return b ? out.set(b.x, b.y, b.z) : null; },

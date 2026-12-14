@@ -43,7 +43,7 @@ static class FromDump
             foreach (var path in Arena.Run(game, opts.With(territory.ToString(), center: new(center.X, center.Z), radius: ArenaRadius)))
                 effects.Add(path);
         opts.Actions = [.. actions];
-        if (bnpcs.Count > 0) Bnpc.Run(game, opts.With(string.Join(',', bnpcs)));
+        if (bnpcs.Count > 0) foreach (var p in Bnpc.Run(game, opts.With(string.Join(',', bnpcs)))) effects.Add(p);
         if (music.Count > 0) Music.Run(game, opts, music);
         var presets = index.RootElement.TryGetProperty("party", out var party)
             ? party.EnumerateArray().Select(p => p.Deserialize<Human.Preset>()!).ToDictionary(p => (uint)p.ClassJob)

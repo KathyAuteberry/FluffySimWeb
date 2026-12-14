@@ -94,6 +94,12 @@ export class SceneView {
   private readonly effects = new SceneEffects((id) => this.bodyHeight(id), (id) => {
     const b = this.lastActors.get(id)?.bnpcBase;
     return b ? this.models.skeleton(b) : null;
+  }, (id, action) => {
+    const b = this.lastActors.get(id)?.bnpcBase;
+    return b ? this.models.castFx(b, action) : [];
+  }, (id) => {
+    const b = this.lastActors.get(id)?.bnpcBase;
+    return b ? this.models.scale(b) : 1;
   });
   private marks: Waymark[] = [];
   private arena: THREE.Object3D | null = null;

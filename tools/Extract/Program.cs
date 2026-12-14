@@ -37,7 +37,7 @@ switch (opts.Command)
 {
     case "icons": Icons.Run(game, opts); break;
     case "arena": Arena.Run(game, opts); break;
-    case "bnpc": Bnpc.Run(game, opts); break;
+    case "bnpc": Vfx.Run(game, opts.With(string.Join(',', Bnpc.Run(game, opts)))); break;
     case "human": Human.Run(game, opts, new Dictionary<uint, Human.Preset>()); break;
     case "vfx": Vfx.Run(game, opts); break;
     case "eobj": Vfx.Run(game, opts.With(string.Join(',', EObjs.Run(game, opts, opts.Positional.SelectMany(a => a.Split(',')).Select(uint.Parse))))); break;

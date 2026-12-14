@@ -6,8 +6,10 @@ using Lumina;
 // bind-pose glTF. Humans (ModelChara type 1) need race bodies and NpcEquip and are not built yet.
 static class Bnpc
 {
-    public static void Run(GameData game, Options opts)
+    // Returns the effect files the models' cast animations start.
+    public static IEnumerable<string> Run(GameData game, Options opts)
     {
+        var effects = new SortedSet<string>();
         var bases = game.GetExcelSheet<Lumina.Excel.Sheets.BNpcBase>()!;
         var charas = game.GetExcelSheet<Lumina.Excel.Sheets.ModelChara>()!;
         var dir = Path.Combine(opts.Out, "bnpc");
@@ -35,14 +37,17 @@ static class Bnpc
             foreach (var path in paths)
                 if (MeshExport.Build(game, glb, path, mc.Variant, textures, opts.MaxTexture, bones) is { } mesh) { glb.Node(Path.GetFileNameWithoutExtension(path), mesh, Matrix4x4.Identity, skin?.Item1); meshes++; }
             var casts = new Dictionary<string, string>();
-            if (skeleton is not null && skin is { } sk) { AddAnimations(game, glb, mc.Type, mc.Model, skeleton, sk.Item2); AddActionAnimations(game, glb, mc.Type, mc.Model, skeleton, sk.Item2, opts.Actions, casts); }
+            var castFx = new Dictionary<string, List<Tmb.Fx>>();
+            if (skeleton is not null && skin is { } sk) { AddAnimations(game, glb, mc.Type, mc.Model, skeleton, sk.Item2, castFx); AddActionAnimations(game, glb, mc.Type, mc.Model, skeleton, sk.Item2, opts.Actions, casts); }
             if (meshes == 0) { Console.WriteLine($"bnpc {id}: no model at {paths[0]}"); manifest[id.ToString()] = new(null, bnpc.Scale, mc.Type, Skeleton: skl); continue; }
             var file = $"{id}.glb";
             File.WriteAllBytes(Path.Combine(dir, file), glb.Build());
-            manifest[id.ToString()] = new(file, bnpc.Scale, mc.Type, Casts: casts.Count > 0 ? casts : null, Skeleton: skl);
+            manifest[id.ToString()] = new(file, bnpc.Scale, mc.Type, Casts: casts.Count > 0 ? casts : null, Skeleton: skl, CastFx: castFx.Count > 0 ? castFx : null);
+            foreach (var fx in castFx.Values.SelectMany(l => l)) effects.Add(fx.Path);
             Console.WriteLine($"bnpc {id}: {paths[0]} v{mc.Variant} scale {bnpc.Scale} → {file}");
         }
         File.WriteAllText(manifestPath, JsonSerializer.Serialize(manifest, new JsonSerializerOptions { WriteIndented = true }));
+        return effects;
     }
 
     // The skeleton id a [SKL_ID] timeline key resolves with.
@@ -61,15 +66,22 @@ static class Bnpc
         catch (Exception e) { Console.Error.WriteLine($"  skeleton {path}: {e.Message}"); return null; }
     }
 
-    // Every animation of the resident battle set (idle, deaths, generic casts).
-    private static void AddAnimations(GameData game, Glb glb, byte type, ushort model, Skeleton skeleton, int[] joints)
+    // Every animation of the resident battle set (idle, deaths, generic casts), and the effects
+    // each cast loop's timelines start ("_sp_<x>_1" and "_sp_<x>_2lp" → castFx[x]).
+    private static void AddAnimations(GameData game, Glb glb, byte type, ushort model, Skeleton skeleton, int[] joints, Dictionary<string, List<Tmb.Fx>> castFx)
     {
         var dir = $"chara/{Kind(type)}/{Prefix(type, model)}/animation/a0001/bt_common/resident";
         var path = $"{dir}/{Kind(type)}.pap";
         var file = game.GetFile(path) ?? game.GetFile(path = $"{dir}/idle.pap");
         if (file is null) { Console.WriteLine($"  no animations at {path}"); return; }
         var tf = Pap.Havok(file.Data);
-        foreach (var info in Pap.Animations(file.Data))
+        var infos = Pap.Animations(file.Data);
+        var timelines = Tmb.FromPap(file.Data);
+        for (var i = 0; i < infos.Count && i < timelines.Count; i++)
+            if (System.Text.RegularExpressions.Regex.Match(infos[i].Name, @"_sp_([a-z0-9]+)_(1|2lp)$") is { Success: true } m)
+                foreach (var fx in timelines[i].Where(f => f.Path.EndsWith(".avfx")))
+                    (castFx.TryGetValue(m.Groups[1].Value, out var l) ? l : castFx[m.Groups[1].Value] = []).Add(fx);
+        foreach (var info in infos)
         {
             try { glb.Animation(Pap.Sample(tf, info, skeleton), joints, skeleton); Console.WriteLine($"  anim {info.Name}"); }
             catch (Exception e) { Console.Error.WriteLine($"  anim {info.Name}: {e.Message}"); }
@@ -104,7 +116,7 @@ static class Bnpc
         }
     }
 
-    public sealed record Entry(string? File, float Scale, byte Type, bool Invisible = false, Dictionary<string, string>? Casts = null, string? Skeleton = null);
+    public sealed record Entry(string? File, float Scale, byte Type, bool Invisible = false, Dictionary<string, string>? Casts = null, string? Skeleton = null, Dictionary<string, List<Tmb.Fx>>? CastFx = null);
 
     private static List<string> ModelPaths(byte type, ushort model, byte @base) => type switch
     {
