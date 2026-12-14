@@ -49,16 +49,28 @@ combine flags `TCCT`/`TCAT`, `Data`) reads `web/public/assets/vfx/**/<name>.json
 - Unread or guessed fields, each marked UNVERIFIED in `vfx.ts`:
   - texture combine types `TCCT`/`TCAT`: every texture multiplies; a "max" reading turns the
     status clocks into squares, since `uv_cryst_128h` alpha never drops below 16/255
-  - distortion textures (`TD`)
+  - distortion textures (`TD`): the Crystallize Time release ring (`d1049sp08c0k1` particle
+    20) is a broad faint band where the game shows a thin white line; its TD runs on UV set 1
   - fresnel `FrC` read as an exponent
   - a powder's simple-animation sprites ignore the particle scale, which spreads their area
   - binder carry-over (`COF`)
 - No bloom: the game's additive effects glow past white, ours clamp. Tethers read dimmer than in
   game. Turning off tone mapping alone made no visible difference.
 - Quicken/Slow clock hands (particles 5, 6, 8) are small and dim compared with the game.
-- Over the LAN (`http://<host>:4173`, an insecure origin) icons failed to load and a black dome
-  showed at about t=11.7; it never reproduced on `localhost`. Check
-  `isSecureContext`-dependent code first.
+- Over the LAN (`http://<host>:4173`, an insecure origin) icons failed to load. Check
+  `isSecureContext`-dependent code first. The black dome seen there at about t=11.7 is
+  `d1049sp08c0k1` particle 23, a near-black alpha-blended sphere about 18.6 m across, as the
+  file asks. The game camera sits inside it, so it shows as the dark backdrop of the release;
+  a camera pulled out past it sees a dome.
+- At the Crystallize Time release (t≈12–13) and the fragment of fate's blast (t≈17.3) the game
+  blurs the whole screen radially and washes it white; the arena itself smears, so it is a
+  screen effect. None of the release timelines' entries (`C010` animation, `C011` fly text,
+  `C012` effects, `C063` sound) or the AVFX fields read so far explains it.
+- Hourglasses and their orbs render black: their materials (`n4gc_a2_hou00a`, `hou31*`,
+  `hou41*`) glow by emissive constants that `shadeAsGame` ignores for `bg.shpk`, and the glb
+  carries no mask to say where. A materials job, not an effect one.
+- The game's sky (weather TimeStop) moves and changes colour; ours is static.
+- Waymark letters in game are thin and flat; ours are thick crystal glyphs (the TC1/TC2 combine).
 - Joyless Dragonsong has no extracted effect; the fragment of fate needs a human model builder.
 
 **Rules:**

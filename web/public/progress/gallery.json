@@ -953,5 +953,25 @@
     "caption": "The fragment of fate's blast reads as a blue wind sweeping the arena instead of a grey fog over the whole screen."
    }
   ]
+ },
+ {
+  "title": "Matching the game",
+  "shots": [
+   {
+    "file": "shots/2026-12-14-001.webp",
+    "time": "2026-12-14T19:20:00.000Z",
+    "caption": "Crystallize Time's cast glow stands as tall as the Usurper for the whole cast, and waymark letters shrink to the game's size."
+   },
+   {
+    "file": "shots/2026-12-14-002.webp",
+    "time": "2026-12-14T19:25:00.000Z",
+    "caption": "The release now plays the bosses' own flashes, which a stale in-browser extraction had been missing."
+   },
+   {
+    "file": "shots/2026-12-14-003.webp",
+    "time": "2026-12-14T20:30:00.000Z",
+    "caption": "The release ring's mask runs on its own UV set, so the solid pink smear thins to a faint band."
+   }
+  ]
  }
 ]
