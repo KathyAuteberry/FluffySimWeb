@@ -1,5 +1,5 @@
 import { initAssets } from './assets';
-import { clearExtracted, extract, extractedCount, registerAssetWorker, sqpackFiles } from './extract';
+import { clearExtracted, extract, extractedCount, extractedIsStale, registerAssetWorker, sqpackFiles } from './extract';
 import { Targeting } from './targeting';
 import * as THREE from 'three';
 import { Sim } from './sim';
@@ -34,7 +34,9 @@ const hud = new Hud();
 const extractStatus = $('extract-status');
 async function showExtracted(): Promise<void> {
   const n = await extractedCount();
-  extractStatus.textContent = n ? `${n} files extracted in this browser.` : 'Nothing extracted in this browser yet.';
+  extractStatus.textContent = !n ? 'Nothing extracted in this browser yet.'
+    : await extractedIsStale() ? `${n} files extracted in this browser by an older version: extract again to get every model and effect.`
+    : `${n} files extracted in this browser.`;
 }
 $('extract').addEventListener('click', () => $<HTMLInputElement>('game-folder').click());
 $('clear-assets').addEventListener('click', () => { void clearExtracted().then(showExtracted); });

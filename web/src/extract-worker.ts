@@ -4,7 +4,7 @@
 // the page's cache, where the service worker serves it as /assets/….
 /// <reference lib="webworker" />
 
-import { ASSET_CACHE, type ExtractMessage, type ExtractRequest, type GameFile } from './extract-types';
+import { ASSET_CACHE, EXTRACT_STAMP, extractorBuild, type ExtractMessage, type ExtractRequest, type GameFile } from './extract-types';
 
 const post = (m: ExtractMessage) => (self as unknown as DedicatedWorkerGlobalScope).postMessage(m);
 
@@ -54,6 +54,8 @@ async function run(): Promise<void> {
     }
   };
   await walk('/out', '');
+  const build = await extractorBuild(origin);
+  if (build && !error) await cache.put(`${origin}${EXTRACT_STAMP}`, new Response(build, { headers: { 'content-type': 'text/plain' } }));
   post({ kind: 'done', error, stored });
 }
 

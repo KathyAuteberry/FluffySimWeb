@@ -1,4 +1,4 @@
-import { ASSET_CACHE, type ExtractMessage, type ExtractRequest, type GameFile } from './extract-types';
+import { ASSET_CACHE, EXTRACT_STAMP, extractorBuild, type ExtractMessage, type ExtractRequest, type GameFile } from './extract-types';
 
 // Assets extracted in the browser live in Cache Storage; a service worker serves them as /assets/….
 // Whether the service worker now serves the page's asset requests.
@@ -18,6 +18,17 @@ export async function extractedCount(): Promise<number> {
 }
 
 export async function clearExtracted(): Promise<void> { await caches.delete(ASSET_CACHE); }
+
+// Whether the extraction in this browser came from an older extractor than the page now ships:
+// its output (which files, which manifest fields) changes with the extractor, and the service
+// worker would otherwise keep serving the old files ahead of anything newer.
+export async function extractedIsStale(): Promise<boolean> {
+  if (!('caches' in self)) return false;
+  const stamp = await (await caches.open(ASSET_CACHE)).match(new URL(`${import.meta.env.BASE_URL}${EXTRACT_STAMP}`, location.origin).href);
+  if (!stamp) return (await extractedCount()) > 0;
+  const current = await extractorBuild(location.origin + import.meta.env.BASE_URL);
+  return !!current && current !== (await stamp.text()).trim();
+}
 
 // The picked folder may be the game's install, its game folder or sqpack itself: every file under
 // a sqpack folder is kept, keyed by its path below it.
