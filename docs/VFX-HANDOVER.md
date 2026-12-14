@@ -47,8 +47,11 @@ combine flags `TCCT`/`TCAT`, `Data`) reads `web/public/assets/vfx/**/<name>.json
 
 **Known gaps:**
 - Unread or guessed fields, each marked UNVERIFIED in `vfx.ts`:
-  - texture combine types `TCCT`/`TCAT`: every texture multiplies; a "max" reading turns the
-    status clocks into squares, since `uv_cryst_128h` alpha never drops below 16/255
+  - texture combine types: a plain model's colour texture with `TCCT` 1 adds (the Quicken
+    clock's white hands); on quads and light models it still multiplies, since adding there lit
+    whole squares and washed the arena rim white. A mask with `TCAT` 3 leaves alpha alone and
+    tints the colour instead (the Spell-in-Waiting marker's rings had vanished under it). Other
+    combine types multiply; a "max" reading turns the status clocks into squares
   - distortion textures (`TD`): the Crystallize Time release ring (`d1049sp08c0k1` particle
     20) is a broad faint band where the game shows a thin white line; its TD runs on UV set 1
   - fresnel `FrC` read as an exponent
@@ -56,14 +59,19 @@ combine flags `TCCT`/`TCAT`, `Data`) reads `web/public/assets/vfx/**/<name>.json
   - binder carry-over (`COF`)
 - No bloom: the game's additive effects glow past white, ours clamp. Tethers read dimmer than in
   game. Turning off tone mapping alone made no visible difference.
-- Quicken/Slow clock hands (particles 5, 6, 8) are small and dim compared with the game.
+- Quicken/Slow clocks: the hands now show as long white needles. The faces are paler and more
+  see-through than the game's, and the tether through them is a faint line where the game draws a
+  bright wavy white one.
+- Spell-in-Waiting marker (`d1049_stlp_b0k1`): shows over each player from about t=14.5, paler
+  than the game's orange gear ring.
 - Over the LAN (`http://<host>:4173`, an insecure origin) icons failed to load. Check
   `isSecureContext`-dependent code first. The black dome seen there at about t=11.7 is
   `d1049sp08c0k1` particle 23, a near-black alpha-blended sphere about 18.6 m across, as the
   file asks. The game camera sits inside it, so it shows as the dark backdrop of the release;
   a camera pulled out past it sees a dome. The page's camera now stops at the game's 20 m.
-- At the Crystallize Time release (t≈12–13) and the fragment of fate's blast (t≈17.3) the game
-  blurs the whole screen radially and washes it white; the arena itself smears, so it is a
+- At the Crystallize Time release (t≈12–13), the fragment of fate's blast (t≈17.3), the dragon
+  heads' pops (t≈25) and the dark vortex at t≈30 the game blurs the whole screen radially and
+  washes it white; the arena itself smears, so it is a
   screen effect. None of the release timelines' entries (`C010` animation, `C011` fly text,
   `C012` effects, `C063` sound) or the AVFX fields read so far explains it.
 - Hourglass glow: `bg.shpk`/`bguvscroll.shpk` materials with an emissive colour glow through
@@ -72,8 +80,9 @@ combine flags `TCCT`/`TCAT`, `Data`) reads `web/public/assets/vfx/**/<name>.json
   scaled to keep its hue. Frames match the game's purple-blue; bodies still lack the game's
   reflections.
 - Sky: the space dome (`n4gw_a3_spa01a`, no diffuse, emissive 1) is drawn self-lit, its grey
-  clouds tinted by a colour stepping 60° round the hue circle every 2 s and fading within each
-  step, read off the recording. In game it turns dark navy from about t=63; ours keeps cycling.
+  clouds tinted by a pulse every 2 s from t≈1.75 through green, cyan, blue, magenta, red and
+  yellow, fading between pulses, and dark blue before the first and after t≈63.5. All of it was
+  read off the recording.
   The grid lines over the game's sky are missing, and what drives the colour (the weather's
   environment set) is not extracted: the territory has no `.envb` beside its level.
 - Exalines: the omen's chevrons come from a child emitter on a model's emit points, which the
@@ -85,6 +94,12 @@ combine flags `TCCT`/`TCAT`, `Data`) reads `web/public/assets/vfx/**/<name>.json
 - Boss casts: a cast with no `_sp_<letter>` clip plays the model's `_show_sp_<letter>` pair (the
   Usurper's letter-a casts). The Oracle (`d1049`) has only an idle clip in the game data, so she
   plays no cast animation.
+- Explosions still off: the dragon heads' pops (`n4gw_b_g15_c0v`, t≈24.8) light a Screen glow
+  some 70 m across (powder particle 0, 29 units × the timeline's 2.5), where the game shows a dark
+  burst and a smaller yellowish flash. Powder read as tenths of a metre fixed that pop but shrank
+  the fragment of fate's arena-wide burst, so powder stays in metres. The game's Rewind drop
+  shows vertical light shafts ours lacks, and at t≈45 ours draws a white band across the arena
+  where the game shows a yellow wall at its north edge.
 - Joyless Dragonsong has no extracted effect; the fragment of fate needs a human model builder.
 
 **Rules:**
