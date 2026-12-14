@@ -160,6 +160,8 @@ interface ParticleDef {
   pos: Vec3Curve; rot: Vec3Curve; scl: Vec3Curve;
   color: ColorCurve;
   texture: number; uvSet: number; uvSets: UvSet[]; wrap: [THREE.Wrapping, THREE.Wrapping]; border: [boolean, boolean]; colorToAlpha: boolean;
+  // The colour texture adds to the particle's colour instead of tinting it (TC1's TCCT 1).
+  colorAdd: boolean;
   model: number;
   width: Curve | null;
   depthTest: boolean;
@@ -302,6 +304,9 @@ class EffectDef {
         wrap: [wrapMode(num(tc1, 'TBUT'), omen), wrapMode(num(tc1, 'TBVT'), omen)] as [THREE.Wrapping, THREE.Wrapping],
         border: [omen && num(tc1, 'TBUT') === 2, omen && num(tc1, 'TBVT') === 2] as [boolean, boolean],
         colorToAlpha: num(tc1, 'bC2A') !== 0,
+        // UNVERIFIED, and read only on models: added on a quad, a particle's colour lit its whole
+        // square. Multiplied, a Quicken clock's overbright white hands came out faint grey.
+        colorAdd: num(tc1, 'TCCT') === 1 && (num(p, 'PrVT') === Kind.Model || num(p, 'PrVT') === Kind.LightModel),
         uvSet: num(tc1, 'UvSN'),
         uvSets: all<Tree>(p, 'UvSt').map((u) => ({ scale: new Vec3Curve(get(u, 'Scl'), 1), scroll: new Vec3Curve(get(u, 'Scr'), 0), rot: Curve.of(get(u, 'Rot')) ?? Curve.of(get(get<Tree>(u, 'Rot'), 'X')) })),
         model: num(data, 'MdNo', num(data, 'MNO', -1)),
@@ -666,7 +671,7 @@ export class Effect {
     setBlend(material, def.drawMode);
     const object = this.makeObject(def, material);
     patchMap(material, map && (def.border[0] || def.border[1]) ? def.border : null,
-      !!map && this.def.omen && (def.kind === Kind.Decal || def.kind === Kind.DecalRing), !!map && def.colorToAlpha, mask, def.maskColorToAlpha);
+      !!map && this.def.omen && (def.kind === Kind.Decal || def.kind === Kind.DecalRing), !!map && def.colorToAlpha, mask, def.maskColorToAlpha, !!map && def.colorAdd);
     if (def.fresnel && (object as THREE.Mesh).geometry?.getAttribute('normal')) withFresnel(material, def.fresnel);
     object.renderOrder = def.priority; // Higher draw priority draws later, over the rest.
     this.group.add(object);
@@ -898,15 +903,17 @@ function placeTexture(map: THREE.Texture, uv: UvSet, f: number): void {
   map.rotation = -(uv.rot?.value(f) ?? 0);
 }
 
-function patchMap(material: THREE.MeshBasicMaterial, border: [boolean, boolean] | null, shade: boolean, colorToAlpha = false, mask: THREE.Texture | null = null, maskColorToAlpha = false): void {
-  if (!border && !shade && !colorToAlpha && !mask) return;
+function patchMap(material: THREE.MeshBasicMaterial, border: [boolean, boolean] | null, shade: boolean, colorToAlpha = false, mask: THREE.Texture | null = null, maskColorToAlpha = false, colorAdd = false): void {
+  if (!border && !shade && !colorToAlpha && !mask && !colorAdd) return;
   const test = border ? [border[0] ? 'vMapUv.x < 0.0 || vMapUv.x > 1.0' : '', border[1] ? 'vMapUv.y < 0.0 || vMapUv.y > 1.0' : ''].filter(Boolean).join(' || ') : '';
   material.onBeforeCompile = (shader) => {
     const mapPart = shade
       ? '#ifdef USE_MAP\nvec4 maskTexel = texture2D(map, vMapUv);\ndiffuseColor *= maskTexel;\n#endif'
       : colorToAlpha
         ? '#ifdef USE_MAP\nvec4 maskTexel = texture2D(map, vMapUv);\ndiffuseColor.a *= max(max(maskTexel.r, maskTexel.g), maskTexel.b);\n#endif'
-        : '#include <map_fragment>';
+        : colorAdd
+          ? '#ifdef USE_MAP\nvec4 maskTexel = texture2D(map, vMapUv);\ndiffuseColor.rgb += maskTexel.rgb;\ndiffuseColor.a *= maskTexel.a;\n#endif'
+          : '#include <map_fragment>';
     shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>',
       `${mapPart}\n#ifdef USE_MAP\n${test ? `if (${test}) diffuseColor.a = 0.0;` : ''}\n#endif${mask ? `\nvec4 mask2Texel = texture2D(mask2, vMaskUv);\ndiffuseColor.a *= ${maskColorToAlpha ? 'max(max(mask2Texel.r, mask2Texel.g), mask2Texel.b)' : 'mask2Texel.a'};` : ''}`);
     if (mask) {
@@ -916,7 +923,7 @@ function patchMap(material: THREE.MeshBasicMaterial, border: [boolean, boolean] 
       shader.vertexShader = `uniform mat3 mask2Transform;\nvarying vec2 vMaskUv;\n${shader.vertexShader}`.replace('#include <uv_vertex>', '#include <uv_vertex>\nvMaskUv = (mask2Transform * vec3(uv, 1.0)).xy;');
     }
   };
-  material.customProgramCacheKey = () => `map${border ? `${+border[0]}${+border[1]}` : ''}${shade ? 's' : ''}${colorToAlpha ? 'c' : ''}${mask ? (maskColorToAlpha ? 'mc' : 'm') : ''}`;
+  material.customProgramCacheKey = () => `map${border ? `${+border[0]}${+border[1]}` : ''}${shade ? 's' : ''}${colorToAlpha ? 'c' : ''}${mask ? (maskColorToAlpha ? 'mc' : 'm') : ''}${colorAdd ? 'a' : ''}`;
 }
 
 // The format's border types are 0 repeat, 1 clamp, 2 mirror. Mirrored, a circle omen grows extra

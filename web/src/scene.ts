@@ -23,11 +23,14 @@ interface ActorView {
 
 // Plays an actor's battle animations: idle, run and death from the resident set, the cast loop
 // a cast bar names, and an action's release once it resolves.
+const BLEND = 0.2;
+
 class ActorAnimation {
   private readonly mixer: THREE.AnimationMixer;
   private current: string | null = null;
   private oneShot: string | null = null;
   private castStage: 'start' | 'loop' | null = null;
+  private action: THREE.AnimationAction | null = null;
 
   constructor(object: THREE.Object3D, private readonly clips: THREE.AnimationClip[]) {
     this.mixer = new THREE.AnimationMixer(object);
@@ -72,12 +75,19 @@ class ActorAnimation {
     else want = moving ? '_02f_lp0' : '_id0';
     if (want !== this.current) {
       this.current = want;
-      this.mixer.stopAllAction();
       const clip = this.clip(want) ?? this.clip('_id0');
       if (clip) {
         const action = this.mixer.clipAction(clip);
-        if (once && clip.name.endsWith(want)) { action.setLoop(THREE.LoopOnce, 1); action.clampWhenFinished = dead; }
-        action.reset().play();
+        if (action !== this.action) {
+          // Held on its last frame, a finished one-shot gives the next clip a pose to blend from.
+          if (once && clip.name.endsWith(want)) { action.setLoop(THREE.LoopOnce, 1); action.clampWhenFinished = true; }
+          else action.setLoop(THREE.LoopRepeat, Infinity);
+          action.reset().play();
+          // UNVERIFIED: the game blends one animation into the next over about a fifth of a second;
+          // cut over at once, bots snapped between running and standing.
+          if (this.action) this.action.crossFadeTo(action, BLEND, false);
+          this.action = action;
+        }
       }
     }
     this.mixer.update(dt);
