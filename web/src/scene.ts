@@ -667,11 +667,15 @@ function scrollMasks(dt: number): void {
 // green. UNVERIFIED: read off one recording of Crystallize Time; what drives it in the game (the
 // weather's environment set, most likely) is not extracted.
 const skies: THREE.MeshBasicMaterial[] = [];
+// Crystallize Time's sky pulses every two seconds through six hues, fading between pulses, and
+// rests dark blue before and after. Read off a retail recording against the sim's clock.
+const SKY_HUES = [127, 200, 240, 288, 348, 47];
 function tintSkies(t: number): void {
-  const step = Math.floor((t - 3.1) / 2);
-  const hue = (((180 + 60 * step) % 360) + 360) % 360 / 360;
-  const fade = 0.25 * Math.exp(-1.27 * (t - 3.1 - 2 * step - 0.5));
-  for (const sky of skies) sky.color.setHSL(hue, 1, 0.5).multiplyScalar(fade);
+  const k = Math.floor((t - 1.75) / 2);
+  const resting = k < 0 || t > 63.5;
+  const hue = resting ? 236 : SKY_HUES[k % SKY_HUES.length];
+  const fade = resting ? 0.12 : 0.4 * Math.exp(-0.9 * (t - 1.75 - 2 * k));
+  for (const sky of skies) sky.color.setHSL(hue / 360, 1, 0.5).multiplyScalar(fade);
 }
 
 function shadeAsGame(material: THREE.Material): THREE.Material {
