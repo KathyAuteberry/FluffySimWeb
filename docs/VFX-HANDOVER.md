@@ -61,16 +61,30 @@ combine flags `TCCT`/`TCAT`, `Data`) reads `web/public/assets/vfx/**/<name>.json
   `isSecureContext`-dependent code first. The black dome seen there at about t=11.7 is
   `d1049sp08c0k1` particle 23, a near-black alpha-blended sphere about 18.6 m across, as the
   file asks. The game camera sits inside it, so it shows as the dark backdrop of the release;
-  a camera pulled out past it sees a dome.
+  a camera pulled out past it sees a dome. The page's camera now stops at the game's 20 m.
 - At the Crystallize Time release (t≈12–13) and the fragment of fate's blast (t≈17.3) the game
   blurs the whole screen radially and washes it white; the arena itself smears, so it is a
   screen effect. None of the release timelines' entries (`C010` animation, `C011` fly text,
   `C012` effects, `C063` sound) or the AVFX fields read so far explains it.
-- Hourglasses and their orbs render black: their materials (`n4gc_a2_hou00a`, `hou31*`,
-  `hou41*`) glow by emissive constants that `shadeAsGame` ignores for `bg.shpk`, and the glb
-  carries no mask to say where. A materials job, not an effect one.
-- The game's sky (weather TimeStop) moves and changes colour; ours is static.
-- Waymark letters in game are thin and flat; ours are thick crystal glyphs (the TC1/TC2 combine).
+- Hourglass glow: `bg.shpk`/`bguvscroll.shpk` materials with an emissive colour glow through
+  their `_s` texture's alpha, exported as the glb's emissive map when it covers under a quarter of
+  the texture (the floors' masks cover most of theirs and turned them white). The HDR colour is
+  scaled to keep its hue. Frames match the game's purple-blue; bodies still lack the game's
+  reflections.
+- Sky: the space dome (`n4gw_a3_spa01a`, no diffuse, emissive 1) is drawn self-lit, its grey
+  clouds tinted by a colour stepping 60° round the hue circle every 2 s and fading within each
+  step, read off the recording. In game it turns dark navy from about t=63; ours keeps cycling.
+  The grid lines over the game's sky are missing, and what drives the colour (the weather's
+  environment set) is not extracted: the territory has no `.envb` beside its level.
+- Exalines: the omen's chevrons come from a child emitter on a model's emit points, which the
+  page now runs. Ours sit nearer one edge of the strip than the game's centre row, and the
+  game's red-orange edge lines are missing. The Tidal Light wall's `dist_*` texture bends rather
+  than masks, so it is no longer read as a mask; the wall still reads brighter than in game.
+- Jitter: frame-to-frame flicker measured over the floor and sky follows the camera, which is
+  aliasing of fine texture detail; the game hides it with its anti-aliasing.
+- Boss casts: a cast with no `_sp_<letter>` clip plays the model's `_show_sp_<letter>` pair (the
+  Usurper's letter-a casts). The Oracle (`d1049`) has only an idle clip in the game data, so she
+  plays no cast animation.
 - Joyless Dragonsong has no extracted effect; the fragment of fate needs a human model builder.
 
 **Rules:**
