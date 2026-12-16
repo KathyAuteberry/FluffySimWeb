@@ -105,8 +105,19 @@ combine flags `TCCT`/`TCAT`, `Data`) reads `web/public/assets/vfx/**/<name>.json
   or 6, or 1/7 without `ICbS`, now keep only their owner's scale (`vfx.ts`, scale only: rotation
   and position influence are still unread). Its burst (particle 7) is cut by a TC3 mask that
   scrolls off at frame 43; TC3/TC4 are now read, but only as plain multiplies (TCCT 0, TCAT 0):
-  read with TCCT 1 the Quicken clocks and the arena rim vanished. The game's dark core of the
-  Maelstrom burst is still missing, and a white swirl band and a hard-edged dark rectangle are
+  read with TCCT 1 the Quicken clocks and the arena rim vanished. Its dark core (particles 8–10,
+  colour 0.024 with TCCT 1, VFXEditor's Add) came out grey from the added texture; a model's
+  TCCT 1 is now drawn as colour × (1 + texture), which keeps the Quicken clock hands overbright
+  and the core black (UNVERIFIED beyond those two). The core still comes 1 s late: in game it
+  shows at t≈23.9 and its flash at t≈25.35, about 0.9 s after the action lands, while ours
+  emits when emitter 1's create count (a step from 0 to 1 at frame 30 of its own age) turns on,
+  at t≈25.05. The client capture shows the game plays it when the action lands, as ours does.
+  Read on the effect's frame instead, the count would fit here but empties the fragment of
+  fate's blast (emitter 3, count keys at 5–13, started at 17), so the count stays on emitter
+  age. VFXEditor's curve evaluator takes a segment's interpolation from its later key (0 spline,
+  1 linear, 2 step holding the earlier value); `Curve.sample` takes it from the earlier key and
+  draws spline as linear: not changed yet, since it touches every tuned curve. Also, a white
+  swirl band and a hard-edged dark rectangle are
   left over the arena at t≈25.8. The pop's Screen glow (particle 0, 29 × the timeline's 2.5)
   now adds less than the game's own flash at t≈25.45, so its size stays. The game's Rewind drop
   shows vertical light shafts ours lacks, and at t≈45 ours draws a white band across the arena
@@ -120,8 +131,8 @@ combine flags `TCCT`/`TCAT`, `Data`) reads `web/public/assets/vfx/**/<name>.json
   clock advanced 1/30 s each, pin `view.clock.getDelta` to 1/30, and yield to the event loop every
   couple of frames so effect files still load on time. Pair shots with the game recording at
   game time = video − 4.45 s, with the camera pinned on the arena centre.
-- Next, by size of the gap: the Maelstrom burst's dark core and the leftover white band at
-  t≈24–26; the Rewind drop's light shafts (t≈29); the white band at t≈45 where the game has a
+- Next, by size of the gap: the leftover white band at t≈24–26 and the Maelstrom core's 1 s
+  lag; the Rewind drop's light shafts (t≈29); the white band at t≈45 where the game has a
   yellow wall; the clock tether's brightness; the Spell-in-Waiting marker's orange.
 - Joyless Dragonsong has no extracted effect; the fragment of fate needs a human model builder.
 

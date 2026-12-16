@@ -345,9 +345,11 @@ class EffectDef {
         wrap: [wrapMode(num(tc1, 'TBUT'), omen), wrapMode(num(tc1, 'TBVT'), omen)] as [THREE.Wrapping, THREE.Wrapping],
         border: [omen && num(tc1, 'TBUT') === 2, omen && num(tc1, 'TBVT') === 2] as [boolean, boolean],
         colorToAlpha: num(tc1, 'bC2A') !== 0,
-        // UNVERIFIED, and read only on plain models: multiplied, a Quicken clock's overbright white
-        // hands came out faint grey; added on a quad, its colour lit the whole square, and on light
-        // models the Usurper arena's rim glow washed out white.
+        // TCCT 1 is Add (VFXEditor), drawn as colour × (1 + texture): plainly multiplied, a Quicken
+        // clock's overbright hands came out faint grey; plainly added, a Maelstrom's near-black core
+        // (colour 0.024) came out grey. UNVERIFIED beyond those two; read only on plain models: added
+        // on a quad, its colour lit the whole square, and on light models the Usurper arena's rim
+        // glow washed out white.
         colorAdd: num(tc1, 'TCCT') === 1 && num(p, 'PrVT') === Kind.Model,
         uvSet: num(tc1, 'UvSN'),
         uvSets: all<Tree>(p, 'UvSt').map((u) => ({ scale: new Vec3Curve(get(u, 'Scl'), 1), scroll: new Vec3Curve(get(u, 'Scr'), 0), rot: Curve.of(get(u, 'Rot')) ?? Curve.of(get(get<Tree>(u, 'Rot'), 'X')) })),
@@ -1038,7 +1040,7 @@ function patchMap(material: THREE.MeshBasicMaterial, border: [boolean, boolean] 
       : colorToAlpha
         ? '#ifdef USE_MAP\nvec4 maskTexel = texture2D(map, vMapUv);\ndiffuseColor.a *= max(max(maskTexel.r, maskTexel.g), maskTexel.b);\n#endif'
         : colorAdd
-          ? '#ifdef USE_MAP\nvec4 maskTexel = texture2D(map, vMapUv);\ndiffuseColor.rgb += maskTexel.rgb;\ndiffuseColor.a *= maskTexel.a;\n#endif'
+          ? '#ifdef USE_MAP\nvec4 maskTexel = texture2D(map, vMapUv);\ndiffuseColor.rgb *= 1.0 + maskTexel.rgb;\ndiffuseColor.a *= maskTexel.a;\n#endif'
           : '#include <map_fragment>';
     shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>',
       `${mapPart}\n#ifdef USE_MAP\n${test ? `if (${test}) diffuseColor.a = 0.0;` : ''}\n#endif\n${maskPart}`);
