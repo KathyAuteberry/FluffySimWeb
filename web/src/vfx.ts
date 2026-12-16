@@ -204,7 +204,24 @@ interface EmitterDef {
   radius: Curve | null; length: Curve | null; model: number;
   particles: EmitterItem[];
   emitters: EmitterItem[];
+  effector: number;
 }
+
+// Screen effectors, by VFXEditor's EffectorType: 6 and 9 shake the camera, 7 blurs the screen
+// radially. An emitter names the one it carries; it runs with the emitter and sits where it is.
+const enum EffectorKind { CameraQuakeVariable = 6, RadialBlur = 7, CameraQuake = 9 }
+interface EffectorDef {
+  kind: number;
+  length: Curve | null; strength: Curve | null; gradation: Curve | null; inner: Curve | null; outer: Curve | null;
+  fade: [number, number];
+  attenuation: Curve | null; radiusIn: Curve | null; radiusOut: Curve | null; offset: Vec3Curve;
+  // The last frame any of its curves keys.
+  end: number;
+}
+interface EffectorRun { def: EffectorDef; run: EmitterRun; age: number; life: number }
+
+export interface RadialBlur { center: THREE.Vector3; length: number; strength: number; gradation: number; inner: number; outer: number }
+
 
 interface TimelineItem { enabled: boolean; start: number; end: number; emitter: number; binder: number }
 interface TimelineDef { loop: [number, number]; binder: number; items: TimelineItem[] }
@@ -230,6 +247,7 @@ class EffectDef {
   readonly emitters: EmitterDef[];
   readonly particles: ParticleDef[];
   readonly binders: BinderDef[];
+  readonly effectors: (EffectorDef | null)[];
   readonly textures: string[];
   readonly models: THREE.BufferGeometry[];
   readonly modelVertices: Float32Array[];
@@ -270,7 +288,7 @@ class EffectDef {
         count: Curve.of(get(e, 'CrC')), interval: Curve.of(get(e, 'CrI')),
         pos: new Vec3Curve(get(e, 'Pos'), 0), rot: new Vec3Curve(get(e, 'Rot'), 0), scl: new Vec3Curve(get(e, 'Scl'), 1),
         radius: Curve.of(get(data, 'Rads')) ?? Curve.of(get(data, 'Rad')), length: Curve.of(get(data, 'Len')), model: num(data, 'MdNo', -1),
-        particles: items('ItPr'), emitters: items('ItEm'),
+        particles: items('ItPr'), emitters: items('ItEm'), effector: num(e, 'EfNo', -1),
       };
     });
     this.particles = all<Tree>(root, 'Ptcl').map((p) => {
@@ -324,6 +342,23 @@ class EffectDef {
         // ground (a numbered waymark's rising squares).
         flat: rbdt === 10,
       };
+    });
+    this.effectors = all<Tree>(root, 'Efct').map((e) => {
+      const kind = num(e, 'EfVT');
+      if (![EffectorKind.CameraQuakeVariable, EffectorKind.RadialBlur, EffectorKind.CameraQuake].includes(kind)) return null;
+      const data = get<Tree>(e, 'Data');
+      const c = (name: string) => Curve.of(get(data, name));
+      const def: EffectorDef = {
+        kind, length: c('Len'), strength: c('Str'), gradation: c('Gra'), inner: c('IRad'), outer: c('ORad'),
+        fade: [num(data, 'FSDc'), num(data, 'FEDc')],
+        attenuation: c('Att'), radiusIn: c('RdI'), radiusOut: c('RdO'), offset: new Vec3Curve(get(data, 'Pos'), 0),
+        end: 0,
+      };
+      const curves = [def.length, def.strength, def.gradation, def.inner, def.outer, def.attenuation];
+      const offset = get<Tree>(data, 'Pos');
+      for (const axis of ['X', 'Y', 'Z']) curves.push(Curve.of(get(offset, axis)));
+      def.end = Math.max(1, ...curves.map((k) => (k ? k.keys[k.keys.length - 1][0] : 0)));
+      return def;
     });
     this.binders = all<Tree>(root, 'Bind').map((b) => {
       const point = (name: string): BinderPoint => {
@@ -517,6 +552,7 @@ export class Effect {
   readonly group = new THREE.Group();
   private frame = 0;
   private readonly runs: EmitterRun[] = [];
+  private readonly effectorRuns: EffectorRun[] = [];
   private readonly particles: Particle[] = [];
   private readonly started = new Set<string>();
   private stopped = false;
@@ -528,7 +564,7 @@ export class Effect {
   // Seconds played; a one-shot ends once every timeline has started and run out.
   get age(): number { return this.frame / FPS; }
   get idle(): boolean {
-    return this.def.starts.every((s) => this.frame >= s.start) && this.runs.length > 0 && this.runs.every((r) => r.done) && this.particles.length === 0;
+    return this.def.starts.every((s) => this.frame >= s.start) && this.runs.length > 0 && this.runs.every((r) => r.done) && this.particles.length === 0 && this.effectorRuns.length === 0;
   }
   // Something with no end of its own (an endless emitter or particle) that only stop() ends.
   get endless(): boolean { return this.runs.some((r) => !r.done && (r.life < 0 || held(r.def))) || this.particles.some((p) => p.life < 0); }
@@ -578,6 +614,12 @@ export class Effect {
       }
     }
 
+    for (let i = this.effectorRuns.length - 1; i >= 0; i--) {
+      const fx = this.effectorRuns[i];
+      fx.age += step;
+      if (this.stopped || fx.age > fx.life) this.effectorRuns.splice(i, 1);
+    }
+
     for (let i = this.runs.length - 1; i >= 0; i--) if (this.runs[i].done && this.runs[i].parent) this.runs.splice(i, 1);
 
     for (let i = this.particles.length - 1; i >= 0; i--) {
@@ -612,8 +654,53 @@ export class Effect {
         const binderIndex = item.binder >= 0 ? item.binder : tl.binder;
         const window = item.end > item.start ? item.end - item.start : -1;
         const life = def.life >= 0 ? (window >= 0 ? Math.min(def.life, window) : def.life) : window;
-        this.runs.push({ def, age: 0, life, next: 0, matrix: new THREE.Matrix4(), rotation: new THREE.Quaternion(), binder: this.def.binders[binderIndex] ?? null, done: false, emissions: 0, pending: [] });
+        const run: EmitterRun = { def, age: 0, life, next: 0, matrix: new THREE.Matrix4(), rotation: new THREE.Quaternion(), binder: this.def.binders[binderIndex] ?? null, done: false, emissions: 0, pending: [] };
+        this.runs.push(run);
+        this.startEffector(run, window);
       });
+    }
+  }
+
+  // UNVERIFIED: an effector lasts its timeline item's window, or its own curves without one; the
+  // Crystallize Time release's blur keys 90 frames on an emitter that lives 16, and the game's
+  // blur holds well past half a second.
+  private startEffector(run: EmitterRun, window: number): void {
+    const def = this.def.effectors[run.def.effector];
+    if (def) this.effectorRuns.push({ def, run, age: 0, life: window >= 0 ? window : def.end });
+  }
+
+  // The strongest radial blur this effect holds now, faded by the camera's distance from it.
+  radialBlur(camera: THREE.Camera, out: RadialBlur): number {
+    let best = 0;
+    for (const fx of this.effectorRuns) {
+      if (fx.def.kind !== EffectorKind.RadialBlur) continue;
+      const d = fx.def, f = fx.age;
+      v1.setFromMatrixPosition(fx.run.matrix);
+      // UNVERIFIED: the fade's base point (FaBP, camera or caster) both read as camera distance.
+      const fade = 1 - THREE.MathUtils.smoothstep(camera.position.distanceTo(v1), d.fade[0], Math.max(d.fade[0] + 1e-3, d.fade[1]));
+      const strength = (d.strength?.value(f) ?? 0) * fade;
+      if (strength <= best) continue;
+      best = strength;
+      out.center.copy(v1);
+      out.strength = strength;
+      out.length = d.length?.value(f) ?? 0;
+      out.gradation = d.gradation?.value(f) ?? 0;
+      out.inner = d.inner?.value(f) ?? 0;
+      out.outer = d.outer?.value(f) ?? 0;
+    }
+    return best;
+  }
+
+  // Adds this effect's camera shake to `out`: full inside the inner radius, gone past the outer.
+  cameraQuake(camera: THREE.Camera, out: THREE.Vector3): void {
+    for (const fx of this.effectorRuns) {
+      if (fx.def.kind !== EffectorKind.CameraQuake && fx.def.kind !== EffectorKind.CameraQuakeVariable) continue;
+      const d = fx.def, f = fx.age;
+      const dist = camera.position.distanceTo(v1.setFromMatrixPosition(fx.run.matrix));
+      const inner = d.radiusIn?.value(f) ?? 0, outer = d.radiusOut?.value(f) ?? inner;
+      const reach = dist <= inner ? 1 : dist >= outer ? 0 : 1 - (dist - inner) / Math.max(1e-3, outer - inner);
+      // UNVERIFIED: the position curve read as a camera offset in metres along its own axes.
+      out.addScaledVector(d.offset.sample(f, v2), reach * (d.attenuation?.value(f) ?? 1));
     }
   }
 
@@ -646,7 +733,9 @@ export class Effect {
       if (!item.enabled || !def || Math.random() * 100 >= item.probability) continue;
       for (let n = 0; n < count && this.runs.length < MAX_RUNS; n++) {
         const at = points ? new THREE.Vector3().fromArray(this.def.emitPoints[run.def.model], (n % points) * 6) : new THREE.Vector3();
-        this.runs.push({ def, age: 0, life: def.life, next: 0, matrix: new THREE.Matrix4(), rotation: new THREE.Quaternion(), binder: null, done: false, emissions: 0, pending: [], parent: { run, at } });
+        const child: EmitterRun = { def, age: 0, life: def.life, next: 0, matrix: new THREE.Matrix4(), rotation: new THREE.Quaternion(), binder: null, done: false, emissions: 0, pending: [], parent: { run, at } };
+        this.runs.push(child);
+        this.startEffector(child, -1);
       }
     }
   }
@@ -1066,6 +1155,24 @@ export class VfxSystem {
   }
 
   remove(effect: Effect): void { effect.stop(); }
+
+  // The strongest radial blur of all live effects, or null.
+  radialBlur(camera: THREE.Camera): RadialBlur | null {
+    let best = 0;
+    for (const e of this.live) {
+      const s = e.radialBlur(camera, this.blurProbe);
+      if (s > best) { best = s; this.blur.center.copy(this.blurProbe.center); Object.assign(this.blur, { ...this.blurProbe, center: this.blur.center }); }
+    }
+    return best > 0.001 ? this.blur : null;
+  }
+  private readonly blur: RadialBlur = { center: new THREE.Vector3(), length: 0, strength: 0, gradation: 0, inner: 0, outer: 0 };
+  private readonly blurProbe: RadialBlur = { center: new THREE.Vector3(), length: 0, strength: 0, gradation: 0, inner: 0, outer: 0 };
+
+  cameraQuake(camera: THREE.Camera, out: THREE.Vector3): THREE.Vector3 {
+    out.set(0, 0, 0);
+    for (const e of this.live) e.cameraQuake(camera, out);
+    return out;
+  }
 
   update(dt: number, camera: THREE.Camera): void {
     for (const e of this.live) {

@@ -69,11 +69,16 @@ combine flags `TCCT`/`TCAT`, `Data`) reads `web/public/assets/vfx/**/<name>.json
   `d1049sp08c0k1` particle 23, a near-black alpha-blended sphere about 18.6 m across, as the
   file asks. The game camera sits inside it, so it shows as the dark backdrop of the release;
   a camera pulled out past it sees a dome. The page's camera now stops at the game's 20 m.
-- At the Crystallize Time release (t≈12–13), the fragment of fate's blast (t≈17.3), the dragon
-  heads' pops (t≈25) and the dark vortex at t≈30 the game blurs the whole screen radially and
-  washes it white; the arena itself smears, so it is a
-  screen effect. None of the release timelines' entries (`C010` animation, `C011` fly text,
-  `C012` effects, `C063` sound) or the AVFX fields read so far explains it.
+- Screen effectors: the radial blur at the big hits (t≈12, 17, 25.9, 30) is the effect files'
+  own `Efct` effectors, attached by an emitter's `EfNo` and run with it at its position
+  (`vfx.ts`, drawn by `screenfx.ts`). EfVT 7 radial blur, 6 and 9 camera quake, by VFXEditor's
+  `EffectorType`; point lights (0) are still not read. Each live blur sends the frame through a
+  half-float target and one zoom-blur pass; only the strongest blur draws. UNVERIFIED readings,
+  matched by eye: radii in half screen heights, the blur ramping in from the inner to the outer
+  radius, curved by gradation; length the share of the way to the centre a streak reaches;
+  fade by the camera's distance for both fade base points; an effector lasts its timeline item's
+  window. Onsets land within about 0.1 s of the game at t≈12 and 17; at t≈25.9 ours peaks some
+  0.4 s before the game's. The white wash that goes with the blurs is still the missing bloom.
 - Hourglass glow: `bg.shpk`/`bguvscroll.shpk` materials with an emissive colour glow through
   their `_s` texture's alpha, exported as the glb's emissive map when it covers under a quarter of
   the texture (the floors' masks cover most of theirs and turned them white). The HDR colour is
@@ -109,8 +114,8 @@ combine flags `TCCT`/`TCAT`, `Data`) reads `web/public/assets/vfx/**/<name>.json
   clock advanced 1/30 s each, pin `view.clock.getDelta` to 1/30, and yield to the event loop every
   couple of frames so effect files still load on time. Pair shots with the game recording at
   game time = video − 4.45 s, with the camera pinned on the arena centre.
-- Next, by size of the gap: the radial screen blur at the big hits (t≈12, 17, 25, 30); the Rewind
-  drop's light shafts (t≈29); the white band at t≈45 where the game has a yellow wall; the clock
+- Next, by size of the gap: the dragon heads' oversized Screen glow (t≈25); the Rewind drop's
+  light shafts (t≈29); the white band at t≈45 where the game has a yellow wall; the clock
   tether's brightness; the Spell-in-Waiting marker's orange.
 - Joyless Dragonsong has no extracted effect; the fragment of fate needs a human model builder.
 

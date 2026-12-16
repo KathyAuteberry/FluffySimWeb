@@ -8,6 +8,7 @@ import type { ModelLibrary } from './models';
 import { iconUrl, markerIconUrl } from './gamedata';
 import { activeLayerSets, hiddenWithoutSet } from './arenas';
 import { SceneEffects, tethers } from './effects';
+import { RadialBlurPass } from './screenfx';
 
 interface ActorView {
   key: string;
@@ -125,6 +126,8 @@ export class SceneView {
   private arena: THREE.Object3D | null = null;
   private scenery: THREE.Object3D[] = [];
   private readonly clock = new THREE.Clock();
+  private readonly radialBlur = new RadialBlurPass();
+  private readonly quake = new THREE.Vector3();
   private arenaKey = '';
   private waymarkKey = '';
 
@@ -383,10 +386,15 @@ export class SceneView {
   render(): void {
     this.cameraLight.position.copy(this.camera.position).y += 2;
     this.camera.getWorldDirection(this.cameraLight.target.position).add(this.camera.position);
+    const vfx = this.effects.vfx;
+    this.camera.position.add(vfx.cameraQuake(this.camera, this.quake));
+    const blurred = this.radialBlur.begin(this.renderer, vfx.radialBlur(this.camera), this.camera);
     this.renderer.autoClear = true;
     this.renderer.render(this.arenaScene, this.camera);
     this.renderer.autoClear = false;
     this.renderer.render(this.scene, this.camera);
+    if (blurred) this.radialBlur.end(this.renderer);
+    this.camera.position.sub(this.quake);
   }
 
   private removeActor(id: number, view: ActorView): void {
