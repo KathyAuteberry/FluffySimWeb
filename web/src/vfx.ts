@@ -168,6 +168,8 @@ interface ParticleDef {
   model: number;
   width: Curve | null;
   depthTest: boolean;
+  // Fades out as it nears the scene behind it (DsSp, VFXEditor's Soft Particle).
+  soft: boolean;
   priority: number;
   simple: SimpleDef | null;
   flat: boolean;
@@ -356,6 +358,7 @@ class EffectDef {
         model: num(data, 'MdNo', num(data, 'MNO', -1)),
         width: Curve.of(get(data, 'Wd')),
         depthTest: num(p, 'DsDt', 1) !== 0,
+        soft: num(p, 'DsSp') !== 0 && num(p, 'DsDt', 1) !== 0,
         priority: num(p, 'DwPr'),
         simple: num(p, 'PrVT') === Kind.Powder ? simpleOf(get<Tree>(p, 'Smpl')) : null,
         // UNVERIFIED: rotation base None keeps a powder sprite in its emitter's plane, flat on the
@@ -475,6 +478,7 @@ interface Particle {
   spriteMesh?: THREE.InstancedMesh;
   nextSprite: number;
   scaled: boolean;
+  soft: { value: number } | null;
 }
 
 interface EmitterRun {
@@ -548,6 +552,27 @@ function discGeometry(d: DiscDef): THREE.BufferGeometry {
 }
 
 const quad = new THREE.PlaneGeometry(1, 1);
+
+// A windmill: four blades meeting at its centre, each a quarter of the unit square whose texture
+// runs from U 1, V 0 (the corner a quarter-glow texture is bright in) at the centre out to the rim,
+// mirrored blade to blade. UNVERIFIED: the layout; read as one quad, the Maelstrom's darkening
+// glow showed its bright corner cut off by the quad's edge.
+const windmill = (() => {
+  const pos: number[] = [], uv: number[] = [], index: number[] = [];
+  for (const [sx, sy] of [[1, 1], [-1, 1], [-1, -1], [1, -1]]) {
+    const i = pos.length / 3;
+    for (const [x, y] of [[0, 0], [0.5, 0], [0.5, 0.5], [0, 0.5]]) {
+      pos.push(sx * x, sy * y, 0);
+      uv.push(1 - 2 * x, 2 * y);
+    }
+    index.push(...(sx * sy > 0 ? [i, i + 1, i + 2, i, i + 2, i + 3] : [i, i + 2, i + 1, i, i + 3, i + 2]));
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(index);
+  return g;
+})();
 const flat = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
 
 // A unit disk on the ground whose texture runs inward along U (0 at the rim) and around along
@@ -717,6 +742,10 @@ export class Effect {
     return best;
   }
 
+  wantsDepth(): boolean {
+    return this.particles.some((p) => p.soft?.value && p.object.visible);
+  }
+
   // Adds this effect's camera shake to `out`: full inside the inner radius, gone past the outer.
   cameraQuake(camera: THREE.Camera, out: THREE.Vector3): void {
     for (const fx of this.effectorRuns) {
@@ -796,6 +825,8 @@ export class Effect {
     patchMap(material, map && (def.border[0] || def.border[1]) ? def.border : null,
       !!map && this.def.omen && (def.kind === Kind.Decal || def.kind === Kind.DecalRing), !!map && def.colorToAlpha, masks, !!map && def.colorAdd);
     if (def.fresnel && (object as THREE.Mesh).geometry?.getAttribute('normal')) withFresnel(material, def.fresnel);
+    const soft = def.soft && !def.simple && (PLANAR.includes(def.kind) || (def.billboard && (def.kind === Kind.Model || def.kind === Kind.LightModel))) ? { value: 0 } : null;
+    if (soft) withSoftFade(material, soft);
     object.renderOrder = def.priority; // Higher draw priority draws later, over the rest.
     this.group.add(object);
     const life = def.life >= 0 ? def.life + def.lifeRandom * Math.random() : -1;
@@ -814,7 +845,7 @@ export class Effect {
       withSpriteAlpha(material);
       this.group.add(spriteMesh);
     }
-    this.particles.push({ def, age: 0, life, origin, onPoint: point !== undefined, emitter: run, object, material, masks, sprites: def.simple ? [] : undefined, spriteMesh, nextSprite: 0, scaled });
+    this.particles.push({ def, age: 0, life, origin, onPoint: point !== undefined, emitter: run, object, material, masks, sprites: def.simple ? [] : undefined, spriteMesh, nextSprite: 0, scaled, soft });
   }
 
   private makeObject(def: ParticleDef, material: THREE.MeshBasicMaterial): THREE.Object3D {
@@ -824,6 +855,7 @@ export class Effect {
         return new THREE.Mesh(g ?? quad, material);
       }
       case Kind.Decal: return new THREE.Mesh(flat, material);
+      case Kind.Windmill: return new THREE.Mesh(windmill, material);
       case Kind.Disc: return new THREE.Mesh(def.disc ? discGeometry(def.disc) : radialDisk, material);
       case Kind.DecalRing: return new THREE.Mesh(radialDisk, material);
       case Kind.Polyline: case Kind.Laser: case Kind.Line: return new THREE.Mesh(strip(16), material);
@@ -885,6 +917,7 @@ export class Effect {
     // A unit quad spans 1 m: a waymark letter stands about 1.6 m tall in game.
     else o.scale.copy(scale);
     o.scale.multiply(pt.scaled ? v6 : this.ownerScale);
+    if (pt.soft) pt.soft.value = def.kind === Kind.Model || def.kind === Kind.LightModel || Math.abs(v12.set(0, 0, 1).applyQuaternion(o.getWorldQuaternion(q3)).y) < 0.95 ? 1 : 0;
   }
 
   private drawSimple(pt: Particle, world: THREE.Vector3, camera: THREE.Camera, scale: THREE.Vector3): void {
@@ -1008,6 +1041,32 @@ function withSpriteAlpha(material: THREE.MeshBasicMaterial): void {
       .replace('#include <alphatest_fragment>', 'diffuseColor.a *= vSpriteAlpha;\n#include <alphatest_fragment>');
   };
   material.customProgramCacheKey = () => `${key()}|sprite`;
+}
+
+// The arena's depth, drawn by the scene before the effects while a soft particle is live.
+export const softDepth = { texture: { value: null as THREE.Texture | null }, size: { value: new THREE.Vector2(1, 1) }, near: { value: 0.1 }, far: { value: 1000 }, ready: { value: 0 } };
+// A soft particle fades over this many metres in front of the arena behind it: a dragon head's
+// catch glow, centred under the floor and facing the camera, was cut by the floor in a straight
+// line. UNVERIFIED: the range, and whether the depth offset (DpOf) shifts it. Only planes that
+// stand off the ground, and camera-facing models, fade: lying in the floor, a ground glow would
+// fade away entirely.
+const SOFT_RANGE = 2;
+const PLANAR = [Kind.Powder, Kind.Windmill, Kind.Quad];
+function withSoftFade(material: THREE.MeshBasicMaterial, on: { value: number }): void {
+  const before = material.onBeforeCompile.bind(material);
+  const key = material.customProgramCacheKey.bind(material);
+  material.onBeforeCompile = (shader, renderer) => {
+    before(shader, renderer);
+    Object.assign(shader.uniforms, { softTex: softDepth.texture, softSize: softDepth.size, softNear: softDepth.near, softFar: softDepth.far, softReady: softDepth.ready, softOn: on });
+    shader.fragmentShader = `uniform sampler2D softTex;\nuniform vec2 softSize;\nuniform float softNear, softFar, softReady, softOn;\n${shader.fragmentShader}`
+      .replace('#include <alphatest_fragment>', `if (softReady * softOn > 0.5) {
+  float sceneZ = softNear * softFar / ((softFar - softNear) * texture2D(softTex, gl_FragCoord.xy / softSize).x - softFar);
+  float fragZ = softNear * softFar / ((softFar - softNear) * gl_FragCoord.z - softFar);
+  diffuseColor.a *= clamp((fragZ - sceneZ) / ${SOFT_RANGE.toFixed(1)}, 0.0, 1.0);
+}
+#include <alphatest_fragment>`);
+  };
+  material.customProgramCacheKey = () => `${key()}|soft`;
 }
 
 // Texture coordinates past the edge on a bordered axis sample nothing.
@@ -1205,6 +1264,12 @@ export class VfxSystem {
   }
   private readonly blur: RadialBlur = { center: new THREE.Vector3(), length: 0, strength: 0, gradation: 0, inner: 0, outer: 0 };
   private readonly blurProbe: RadialBlur = { center: new THREE.Vector3(), length: 0, strength: 0, gradation: 0, inner: 0, outer: 0 };
+
+  // Whether a live soft particle needs the arena's depth this frame.
+  wantsDepth(): boolean {
+    for (const e of this.live) if (e.wantsDepth()) return true;
+    return false;
+  }
 
   cameraQuake(camera: THREE.Camera, out: THREE.Vector3): THREE.Vector3 {
     out.set(0, 0, 0);

@@ -121,8 +121,15 @@ combine flags `TCCT`/`TCAT`, `Data`) reads `web/public/assets/vfx/**/<name>.json
   across the band and V around it (every disc in the data has 2–7 points on U and 24–60 on V),
   so it draws a thin bright ring like the game's at t≈25.95; the other discs in the fight
   barely change. The game's ring is wispy from its distortion texture (`TD`, UV set 1), which is
-  still unread. A hard-edged white rectangle over the north of the arena at t≈25–26 remains; it
-  is not drawn by any effect started after t≈23. The pop's Screen glow (particle 0, 29 × the timeline's 2.5)
+  still unread. The hard-edged rectangles at t≈25–26 had two sources. The dark one was the
+  Maelstrom's particle 5, a windmill (`PrVT` 2) drawn as one quad: a windmill is now four blades
+  meeting at its centre, the quarter-glow texture's bright corner on the pivot, so it shows as
+  the game's soft dark ball (UNVERIFIED layout). The white one was the dragon head catch
+  (`n4gw_b_g15_c0v`): camera-facing glows up to 66 m wide, centred 1.7 m under the floor, cut by
+  it in a straight line. Particles with `DsSp` (VFXEditor's Soft Particle) now fade over 2 m in
+  front of the arena behind them (UNVERIFIED range; `DpOf`, the depth offset, is unread), from a
+  depth pass of the arena drawn only while one is live. Ground-lying planes are left out, since
+  they would fade away entirely. The pop's Screen glow (particle 0, 29 × the timeline's 2.5)
   now adds less than the game's own flash at t≈25.45, so its size stays. The game's Rewind drop
   shows vertical light shafts ours lacks, and at t≈45 ours draws a white band across the arena
   where the game shows a yellow wall at its north edge.
@@ -135,8 +142,7 @@ combine flags `TCCT`/`TCAT`, `Data`) reads `web/public/assets/vfx/**/<name>.json
   clock advanced 1/30 s each, pin `view.clock.getDelta` to 1/30, and yield to the event loop every
   couple of frames so effect files still load on time. Pair shots with the game recording at
   game time = video − 4.45 s, with the camera pinned on the arena centre.
-- Next, by size of the gap: the hard-edged white rectangle at t≈25–26 and the Maelstrom
-  core's 1 s lag; the Rewind drop's light shafts (t≈29); the white band at t≈45 where the game has a
+- Next, by size of the gap: the Maelstrom core's 1 s lag; the Rewind drop's light shafts (t≈29); the white band at t≈45 where the game has a
   yellow wall; the clock tether's brightness; the Spell-in-Waiting marker's orange.
 - Joyless Dragonsong has no extracted effect; the fragment of fate needs a human model builder.
 

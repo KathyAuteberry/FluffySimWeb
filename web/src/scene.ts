@@ -9,6 +9,7 @@ import { iconUrl, markerIconUrl } from './gamedata';
 import { activeLayerSets, hiddenWithoutSet } from './arenas';
 import { SceneEffects, tethers } from './effects';
 import { RadialBlurPass } from './screenfx';
+import { softDepth } from './vfx';
 
 interface ActorView {
   key: string;
@@ -388,6 +389,7 @@ export class SceneView {
     this.camera.getWorldDirection(this.cameraLight.target.position).add(this.camera.position);
     const vfx = this.effects.vfx;
     this.camera.position.add(vfx.cameraQuake(this.camera, this.quake));
+    this.renderSoftDepth(vfx.wantsDepth());
     const blurred = this.radialBlur.begin(this.renderer, vfx.radialBlur(this.camera), this.camera);
     this.renderer.autoClear = true;
     this.renderer.render(this.arenaScene, this.camera);
@@ -396,6 +398,26 @@ export class SceneView {
     if (blurred) this.radialBlur.end(this.renderer);
     this.camera.position.sub(this.quake);
   }
+
+  // The arena's depth, for soft particles to fade against: drawn only while one is live.
+  private renderSoftDepth(wanted: boolean): void {
+    softDepth.ready.value = 0;
+    if (!wanted) return;
+    const size = this.renderer.getDrawingBufferSize(softDepth.size.value);
+    if (!this.depthTarget) {
+      this.depthTarget = new THREE.WebGLRenderTarget(size.x, size.y);
+      this.depthTarget.depthTexture = new THREE.DepthTexture(size.x, size.y);
+    } else if (this.depthTarget.width !== size.x || this.depthTarget.height !== size.y) this.depthTarget.setSize(size.x, size.y);
+    this.renderer.setRenderTarget(this.depthTarget);
+    this.renderer.autoClear = true;
+    this.renderer.render(this.arenaScene, this.camera);
+    this.renderer.setRenderTarget(null);
+    softDepth.texture.value = this.depthTarget.depthTexture;
+    softDepth.near.value = this.camera.near;
+    softDepth.far.value = this.camera.far;
+    softDepth.ready.value = 1;
+  }
+  private depthTarget: THREE.WebGLRenderTarget | null = null;
 
   private removeActor(id: number, view: ActorView): void {
     this.scene.remove(view.root);
