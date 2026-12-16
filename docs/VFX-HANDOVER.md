@@ -116,9 +116,13 @@ combine flags `TCCT`/`TCAT`, `Data`) reads `web/public/assets/vfx/**/<name>.json
   fate's blast (emitter 3, count keys at 5–13, started at 17), so the count stays on emitter
   age. VFXEditor's curve evaluator takes a segment's interpolation from its later key (0 spline,
   1 linear, 2 step holding the earlier value); `Curve.sample` takes it from the earlier key and
-  draws spline as linear: not changed yet, since it touches every tuned curve. Also, a white
-  swirl band and a hard-edged dark rectangle are
-  left over the arena at t≈25.8. The pop's Screen glow (particle 0, 29 × the timeline's 2.5)
+  draws spline as linear: not changed yet, since it touches every tuned curve. Its white swirl
+  band was particle 19, a ring disc (`PrVT` 12) on the `tone028dc` ramp: a disc's U now runs
+  across the band and V around it (every disc in the data has 2–7 points on U and 24–60 on V),
+  so it draws a thin bright ring like the game's at t≈25.95; the other discs in the fight
+  barely change. The game's ring is wispy from its distortion texture (`TD`, UV set 1), which is
+  still unread. A hard-edged white rectangle over the north of the arena at t≈25–26 remains; it
+  is not drawn by any effect started after t≈23. The pop's Screen glow (particle 0, 29 × the timeline's 2.5)
   now adds less than the game's own flash at t≈25.45, so its size stays. The game's Rewind drop
   shows vertical light shafts ours lacks, and at t≈45 ours draws a white band across the arena
   where the game shows a yellow wall at its north edge.
@@ -131,8 +135,8 @@ combine flags `TCCT`/`TCAT`, `Data`) reads `web/public/assets/vfx/**/<name>.json
   clock advanced 1/30 s each, pin `view.clock.getDelta` to 1/30, and yield to the event loop every
   couple of frames so effect files still load on time. Pair shots with the game recording at
   game time = video − 4.45 s, with the camera pinned on the arena centre.
-- Next, by size of the gap: the leftover white band at t≈24–26 and the Maelstrom core's 1 s
-  lag; the Rewind drop's light shafts (t≈29); the white band at t≈45 where the game has a
+- Next, by size of the gap: the hard-edged white rectangle at t≈25–26 and the Maelstrom
+  core's 1 s lag; the Rewind drop's light shafts (t≈29); the white band at t≈45 where the game has a
   yellow wall; the clock tether's brightness; the Spell-in-Waiting marker's orange.
 - Joyless Dragonsong has no extracted effect; the fragment of fate needs a human model builder.
 

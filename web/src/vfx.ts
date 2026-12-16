@@ -516,8 +516,11 @@ function discOf(data: Tree | undefined): DiscDef {
 }
 
 // A disc (or, narrower than its radius, a ring band) of unit radius on the ground, swept through
-// its angle, shaded from its inner edge's colour and alpha to its outer one's; U runs around, V
-// outward. UNVERIFIED: the band's width as the share of the radius it covers from the rim in.
+// its angle, shaded from its inner edge's colour and alpha to its outer one's. U runs outward and
+// V around: every disc in the game data has few points along U (2–7) and many along V (24–60),
+// and the Maelstrom's ramp then draws the thin white ring the game shows rather than a broad arc.
+// UNVERIFIED: U's direction (inner edge 0), and the band's width as the share of the radius it
+// covers from the rim in.
 const discCache = new Map<string, THREE.BufferGeometry>();
 function discGeometry(d: DiscDef): THREE.BufferGeometry {
   const key = JSON.stringify(d);
@@ -530,7 +533,7 @@ function discGeometry(d: DiscDef): THREE.BufferGeometry {
     const a = (s / segments) * d.angle - d.angle / 2;
     for (const [r, c, v] of [[inner, d.inner, 0], [1, d.outer, 1]] as [number, number[], number][]) {
       pos.push(Math.sin(a) * r, 0, Math.cos(a) * r);
-      uv.push(s / segments, v);
+      uv.push(v, s / segments);
       color.push(c[0], c[1], c[2], c[3]);
     }
   }
