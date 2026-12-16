@@ -67,6 +67,16 @@ class Curve {
     return out;
   }
   value(frame: number): number { return this.sample(frame, tmp3)[2]; }
+  // A create count: a segment takes its later key's type, and a step key's value holds from just
+  // after the key before it (UNVERIFIED beyond the cases at emit).
+  count(frame: number): number {
+    const k = this.keys;
+    if (frame <= k[0][0] || k.length === 1) return k[0][4];
+    for (let i = 1; i < k.length; i++) {
+      if (frame <= k[i][0]) return k[i][1] === 2 ? k[i][4] : k[i - 1][4] + (k[i][4] - k[i - 1][4]) * (frame - k[i - 1][0]) / Math.max(1e-6, k[i][0] - k[i - 1][0]);
+    }
+    return k[k.length - 1][4];
+  }
 }
 const tmp3 = [0, 0, 0];
 
@@ -761,8 +771,11 @@ export class Effect {
 
   // A particle without a lifetime is created once, not on every interval.
   private emit(run: EmitterRun, frame: number): void {
-    // A create count that falls to 0 ends the burst: a flash emitted on frames 0–6 only.
-    const count = Math.max(0, Math.round(run.def.count?.value(frame) ?? 1));
+    // A create count that falls to 0 ends the burst: a flash emitted on frames 0–6 only. Held from
+    // the step key on instead, a Maelstrom's burst and dark core (count 0 at frame 0, 1 at 30, 0 at
+    // 40) came 1 s after the game's; read on the timeline's frame, the Oracle's cast lost its
+    // white burst (counts at 5–13 on an emitter started at 17).
+    const count = Math.max(0, Math.round(run.def.count?.count(frame) ?? 1));
     if (count === 0) return;
     const first = run.emissions++ === 0;
     for (const item of run.def.particles) {

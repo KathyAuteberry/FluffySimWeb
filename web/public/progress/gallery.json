@@ -1021,6 +1021,11 @@
     "file": "shots/2026-12-16-005.webp",
     "time": "2026-12-16T20:00:00.000Z",
     "caption": "The hard-edged rectangles over the arena are gone: the Maelstrom's windmill glow is four blades meeting at its centre, a soft dark ball, and the dragon heads' glows fade into the floor instead of being cut by it."
+   },
+   {
+    "file": "shots/2026-12-17-001.webp",
+    "time": "2026-12-17T10:00:00.000Z",
+    "caption": "The Maelstrom's burst now lands with its radial blur at t≈24.1, as in the game, instead of a second later: a step in an emitter's create count takes its new value at once."
    }
   ]
  }

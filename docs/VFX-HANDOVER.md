@@ -108,15 +108,17 @@ combine flags `TCCT`/`TCAT`, `Data`) reads `web/public/assets/vfx/**/<name>.json
   read with TCCT 1 the Quicken clocks and the arena rim vanished. Its dark core (particles 8–10,
   colour 0.024 with TCCT 1, VFXEditor's Add) came out grey from the added texture; a model's
   TCCT 1 is now drawn as colour × (1 + texture), which keeps the Quicken clock hands overbright
-  and the core black (UNVERIFIED beyond those two). The core still comes 1 s late: in game it
-  shows at t≈23.9 and its flash at t≈25.35, about 0.9 s after the action lands, while ours
-  emits when emitter 1's create count (a step from 0 to 1 at frame 30 of its own age) turns on,
-  at t≈25.05. The client capture shows the game plays it when the action lands, as ours does.
-  Read on the effect's frame instead, the count would fit here but empties the fragment of
-  fate's blast (emitter 3, count keys at 5–13, started at 17), so the count stays on emitter
-  age. VFXEditor's curve evaluator takes a segment's interpolation from its later key (0 spline,
-  1 linear, 2 step holding the earlier value); `Curve.sample` takes it from the earlier key and
-  draws spline as linear: not changed yet, since it touches every tuned curve. Its white swirl
+  and the core black (UNVERIFIED beyond those two). The burst, core and flash (emitter 1, count 0 at frame 0, 1 at 30, 0 at 40 of its own age,
+  started at frame 30) came 1 s after the game's, which bursts with its radial blur at t≈24.05
+  and flashes at t≈25.35; the Maelstrom at 28.5 likewise bursts at 29.5. A create count now
+  reads a segment's type from its later key (VFXEditor's rule) and a step key's value from just
+  after the key before it, so the burst lands at frame 31 (UNVERIFIED beyond the Maelstrom and
+  the Oracle's cast, whose white burst moved to t≈11.7 against the game's 11.57). Read on the
+  timeline's frame instead, the Oracle's cast loses that burst (emitter 3, counts at 5–13,
+  started at 17); started with their timeline, emitters burst before the game's. Other curves
+  still hold a step key's value, and `Curve.sample` takes a segment's type from its earlier key
+  and draws spline as linear. Under this rule two emitters outside this fight emit only once
+  or not at all: `m0253sp08c0k1` 5 and `d1049sp02c1k1` 0. Its white swirl
   band was particle 19, a ring disc (`PrVT` 12) on the `tone028dc` ramp: a disc's U now runs
   across the band and V around it (every disc in the data has 2–7 points on U and 24–60 on V),
   so it draws a thin bright ring like the game's at t≈25.95; the other discs in the fight
@@ -142,7 +144,7 @@ combine flags `TCCT`/`TCAT`, `Data`) reads `web/public/assets/vfx/**/<name>.json
   clock advanced 1/30 s each, pin `view.clock.getDelta` to 1/30, and yield to the event loop every
   couple of frames so effect files still load on time. Pair shots with the game recording at
   game time = video − 4.45 s, with the camera pinned on the arena centre.
-- Next, by size of the gap: the Maelstrom core's 1 s lag; the Rewind drop's light shafts (t≈29); the white band at t≈45 where the game has a
+- Next, by size of the gap: the Maelstrom burst's look (a pale column where the game has a dark ball ringed in white); the Rewind drop's light shafts (t≈29); the white band at t≈45 where the game has a
   yellow wall; the clock tether's brightness; the Spell-in-Waiting marker's orange.
 - Joyless Dragonsong has no extracted effect; the fragment of fate needs a human model builder.
 
