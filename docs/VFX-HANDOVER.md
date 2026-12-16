@@ -99,10 +99,16 @@ combine flags `TCCT`/`TCAT`, `Data`) reads `web/public/assets/vfx/**/<name>.json
 - Boss casts: a cast with no `_sp_<letter>` clip plays the model's `_show_sp_<letter>` pair (the
   Usurper's letter-a casts). The Oracle (`d1049`) has only an idle clip in the game data, so she
   plays no cast animation.
-- Explosions still off: the dragon heads' pops (`n4gw_b_g15_c0v`, t≈24.8) light a Screen glow
-  some 70 m across (powder particle 0, 29 units × the timeline's 2.5), where the game shows a dark
-  burst and a smaller yellowish flash. Powder read as tenths of a metre fixed that pop but shrank
-  the fragment of fate's arena-wide burst, so powder stays in metres. The game's Rewind drop
+- The white wash at t≈23–27 was the Maelstrom (`n4gc_b_g14c0k1`), not the dragon heads' pop.
+  Its ground glow (particle 4, 25 m) took its emitter's scale of 4; an emitter item's influence
+  type (`PICd`, VFXEditor's ParentInfluenceCoordOptions) says it should not, so items of type 0
+  or 6, or 1/7 without `ICbS`, now keep only their owner's scale (`vfx.ts`, scale only: rotation
+  and position influence are still unread). Its burst (particle 7) is cut by a TC3 mask that
+  scrolls off at frame 43; TC3/TC4 are now read, but only as plain multiplies (TCCT 0, TCAT 0):
+  read with TCCT 1 the Quicken clocks and the arena rim vanished. The game's dark core of the
+  Maelstrom burst is still missing, and a white swirl band and a hard-edged dark rectangle are
+  left over the arena at t≈25.8. The pop's Screen glow (particle 0, 29 × the timeline's 2.5)
+  now adds less than the game's own flash at t≈25.45, so its size stays. The game's Rewind drop
   shows vertical light shafts ours lacks, and at t≈45 ours draws a white band across the arena
   where the game shows a yellow wall at its north edge.
 - A release's goal is held where its target stood when the action landed (`effects.ts`): the
@@ -114,9 +120,9 @@ combine flags `TCCT`/`TCAT`, `Data`) reads `web/public/assets/vfx/**/<name>.json
   clock advanced 1/30 s each, pin `view.clock.getDelta` to 1/30, and yield to the event loop every
   couple of frames so effect files still load on time. Pair shots with the game recording at
   game time = video − 4.45 s, with the camera pinned on the arena centre.
-- Next, by size of the gap: the dragon heads' oversized Screen glow (t≈25); the Rewind drop's
-  light shafts (t≈29); the white band at t≈45 where the game has a yellow wall; the clock
-  tether's brightness; the Spell-in-Waiting marker's orange.
+- Next, by size of the gap: the Maelstrom burst's dark core and the leftover white band at
+  t≈24–26; the Rewind drop's light shafts (t≈29); the white band at t≈45 where the game has a
+  yellow wall; the clock tether's brightness; the Spell-in-Waiting marker's orange.
 - Joyless Dragonsong has no extracted effect; the fragment of fate needs a human model builder.
 
 **Rules:**

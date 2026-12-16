@@ -143,6 +143,9 @@ const enum Kind { Powder = 1, Windmill = 2, Line = 3, Model = 5, Polyline = 6, Q
 interface DiscDef { angle: number; width: number; inner: number[]; outer: number[] }
 // A model shaded by how squarely it faces the camera: begin colour (RGBA) where it faces the
 // camera, end colour along the silhouette, the falloff an exponent.
+// How a mask joins the colour: 'alpha' cuts it, 'mul' or 'add' tints it and leaves alpha.
+interface MaskDef { texture: number; uvSet: number; wrap: [THREE.Wrapping, THREE.Wrapping]; colorToAlpha: boolean; mode: 'alpha' | 'mul' | 'add' }
+
 interface FresnelDef { power: number; begin: number[]; end: number[] }
 
 interface ParticleDef {
@@ -168,12 +171,11 @@ interface ParticleDef {
   priority: number;
   simple: SimpleDef | null;
   flat: boolean;
-  // The second texture (TC2), read as a mask on the first: a waymark's glow takes its letter's
-  // shape. It runs on its own UV set and border types, and with colour-to-alpha its brightness
-  // is the mask. UNVERIFIED for its combine types.
-  mask: number; maskUvSet: number; maskWrap: [THREE.Wrapping, THREE.Wrapping]; maskColorToAlpha: boolean;
-  // How the mask joins the colour: 'alpha' cuts it, 'mul' or 'add' tints it and leaves alpha.
-  maskMode: 'alpha' | 'mul' | 'add';
+  // The second to fourth textures (TC2–TC4), read as masks on the first: a waymark's glow takes its
+  // letter's shape, and a Maelstrom's burst is wiped away by its TC3 scrolling off. Each runs on
+  // its own UV set and border types, and with colour-to-alpha its brightness is the mask.
+  // UNVERIFIED for their combine types.
+  masks: MaskDef[];
 }
 
 // A powder particle's "simple animation": a small particle system of its own. Every interval it
@@ -190,7 +192,18 @@ interface SimpleDef {
 
 interface SimpleSprite { pos: THREE.Vector3; vel: THREE.Vector3; age: number }
 
-interface EmitterItem { enabled: boolean; target: number; probability: number; count: number; delay: number }
+interface EmitterItem { enabled: boolean; target: number; probability: number; count: number; delay: number; scaled: boolean }
+
+// Whether an item's particle takes its emitters' own scale, by its influence type (PICd,
+// VFXEditor's ParentInfluenceCoordOptions): the "all" types do, the two "with options" types when
+// ICbS says so, initial position only (0) and none (6) do not. Without it a particle keeps only its
+// owner's scale; the emitter's still spreads where its particles start. UNVERIFIED: unread for
+// rotation and position. Taking it, a Maelstrom's 25 m ground glow under an emitter scaled 4
+// covers the whole screen.
+function takesEmitterScale(g: Tree): boolean {
+  const coord = num(g, 'PICd', 1);
+  return [2, 3, 4, 5, 8, 9].includes(coord) || ([1, 7].includes(coord) && num(g, 'ICbS') !== 0);
+}
 
 interface EmitterDef {
   kind: number;
@@ -277,7 +290,7 @@ class EffectDef {
     this.emitters = all<Tree>(root, 'Emit').map((e) => {
       const data = get<Tree>(e, 'Data');
       const items = (name: string) => groups(all<Tree>(e, name), 'bEnb').map((g) => ({
-        enabled: num(g, 'bEnb') !== 0, target: num(g, 'TgtB', -1), probability: num(g, 'CrPr', 100), count: num(g, 'CrCn', 0), delay: num(g, 'GenD'),
+        enabled: num(g, 'bEnb') !== 0, target: num(g, 'TgtB', -1), probability: num(g, 'CrPr', 100), count: num(g, 'CrCn', 0), delay: num(g, 'GenD'), scaled: takesEmitterScale(g),
       }));
       return {
         kind: num(e, 'EVT'),
@@ -317,13 +330,18 @@ class EffectDef {
         color: new ColorCurve(get(p, 'Col')),
         // Chunks holding their default value are left out of the file, so a missing index is 0.
         texture: tc1 && num(tc1, 'bEna') ? num(tc1, 'TLst', num(tc1, 'TxNo', 0)) : -1,
-        mask: num(get<Tree>(p, 'TC2'), 'bEna') ? num(get<Tree>(p, 'TC2'), 'TxNo', -1) : -1,
-        maskUvSet: num(get<Tree>(p, 'TC2'), 'UvSN'),
-        maskWrap: [wrapMode(num(get<Tree>(p, 'TC2'), 'TBUT'), omen), wrapMode(num(get<Tree>(p, 'TC2'), 'TBVT'), omen)] as [THREE.Wrapping, THREE.Wrapping],
-        maskColorToAlpha: num(get<Tree>(p, 'TC2'), 'bC2A') !== 0,
-        // TCAT 3 leaves alpha alone: cutting by it, a Spell-in-Waiting marker's thin rings vanished
-        // under a crystal noise. UNVERIFIED how the game then combines the colour (TCCT 0 / 1).
-        maskMode: num(get<Tree>(p, 'TC2'), 'TCAT') !== 3 ? 'alpha' : num(get<Tree>(p, 'TC2'), 'TCCT') === 1 ? 'add' : 'mul',
+        // TC3 and TC4 are read only as plain multiplies (TCCT 0, TCAT 0): with TCCT 1 read the same
+        // way, the Quicken clocks and the arena rim vanished. UNVERIFIED what the other types do.
+        masks: ['TC2', 'TC3', 'TC4'].map((slot) => [slot, get<Tree>(p, slot)] as const)
+          .filter(([slot, t]) => num(t, 'bEna') && num(t, 'TxNo', -1) >= 0 && (slot === 'TC2' || (num(t, 'TCCT') === 0 && num(t, 'TCAT') === 0)))
+          .map(([, t]) => ({
+          texture: num(t, 'TxNo'), uvSet: num(t, 'UvSN'),
+          wrap: [wrapMode(num(t, 'TBUT'), omen), wrapMode(num(t, 'TBVT'), omen)] as [THREE.Wrapping, THREE.Wrapping],
+          colorToAlpha: num(t, 'bC2A') !== 0,
+          // TCAT 3 leaves alpha alone: cutting by it, a Spell-in-Waiting marker's thin rings vanished
+          // under a crystal noise. UNVERIFIED how the game then combines the colour (TCCT 0 / 1).
+          mode: num(t, 'TCAT') !== 3 ? 'alpha' : num(t, 'TCCT') === 1 ? 'add' : 'mul',
+        } as MaskDef)),
         wrap: [wrapMode(num(tc1, 'TBUT'), omen), wrapMode(num(tc1, 'TBVT'), omen)] as [THREE.Wrapping, THREE.Wrapping],
         border: [omen && num(tc1, 'TBUT') === 2, omen && num(tc1, 'TBVT') === 2] as [boolean, boolean],
         colorToAlpha: num(tc1, 'bC2A') !== 0,
@@ -449,11 +467,12 @@ interface Particle {
   emitter: EmitterRun;
   object: THREE.Object3D;
   material: THREE.MeshBasicMaterial;
-  mask: THREE.Texture | null;
+  masks: { def: MaskDef; texture: THREE.Texture }[];
   sprites?: SimpleSprite[];
   // All of a particle's sprites in one draw: a burst can hold thousands.
   spriteMesh?: THREE.InstancedMesh;
   nextSprite: number;
+  scaled: boolean;
 }
 
 interface EmitterRun {
@@ -466,7 +485,7 @@ interface EmitterRun {
   binder: BinderDef | null;
   done: boolean;
   emissions: number;
-  pending: { def: ParticleDef; at: number; point?: number }[];
+  pending: { def: ParticleDef; at: number; point?: number; scaled: boolean }[];
   // A child emitter rides its parent, from one of the parent model's emit points.
   parent?: { run: EmitterRun; at: THREE.Vector3 };
 }
@@ -570,6 +589,7 @@ export class Effect {
   get endless(): boolean { return this.runs.some((r) => !r.done && (r.life < 0 || held(r.def))) || this.particles.some((p) => p.life < 0); }
 
   private lastStep = 0;
+  private readonly ownerScale = new THREE.Vector3(1, 1, 1);
 
   update(dt: number, camera: THREE.Camera): void {
     const step = dt * FPS;
@@ -578,6 +598,7 @@ export class Effect {
     const origin = this.anchor.position(new THREE.Vector3());
     const ownerMatrix = new THREE.Matrix4().compose(origin, this.anchor.orientation ?? new THREE.Quaternion().setFromAxisAngle(UP, this.anchor.rotation()), this.anchor.scale ?? ONE)
       .multiply(this.def.revised);
+    this.ownerScale.setFromMatrixScale(ownerMatrix);
     if (!this.stopped) this.startTimelines();
 
     for (const run of this.runs) {
@@ -604,7 +625,7 @@ export class Effect {
       if (this.stopped) continue;
       for (let i = run.pending.length - 1; i >= 0; i--) {
         if (run.age < run.pending[i].at) continue;
-        if (this.particles.length < MAX_PARTICLES) this.spawn(run.pending[i].def, run, f, run.pending[i].point);
+        if (this.particles.length < MAX_PARTICLES) this.spawn(run.pending[i].def, run, f, run.pending[i].point, run.pending[i].scaled);
         run.pending.splice(i, 1);
       }
       while (run.age >= run.next) {
@@ -721,8 +742,8 @@ export class Effect {
       // UNVERIFIED: a model emitter with emit points sends its count from every point.
       const points = run.def.kind === 5 && run.def.model >= 0 ? this.def.emitPoints[run.def.model]?.length / 6 || 0 : 0;
       for (let n = 0; n < count; n++) {
-        if (points) for (let i = 0; i < points; i++) run.pending.push({ def, at: run.age + item.delay, point: i });
-        else run.pending.push({ def, at: run.age + item.delay });
+        if (points) for (let i = 0; i < points; i++) run.pending.push({ def, at: run.age + item.delay, point: i, scaled: item.scaled });
+        else run.pending.push({ def, at: run.age + item.delay, scaled: item.scaled });
       }
     }
     // UNVERIFIED: a model emitter hands its count of child emitters to its emit points in turn:
@@ -740,7 +761,7 @@ export class Effect {
     }
   }
 
-  private spawn(def: ParticleDef, run: EmitterRun, frame: number, point?: number): void {
+  private spawn(def: ParticleDef, run: EmitterRun, frame: number, point?: number, scaled = true): void {
     const origin = new THREE.Vector3();
     const radius = run.def.radius?.value(frame) ?? 0;
     if (point !== undefined) origin.fromArray(this.def.emitPoints[run.def.model], point * 6);
@@ -754,10 +775,12 @@ export class Effect {
     }
     const map = this.def.texture(def.texture);
     if (map) { map.wrapS = def.wrap[0]; map.wrapT = def.wrap[1]; }
-    // A distortion map in the mask's slot bends the colour texture rather than cutting it: read
+    // A distortion map in a mask's slot bends the colour texture rather than cutting it: read
     // as a mask, it left a Tidal Light wall almost invisible. UNVERIFIED, like the TC1 case.
-    const mask = def.mask >= 0 && !/\/dist_[^/]*$/.test(this.def.textures[def.mask] ?? '') ? this.def.texture(def.mask) : null;
-    if (mask) { mask.wrapS = def.maskWrap[0]; mask.wrapT = def.maskWrap[1]; }
+    const masks = def.masks.filter((m) => !/\/dist_[^/]*$/.test(this.def.textures[m.texture] ?? ''))
+      .map((m) => ({ def: m, texture: this.def.texture(m.texture) }))
+      .filter((m): m is { def: MaskDef; texture: THREE.Texture } => !!m.texture);
+    for (const m of masks) { m.texture.wrapS = m.def.wrap[0]; m.texture.wrapT = m.def.wrap[1]; }
     const material = new THREE.MeshBasicMaterial({
       map, transparent: true, depthWrite: false, depthTest: def.depthTest,
       side: THREE.DoubleSide,
@@ -766,7 +789,7 @@ export class Effect {
     setBlend(material, def.drawMode);
     const object = this.makeObject(def, material);
     patchMap(material, map && (def.border[0] || def.border[1]) ? def.border : null,
-      !!map && this.def.omen && (def.kind === Kind.Decal || def.kind === Kind.DecalRing), !!map && def.colorToAlpha, mask, def.maskColorToAlpha, !!map && def.colorAdd, def.maskMode);
+      !!map && this.def.omen && (def.kind === Kind.Decal || def.kind === Kind.DecalRing), !!map && def.colorToAlpha, masks, !!map && def.colorAdd);
     if (def.fresnel && (object as THREE.Mesh).geometry?.getAttribute('normal')) withFresnel(material, def.fresnel);
     object.renderOrder = def.priority; // Higher draw priority draws later, over the rest.
     this.group.add(object);
@@ -786,7 +809,7 @@ export class Effect {
       withSpriteAlpha(material);
       this.group.add(spriteMesh);
     }
-    this.particles.push({ def, age: 0, life, origin, onPoint: point !== undefined, emitter: run, object, material, mask, sprites: def.simple ? [] : undefined, spriteMesh, nextSprite: 0 });
+    this.particles.push({ def, age: 0, life, origin, onPoint: point !== undefined, emitter: run, object, material, masks, sprites: def.simple ? [] : undefined, spriteMesh, nextSprite: 0, scaled });
   }
 
   private makeObject(def: ParticleDef, material: THREE.MeshBasicMaterial): THREE.Object3D {
@@ -816,8 +839,10 @@ export class Effect {
     pt.material.opacity = THREE.MathUtils.clamp(color.w * over, 0, 1);
     const uv = def.uvSets[def.uvSet];
     if (pt.material.map && uv) placeTexture(pt.material.map, uv, f);
-    const maskUv = def.uvSets[def.maskUvSet];
-    if (pt.mask && maskUv) { placeTexture(pt.mask, maskUv, f); pt.mask.updateMatrix(); }
+    for (const m of pt.masks) {
+      const maskUv = def.uvSets[m.def.uvSet];
+      if (maskUv) { placeTexture(m.texture, maskUv, f); m.texture.updateMatrix(); }
+    }
     const local = def.pos.sample(f, v1).add(pt.origin);
     const scale = def.scl.sample(f, v3);
     const rot = def.rot.sample(f, v2);
@@ -854,7 +879,7 @@ export class Effect {
     if (def.kind === Kind.DecalRing) o.scale.set(scale.x, 1, scale.x);
     // A unit quad spans 1 m: a waymark letter stands about 1.6 m tall in game.
     else o.scale.copy(scale);
-    o.scale.multiply(v6);
+    o.scale.multiply(pt.scaled ? v6 : this.ownerScale);
   }
 
   private drawSimple(pt: Particle, world: THREE.Vector3, camera: THREE.Camera, scale: THREE.Vector3): void {
@@ -998,9 +1023,15 @@ function placeTexture(map: THREE.Texture, uv: UvSet, f: number): void {
   map.rotation = -(uv.rot?.value(f) ?? 0);
 }
 
-function patchMap(material: THREE.MeshBasicMaterial, border: [boolean, boolean] | null, shade: boolean, colorToAlpha = false, mask: THREE.Texture | null = null, maskColorToAlpha = false, colorAdd = false, maskMode: 'alpha' | 'mul' | 'add' = 'alpha'): void {
-  if (!border && !shade && !colorToAlpha && !mask && !colorAdd) return;
+function patchMap(material: THREE.MeshBasicMaterial, border: [boolean, boolean] | null, shade: boolean, colorToAlpha = false, masks: { def: MaskDef; texture: THREE.Texture }[] = [], colorAdd = false): void {
+  if (!border && !shade && !colorToAlpha && !masks.length && !colorAdd) return;
   const test = border ? [border[0] ? 'vMapUv.x < 0.0 || vMapUv.x > 1.0' : '', border[1] ? 'vMapUv.y < 0.0 || vMapUv.y > 1.0' : ''].filter(Boolean).join(' || ') : '';
+  const maskPart = masks.map((m, i) => {
+    const t = `mask${i}Texel`;
+    const join = m.def.mode === 'mul' ? `diffuseColor.rgb *= ${t}.rgb;` : m.def.mode === 'add' ? `diffuseColor.rgb += ${t}.rgb;`
+      : `diffuseColor.a *= ${m.def.colorToAlpha ? `max(max(${t}.r, ${t}.g), ${t}.b)` : `${t}.a`};`;
+    return `vec4 ${t} = texture2D(mask${i}, vMask${i}Uv);\n${join}`;
+  }).join('\n');
   material.onBeforeCompile = (shader) => {
     const mapPart = shade
       ? '#ifdef USE_MAP\nvec4 maskTexel = texture2D(map, vMapUv);\ndiffuseColor *= maskTexel;\n#endif'
@@ -1010,15 +1041,17 @@ function patchMap(material: THREE.MeshBasicMaterial, border: [boolean, boolean] 
           ? '#ifdef USE_MAP\nvec4 maskTexel = texture2D(map, vMapUv);\ndiffuseColor.rgb += maskTexel.rgb;\ndiffuseColor.a *= maskTexel.a;\n#endif'
           : '#include <map_fragment>';
     shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>',
-      `${mapPart}\n#ifdef USE_MAP\n${test ? `if (${test}) diffuseColor.a = 0.0;` : ''}\n#endif${mask ? `\nvec4 mask2Texel = texture2D(mask2, vMaskUv);\n${maskMode === 'mul' ? 'diffuseColor.rgb *= mask2Texel.rgb;' : maskMode === 'add' ? 'diffuseColor.rgb += mask2Texel.rgb;' : `diffuseColor.a *= ${maskColorToAlpha ? 'max(max(mask2Texel.r, mask2Texel.g), mask2Texel.b)' : 'mask2Texel.a'};`}` : ''}`);
-    if (mask) {
-      shader.uniforms.mask2 = { value: mask };
-      shader.uniforms.mask2Transform = { value: mask.matrix };
-      shader.fragmentShader = `uniform sampler2D mask2;\nvarying vec2 vMaskUv;\n${shader.fragmentShader}`;
-      shader.vertexShader = `uniform mat3 mask2Transform;\nvarying vec2 vMaskUv;\n${shader.vertexShader}`.replace('#include <uv_vertex>', '#include <uv_vertex>\nvMaskUv = (mask2Transform * vec3(uv, 1.0)).xy;');
-    }
+      `${mapPart}\n#ifdef USE_MAP\n${test ? `if (${test}) diffuseColor.a = 0.0;` : ''}\n#endif\n${maskPart}`);
+    masks.forEach((m, i) => {
+      shader.uniforms[`mask${i}`] = { value: m.texture };
+      shader.uniforms[`mask${i}Transform`] = { value: m.texture.matrix };
+      shader.fragmentShader = `uniform sampler2D mask${i};\nvarying vec2 vMask${i}Uv;\n${shader.fragmentShader}`;
+      shader.vertexShader = `uniform mat3 mask${i}Transform;\nvarying vec2 vMask${i}Uv;\n${shader.vertexShader}`
+        .replace('#include <uv_vertex>', `#include <uv_vertex>\nvMask${i}Uv = (mask${i}Transform * vec3(uv, 1.0)).xy;`);
+    });
   };
-  material.customProgramCacheKey = () => `map${border ? `${+border[0]}${+border[1]}` : ''}${shade ? 's' : ''}${colorToAlpha ? 'c' : ''}${mask ? (maskColorToAlpha ? 'mc' : 'm') + maskMode : ''}${colorAdd ? 'a' : ''}`;
+  const maskKey = masks.map((m) => `${m.def.colorToAlpha ? 'mc' : 'm'}${m.def.mode}`).join('');
+  material.customProgramCacheKey = () => `map${border ? `${+border[0]}${+border[1]}` : ''}${shade ? 's' : ''}${colorToAlpha ? 'c' : ''}${maskKey}${colorAdd ? 'a' : ''}`;
 }
 
 // The format's border types are 0 repeat, 1 clamp, 2 mirror. Mirrored, a circle omen grows extra
