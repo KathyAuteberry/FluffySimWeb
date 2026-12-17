@@ -144,7 +144,15 @@ combine flags `TCCT`/`TCAT`, `Data`) reads `web/public/assets/vfx/**/<name>.json
   clock advanced 1/30 s each, pin `view.clock.getDelta` to 1/30, and yield to the event loop every
   couple of frames so effect files still load on time. Pair shots with the game recording at
   game time = video − 4.45 s, with the camera pinned on the arena centre.
-- Next, by size of the gap: the Maelstrom burst's look (a pale column where the game has a dark ball ringed in white); the Rewind drop's light shafts (t≈29); the white band at t≈45 where the game has a
+- The Maelstrom burst's pale column is particle 7: a screen-facing model (model 1, an ellipsoid
+  shell) scaled 15 × 15 × 30 with its 40° X tilt applied after it turns to the camera, so its
+  long depth axis stands up on screen. Negating the tilt or turning the model about Y before
+  the tilt changes the column but gives no round burst either; the game's own burst is mostly
+  hidden by its radial blur, with only a thin bright streak rising from the core at t≈24.4.
+  A camera-facing model's rotation order needs a view of it without the blur, or a top-down
+  recording of the Maelstrom, before it can be changed: about 90 camera-facing particles in the
+  fight's effects carry X or Y rotations.
+- Next, by size of the gap: the Maelstrom burst's look (see above); the Rewind drop's light shafts (t≈29); the white band at t≈45 where the game has a
   yellow wall; the clock tether's brightness; the Spell-in-Waiting marker's orange.
 - Joyless Dragonsong has no extracted effect; the fragment of fate needs a human model builder.
 
