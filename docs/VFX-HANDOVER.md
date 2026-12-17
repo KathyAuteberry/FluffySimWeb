@@ -42,6 +42,7 @@ combine flags `TCCT`/`TCAT`, `Data`) reads `web/public/assets/vfx/**/<name>.json
 | 23.0, 28.5, 33.5 | `n4gc_b_g14c0k1` | Maelstrom at the hourglasses |
 | 24.8, 25.7, 30.2 | `n4gw_b_g15_c0v` | dragon head catches |
 | 25.9 | `n4gc_b_g12t0k1`, `m0103sp_02t*m`, `n4gc_b_g22_c0k1` | |
+| 28.8 | `n4g2_b0_g02t0c` | beam down onto the stacked group |
 | 29.2 | `m0640_returnmark_c0v` | Return marker |
 | 32.3+ | `n4gw_b_g14_c0v` | rising water |
 
@@ -152,7 +153,21 @@ combine flags `TCCT`/`TCAT`, `Data`) reads `web/public/assets/vfx/**/<name>.json
   A camera-facing model's rotation order needs a view of it without the blur, or a top-down
   recording of the Maelstrom, before it can be changed: about 90 camera-facing particles in the
   fight's effects carry X or Y rotations.
-- Next, by size of the gap: the Maelstrom burst's look (see above); the Rewind drop's light shafts (t≈29); the white band at t≈45 where the game has a
+- The light shaft at t≈28.9 is not the Rewind drop: it is `n4g2_b0_g02t0c`, a beam from the sky
+  onto the stacked group. In the game it lands as a narrow bright magenta pillar with a white core,
+  turning deep blue by t≈29.25. Its timeline starts emitters 9 and 10 only (the 32 m polyline, on
+  emitter 5, is never started). Emitter 9 hangs 40 m up turned over, and its light models (12–16)
+  draw the pillar: 16 magenta and 13 blue, both Screen with `snic001cc` as TC1 and a colour-to-alpha
+  glow on TC2. Ours builds them in the right place and size, but they barely show: the beam is visible only
+  against the sky above the arena's north rim. Two causes, neither settled:
+  - TC1's alpha averages 0.125, and our combine multiplies by it. VFXEditor names TCAT 1 "Max".
+    Nearly every TC1 in these effects carries TCAT 1, though, so read as Max everywhere it would
+    square off sprites. Read as Max only on light models with a mask, the beam came out lavender in
+    the viewer, but the fight looked no different.
+  - Over the bright arena floor a Screen blend adds almost nothing, while drawn additively the same
+    meshes show a white line down to the floor. Screen was tuned against the dragon heads' glow
+    (trxssq), so it was left alone.
+- Next, by size of the gap: the Maelstrom burst's look (see above); the stack beam at t≈28.9 (see above); the white band at t≈45 where the game has a
   yellow wall; the clock tether's brightness; the Spell-in-Waiting marker's orange.
 - Joyless Dragonsong has no extracted effect; the fragment of fate needs a human model builder.
 
