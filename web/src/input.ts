@@ -31,6 +31,12 @@ export class Controls {
   yaw = Math.PI;      // camera sits south of the player, looking north
   pitch = 0.75;
   distance = MAX_DISTANCE;
+  // ?cam=yawDeg,pitchDeg,distM pins the camera so two recordings (game and web) share one angle.
+  readonly pinned: boolean;
+  // ?pose=px,py,pz,lx,ly,lz parks the camera at that world position looking at that world point
+  // (the game's free-camera pose). The angles are derived so this orbit camera frames the scene
+  // exactly like the game's; the focus is that point, minus the 1.4 m eye offset apply() adds.
+  readonly pinnedFocus: THREE.Vector3 | null;
   movementType: MovementType;
   private readonly keys = new Set<string>();
   private buttons = 0;
@@ -39,8 +45,37 @@ export class Controls {
   private facing = NaN;
 
   constructor(private readonly element: HTMLElement) {
-    const asked = new URLSearchParams(location.search).get('movement') ?? localStorage.getItem(STORAGE_KEY);
+    const params = new URLSearchParams(location.search);
+    const asked = params.get('movement') ?? localStorage.getItem(STORAGE_KEY);
     this.movementType = asked === 'standard' ? 'standard' : 'legacy';
+    const cam = params.get('cam');
+    const pose = params.get('pose');
+    this.pinned = cam !== null || pose !== null;
+    this.pinnedFocus = null;
+    if (cam) {
+      const [yaw, pitch, dist] = cam.split(',').map(Number);
+      if (Number.isFinite(yaw)) this.yaw = (yaw * Math.PI) / 180;
+      if (Number.isFinite(pitch)) this.pitch = THREE.MathUtils.clamp((pitch * Math.PI) / 180, -0.2, 1.45);
+      if (Number.isFinite(dist)) this.distance = THREE.MathUtils.clamp(dist, 3, MAX_DISTANCE);
+    }
+    if (pose) {
+      const [px, py, pz, lx, ly, lz] = pose.split(',').map(Number);
+      if ([px, py, pz, lx, ly, lz].every(Number.isFinite)) {
+        const back = new THREE.Vector3(px - lx, py - ly, pz - lz);
+        const dist = back.length();
+        if (dist > 1e-3) {
+          // apply() puts the eye at target + (0, 1.4, 0) and the camera at eye + back * distance,
+          // with back = (-sin(yaw)cos(pitch), sin(pitch), -cos(yaw)cos(pitch)). Solving that for
+          // camera = pose position and target = pose look-at gives these angles. The comfort
+          // clamps above are deliberately skipped: framing parity outranks the 3–20 m range.
+          back.divideScalar(dist);
+          this.pitch = Math.asin(THREE.MathUtils.clamp(back.y, -1, 1));
+          this.yaw = Math.atan2(-back.x, -back.z);
+          this.distance = dist;
+          this.pinnedFocus = new THREE.Vector3(lx, ly, lz).add(new THREE.Vector3(0, -1.4, 0));
+        }
+      }
+    }
     element.addEventListener('contextmenu', (e) => e.preventDefault());
     element.addEventListener('pointerdown', (e) => {
       this.buttons = e.buttons; this.lastX = e.clientX; this.lastY = e.clientY;
@@ -52,14 +87,15 @@ export class Controls {
     });
     element.addEventListener('pointermove', (e) => {
       this.buttons = e.buttons;
-      if (!this.buttons) return;
+      if (!this.buttons || this.pinned) return;
       this.yaw -= (e.clientX - this.lastX) * 0.006;
       this.pitch = THREE.MathUtils.clamp(this.pitch + (e.clientY - this.lastY) * 0.005, -0.2, 1.45);
       this.lastX = e.clientX; this.lastY = e.clientY;
     });
     element.addEventListener('wheel', (e) => {
-      this.distance = THREE.MathUtils.clamp(this.distance * Math.exp(e.deltaY * 0.001), 3, MAX_DISTANCE);
       e.preventDefault();
+      if (this.pinned) return;
+      this.distance = THREE.MathUtils.clamp(this.distance * Math.exp(e.deltaY * 0.001), 3, MAX_DISTANCE);
     }, { passive: false });
     window.addEventListener('keydown', (e) => {
       if ((e.target as HTMLElement)?.tagName === 'INPUT' || (e.target as HTMLElement)?.tagName === 'SELECT') return;

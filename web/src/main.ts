@@ -205,7 +205,8 @@ function loop(now: number): void {
     view.setWaymarks(last.waymarks ?? []);
     if (last.origin) view.setBoundary(last.boundary, new THREE.Vector3(...last.origin));
     const me = last.actors?.find((a) => a.player);
-    if (me) focus.lerp(new THREE.Vector3(me.x, me.y, me.z), Math.min(1, dt * 20));
+    if (controls.pinnedFocus) focus.copy(controls.pinnedFocus);
+    else if (me) focus.lerp(new THREE.Vector3(me.x, me.y, me.z), Math.min(1, dt * 20));
     view.update(last, me?.id ?? null, client);
     hud.update(last, client);
     targeting.update(last.actors ?? []);
