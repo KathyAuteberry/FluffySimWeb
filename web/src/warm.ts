@@ -14,8 +14,8 @@ const WAYMARKS = ['a', 'b', 'c', 'd', '1', '2', '3', '4'].map((f) => `vfx/common
 // the first time in the middle of a fight, each held up the frame it appeared in.
 export class Warmer {
   private readonly done = new Set<string>();
-  // The scene is drawn both to the canvas and, under a radial blur, to an HDR target, and three.js
-  // compiles a shader for each.
+  // The scene is drawn to an HDR target, for which three.js compiles its shaders differently than
+  // for the canvas.
   private readonly hdr = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
 
   constructor(private readonly renderer: THREE.WebGLRenderer, private readonly scene: THREE.Scene, private readonly camera: THREE.Camera,
@@ -83,13 +83,11 @@ export class Warmer {
       this.renderer.initTexture(texture);
       await nextTask();
     }
-    for (const target of [this.hdr, null]) {
-      const before = this.renderer.getRenderTarget();
-      this.renderer.setRenderTarget(target);
-      const compiled = this.renderer.compileAsync(object, this.camera, scene);
-      this.renderer.setRenderTarget(before);
-      await compiled;
-    }
+    const before = this.renderer.getRenderTarget();
+    this.renderer.setRenderTarget(this.hdr);
+    const compiled = this.renderer.compileAsync(object, this.camera, scene);
+    this.renderer.setRenderTarget(before);
+    await compiled;
     this.compiled();
   }
 

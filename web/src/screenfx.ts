@@ -1,57 +1,137 @@
 import * as THREE from 'three';
 import type { RadialBlur } from './vfx';
 
-// The game's radial blur effector, drawn as a pass over the finished frame. Only while one runs
-// does the scene go through an HDR target, so the blur smears what glows past white as the game's
-// does, and the frame costs nothing extra otherwise.
+const vertexShader = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
+const LEVELS = 5;
+
+// The frame's way to the screen. The scene draws into an HDR target in linear light, so effects
+// add up past white as the game's do; then the live radial blur smears it, what is brighter than
+// the threshold glows around itself, and only then is it tone mapped.
 //
-// UNVERIFIED readings of the effector's fields, matched by eye to the game:
+// UNVERIFIED readings of the radial blur effector's fields, matched by eye to the game:
 // - radii count half the screen's height from the blur's centre: the blur ramps in from the
 //   inner radius to full at the outer one, curved by gradation (0: full everywhere);
 // - length is the share of the way to the centre each pixel's streak reaches;
 // - strength mixes the streak over the sharp frame.
-export class RadialBlurPass {
-  private target: THREE.WebGLRenderTarget | null = null;
-  private readonly material = new THREE.ShaderMaterial({
-    uniforms: {
-      tScene: { value: null }, center: { value: new THREE.Vector2() }, aspect: { value: 1 },
-      blurLength: { value: 0 }, strength: { value: 0 }, gradation: { value: 0 }, inner: { value: 0 }, outer: { value: 0 },
-    },
-    vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
-    fragmentShader: `
-      uniform sampler2D tScene;
-      uniform vec2 center;
-      uniform float aspect, blurLength, strength, gradation, inner, outer;
-      varying vec2 vUv;
-      void main() {
-        vec2 d = vUv - center;
-        float r = length(vec2(d.x * aspect, d.y)) * 2.0;
-        float ramp = outer > inner ? clamp((r - inner) / (outer - inner), 0.0, 1.0) : 1.0;
-        float mask = gradation > 0.0 ? pow(ramp, gradation) : 1.0;
-        vec4 base = texture2D(tScene, vUv);
-        vec3 sum = vec3(0.0);
-        for (int i = 0; i < 32; i++) sum += texture2D(tScene, center + d * (1.0 - blurLength * float(i) / 31.0)).rgb;
-        gl_FragColor = vec4(mix(base.rgb, sum / 32.0, clamp(strength * mask, 0.0, 1.0)), 1.0);
-        #include <tonemapping_fragment>
-        #include <colorspace_fragment>
-      }`,
-    depthTest: false, depthWrite: false, toneMapped: true,
-  });
-  private readonly quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.material);
+export class ScreenPipeline {
+  // UNVERIFIED: all matched to game footage of one arena. Saturation and contrast stand in for the
+  // game's own colour grading, which is not extracted.
+  readonly look = { threshold: 1, knee: 0.6, bloom: 0.6, saturation: 1.3, contrast: 1.15, gain: 0.9 };
+  private readonly scene = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
+  private blurred: THREE.WebGLRenderTarget | null = null;
+  private readonly mips = Array.from({ length: LEVELS }, () => new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false }));
+
+  private readonly blurMaterial = pass({
+    tScene: { value: null }, center: { value: new THREE.Vector2() }, aspect: { value: 1 },
+    blurLength: { value: 0 }, strength: { value: 0 }, gradation: { value: 0 }, inner: { value: 0 }, outer: { value: 0 },
+  }, `
+    uniform sampler2D tScene;
+    uniform vec2 center;
+    uniform float aspect, blurLength, strength, gradation, inner, outer;
+    varying vec2 vUv;
+    void main() {
+      vec2 d = vUv - center;
+      float r = length(vec2(d.x * aspect, d.y)) * 2.0;
+      float ramp = outer > inner ? clamp((r - inner) / (outer - inner), 0.0, 1.0) : 1.0;
+      float mask = gradation > 0.0 ? pow(ramp, gradation) : 1.0;
+      float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+      vec3 sum = vec3(0.0);
+      for (int i = 0; i < 32; i++) sum += texture2D(tScene, center + d * (1.0 - blurLength * (float(i) + jitter) / 32.0)).rgb;
+      gl_FragColor = vec4(mix(texture2D(tScene, vUv).rgb, sum / 32.0, clamp(strength * mask, 0.0, 1.0)), 1.0);
+    }`);
+
+  // Four bilinear taps; the first level also keeps only what passes the threshold, weighted so a
+  // single overbright pixel does not flicker.
+  private readonly downMaterial = pass({ tScene: { value: null }, texel: { value: new THREE.Vector2() }, threshold: { value: -1 }, knee: { value: 0 } }, `
+    uniform sampler2D tScene;
+    uniform vec2 texel;
+    uniform float threshold, knee;
+    varying vec2 vUv;
+    vec4 tap(vec2 o) {
+      vec3 c = clamp(texture2D(tScene, vUv + o * texel).rgb, 0.0, 64.0);
+      if (threshold < 0.0) return vec4(c, 1.0);
+      float b = max(c.r, max(c.g, c.b));
+      float soft = clamp(b - threshold + knee, 0.0, 2.0 * knee);
+      c *= max(b - threshold, soft * soft / (4.0 * knee + 1e-4)) / max(b, 1e-4);
+      return vec4(c, 1.0) / (1.0 + b);
+    }
+    void main() {
+      vec4 s = tap(vec2(-1.0, -1.0)) + tap(vec2(1.0, -1.0)) + tap(vec2(-1.0, 1.0)) + tap(vec2(1.0, 1.0));
+      gl_FragColor = vec4(s.rgb / s.a, 1.0);
+    }`);
+
+  private readonly upMaterial = pass({ tScene: { value: null }, texel: { value: new THREE.Vector2() } }, `
+    uniform sampler2D tScene;
+    uniform vec2 texel;
+    varying vec2 vUv;
+    void main() {
+      vec3 s = texture2D(tScene, vUv).rgb * 4.0;
+      for (int x = -1; x <= 1; x += 2) for (int y = -1; y <= 1; y += 2) s += texture2D(tScene, vUv + vec2(float(x), float(y)) * texel).rgb;
+      s += 2.0 * (texture2D(tScene, vUv + vec2(texel.x, 0.0)).rgb + texture2D(tScene, vUv - vec2(texel.x, 0.0)).rgb
+        + texture2D(tScene, vUv + vec2(0.0, texel.y)).rgb + texture2D(tScene, vUv - vec2(0.0, texel.y)).rgb);
+      gl_FragColor = vec4(s / 16.0, 1.0);
+    }`, THREE.AdditiveBlending);
+
+  private readonly outMaterial = pass({ tScene: { value: null }, tBloom: { value: null }, strength: { value: 0 }, grade: { value: new THREE.Vector3() } }, `
+    uniform sampler2D tScene, tBloom;
+    uniform float strength;
+    uniform vec3 grade;
+    varying vec2 vUv;
+    // A filmic curve on each channel: it deepens the darks and lets a bright hue burn to white.
+    vec3 filmic(vec3 x) { return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
+    void main() {
+      vec3 c = sRGBTransferOETF(vec4(filmic(max(texture2D(tScene, vUv).rgb, 0.0) + strength * texture2D(tBloom, vUv).rgb), 1.0)).rgb;
+      c = max(mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, grade.x), 0.0) * grade.z;
+      gl_FragColor = vec4(0.35 * pow(c / 0.35, vec3(grade.y)), 1.0);
+    }`);
+
+  private readonly quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.outMaterial);
   private readonly quadScene = new THREE.Scene().add(this.quad);
   private readonly quadCamera = new THREE.OrthographicCamera();
   private readonly size = new THREE.Vector2();
   private readonly ndc = new THREE.Vector3();
 
-  // Points the renderer at the HDR target when a blur is live; returns whether it did.
-  begin(renderer: THREE.WebGLRenderer, blur: RadialBlur | null, camera: THREE.Camera): boolean {
-    if (!blur) return false;
-    this.ndc.copy(blur.center).project(camera);
-    if (this.ndc.z > 1) return false;
+  begin(renderer: THREE.WebGLRenderer): void {
     renderer.getDrawingBufferSize(this.size);
-    if (!this.target) this.target = new THREE.WebGLRenderTarget(this.size.x, this.size.y, { type: THREE.HalfFloatType, samples: 4 });
-    else if (this.target.width !== this.size.x || this.target.height !== this.size.y) this.target.setSize(this.size.x, this.size.y);
-    const u = this.material.uniforms;
+    const { x, y } = this.size;
+    if (this.scene.width !== x || this.scene.height !== y) {
+      this.scene.setSize(x, y);
+      this.blurred?.setSize(x, y);
+      this.mips.forEach((m, i) => m.setSize(Math.max(1, x >> (i + 1)), Math.max(1, y >> (i + 1))));
+    }
+    renderer.setRenderTarget(this.scene);
+  }
+
+  end(renderer: THREE.WebGLRenderer, blur: RadialBlur | null, camera: THREE.Camera): void {
+    renderer.autoClear = false;
+    const frame = this.applyBlur(renderer, blur, camera);
+    const down = this.downMaterial.uniforms, up = this.upMaterial.uniforms, out = this.outMaterial.uniforms;
+    let from = frame;
+    this.mips.forEach((mip, i) => {
+      down.tScene.value = from.texture;
+      down.texel.value.set(1 / from.width, 1 / from.height);
+      down.threshold.value = i === 0 ? this.look.threshold : -1;
+      down.knee.value = this.look.knee;
+      this.draw(renderer, this.downMaterial, mip);
+      from = mip;
+    });
+    for (let i = LEVELS - 1; i > 0; i--) {
+      up.tScene.value = this.mips[i].texture;
+      up.texel.value.set(1 / this.mips[i].width, 1 / this.mips[i].height);
+      this.draw(renderer, this.upMaterial, this.mips[i - 1]);
+    }
+    out.tScene.value = frame.texture;
+    out.tBloom.value = this.mips[0].texture;
+    out.strength.value = this.look.bloom;
+    out.grade.value.set(this.look.saturation, this.look.contrast, this.look.gain);
+    this.draw(renderer, this.outMaterial, null);
+  }
+
+  private applyBlur(renderer: THREE.WebGLRenderer, blur: RadialBlur | null, camera: THREE.Camera): THREE.WebGLRenderTarget {
+    if (!blur || this.ndc.copy(blur.center).project(camera).z > 1) return this.scene;
+    this.blurred ??= new THREE.WebGLRenderTarget(this.size.x, this.size.y, { type: THREE.HalfFloatType, depthBuffer: false });
+    const u = this.blurMaterial.uniforms;
+    u.tScene.value = this.scene.texture;
     u.center.value.set(this.ndc.x * 0.5 + 0.5, this.ndc.y * 0.5 + 0.5);
     u.aspect.value = this.size.x / Math.max(1, this.size.y);
     u.blurLength.value = blur.length;
@@ -59,14 +139,17 @@ export class RadialBlurPass {
     u.gradation.value = blur.gradation;
     u.inner.value = blur.inner;
     u.outer.value = blur.outer;
-    renderer.setRenderTarget(this.target);
-    return true;
+    this.draw(renderer, this.blurMaterial, this.blurred);
+    return this.blurred;
   }
 
-  end(renderer: THREE.WebGLRenderer): void {
-    renderer.setRenderTarget(null);
-    this.material.uniforms.tScene.value = this.target!.texture;
-    renderer.autoClear = true;
+  private draw(renderer: THREE.WebGLRenderer, material: THREE.ShaderMaterial, target: THREE.WebGLRenderTarget | null): void {
+    this.quad.material = material;
+    renderer.setRenderTarget(target);
     renderer.render(this.quadScene, this.quadCamera);
   }
+}
+
+function pass(uniforms: Record<string, THREE.IUniform>, fragmentShader: string, blending: THREE.Blending = THREE.NoBlending): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({ uniforms, vertexShader, fragmentShader, blending, depthTest: false, depthWrite: false, toneMapped: false });
 }

@@ -56,7 +56,7 @@ export class SceneEffects {
       for (const s of a.statuses) for (const path of this.vfx.statusLoopPaths(s.id)) this.keep(`status:${a.id}:${s.id}:${path}`, path, this.actorAnchor(a.id, 0));
       const lockon = client?.lockons.get(a.id);
       const lockonPath = lockon ? this.vfx.lockonPath(lockon.id) : null;
-      if (lockonPath) this.keep(`lockon:${a.id}:${lockon!.id}`, lockonPath, this.actorAnchor(a.id, headHeight(a), undefined, false));
+      if (lockonPath) this.keep(`lockon:${a.id}:${lockon!.id}`, lockonPath, this.actorAnchor(a.id, headHeight(a)));
     }
     for (const o of snap.eobjs ?? []) {
       if (o.hidden) continue;
@@ -143,6 +143,7 @@ export class SceneEffects {
         scale,
         target: target ? (out) => target(out) : undefined,
         bodyHeight: (onTarget) => this.bodyHeight(onTarget && targetId !== undefined ? targetId : owner),
+        bodyScale: (onTarget) => this.modelScale(onTarget && targetId !== undefined ? targetId : owner),
       };
       this.queued.push({ at: this.clock + e.time / 30, path: e.path, anchor, hold: Math.max(e.duration, 1) / 30 });
     }
@@ -213,17 +214,13 @@ export class SceneEffects {
     });
   }
 
-  private actorAnchor(id: number, height: number, target?: number, scaled = target === undefined) {
-    // An effect held on a character grows with its model: Crystallize Time's cast glow stands
-    // about as tall as the ×3.5 Usurper in game. Release timelines keep their own size (the
-    // fragment of fate's ×3.5 blast already fills the arena). UNVERIFIED for status loops.
-    const k = scaled ? this.modelScale(id) : 1;
+  private actorAnchor(id: number, height: number, target?: number) {
     return {
-      scale: k !== 1 ? new THREE.Vector3(k, k, k) : undefined,
       position: (out: THREE.Vector3) => { const a = this.actors.get(id); return a ? out.set(a.x, a.y + height, a.z) : out; },
       rotation: () => this.actors.get(id)?.rot ?? 0,
       target: target === undefined ? undefined : (out: THREE.Vector3) => { const b = this.actors.get(target); return b ? out.set(b.x, b.y, b.z) : null; },
       bodyHeight: (onTarget: boolean) => this.bodyHeight(onTarget && target !== undefined ? target : id),
+      bodyScale: (onTarget: boolean) => this.modelScale(onTarget && target !== undefined ? target : id),
     };
   }
 }

@@ -9,7 +9,7 @@ import type { ModelLibrary } from './models';
 import { iconUrl, markerIconUrl } from './gamedata';
 import { activeLayerSets, hiddenWithoutSet } from './arenas';
 import { SceneEffects, tethers } from './effects';
-import { RadialBlurPass } from './screenfx';
+import { ScreenPipeline } from './screenfx';
 import { softDepth } from './vfx';
 
 interface ActorView {
@@ -128,16 +128,15 @@ export class SceneView {
   private arena: THREE.Object3D | null = null;
   private scenery: THREE.Object3D[] = [];
   private readonly clock = new THREE.Clock();
-  private readonly radialBlur = new RadialBlurPass();
+  private readonly screen = new ScreenPipeline();
   private readonly quake = new THREE.Vector3();
   private arenaKey = '';
   private waymarkKey = '';
 
   constructor(private readonly canvas: HTMLCanvasElement, private readonly overlay: HTMLElement, private readonly models: ModelLibrary) {
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+    this.renderer = new THREE.WebGLRenderer({ canvas });
     this.renderer.setPixelRatio(window.devicePixelRatio);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.arenaScene.background = new THREE.Color(0x0d1020);
     this.scene.fog = this.arenaScene.fog = new THREE.Fog(0x0d1020, 60, 160);
     // UNVERIFIED: a faint fill so the arena outside its spotlights is not black.
@@ -367,9 +366,10 @@ export class SceneView {
   private boundary: THREE.Object3D | null = null;
   private boundaryKey = '';
 
-  // Where the sim kills anyone who walks out. Retail draws the edge with arena VFX the page can't
-  // render yet; this is a stand-in at the same place.
+  // Where the sim kills anyone who walks out: a stand-in for arenas whose own edge effect was not
+  // extracted.
   setBoundary(boundary: Snapshot['boundary'], origin: THREE.Vector3): void {
+    if (this.scenery.length) boundary = undefined;
     const key = boundary ? `${boundary.shape}:${boundary.size}:${origin.x}:${origin.z}` : '';
     if (key === this.boundaryKey) return;
     this.boundaryKey = key;
@@ -456,13 +456,13 @@ export class SceneView {
     const vfx = this.effects.vfx;
     this.camera.position.add(vfx.cameraQuake(this.camera, this.quake));
     this.renderSoftDepth(vfx.wantsDepth());
-    const blurred = this.radialBlur.begin(this.renderer, vfx.radialBlur(this.camera), this.camera);
+    this.screen.begin(this.renderer);
     this.renderer.autoClear = true;
     this.renderer.render(this.arenaScene, this.camera);
     this.renderer.autoClear = false;
     this.renderer.render(this.scene, this.camera);
-    if (blurred) this.radialBlur.end(this.renderer);
     this.warmer.compiled();
+    this.screen.end(this.renderer, vfx.radialBlur(this.camera), this.camera);
     this.camera.position.sub(this.quake);
   }
 
