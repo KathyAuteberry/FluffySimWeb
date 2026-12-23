@@ -14,3 +14,6 @@ The first ("cold") run loads assets and compiles shaders; its hitches are report
 
 - `--profile` writes a CPU profile; `profile.mjs <file> <frames>` lists self time per function.
 - `--query "cam=180,20,20"` adds page options, `--size 2560x1440` changes the window.
+- `pair.mjs --video <recording> --offset 8.45 --at 5,12.3 --width 900 --out pairs.png <dir>/<label> …`
+  lays saved frames beside a game recording's, one row a moment, one column a label. `--offset` is
+  the video time at which the sim's clock reads 0.
