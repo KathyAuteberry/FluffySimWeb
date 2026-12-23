@@ -31,7 +31,9 @@ static class MeshExport
             var material = glb.Material(baked.Key, baked.Png, baked.Cutout, factor, baked.Shader, baked.Constants, baked.Mask);
             var (joints, weights) = skeletonBones is null ? (null, null) : Skinning(mesh, model.BoneNames, skeletonBones);
             var (positions, normals) = deform is null ? (mesh.Positions, mesh.Normals) : Deform(mesh, model.BoneNames, deform);
-            prims.Add(new(positions, normals, mesh.Uvs, null, mesh.Indices, material, joints, weights));
+            // A light shaft is painted by its vertices; elsewhere their colours steer the shader instead.
+            var colors = baked.Shader == "lightshaft.shpk" ? mesh.Colors : null;
+            prims.Add(new(positions, normals, mesh.Uvs, colors, mesh.Indices, material, joints, weights));
         }
         return prims.Count == 0 ? null : glb.Mesh(Path.GetFileName(path), prims);
     }
