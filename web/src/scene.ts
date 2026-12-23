@@ -144,6 +144,9 @@ export class SceneView {
     const arenaSun = new THREE.DirectionalLight(0xffffff, 0.18);
     arenaSun.position.set(30, 60, 20);
     this.arenaScene.add(arenaFill, arenaSun);
+    // Nothing in the arena moves: its thousands of nodes are placed once, when it loads.
+    this.arenaScene.matrixWorldAutoUpdate = false;
+    this.arenaScene.updateMatrixWorld(true);
     // Characters: retail lights them softly from every side, so a face turned from the sun
     // does not go dark. UNVERIFIED strengths, matched by eye to retail screenshots.
     const hemi = new THREE.HemisphereLight(0xfff6ee, 0x403838, 3);
@@ -166,7 +169,9 @@ export class SceneView {
     const key = `${territory}`;
     if (this.arenaKey === key) return;
     this.arenaKey = key;
-    if (this.arena) { this.arenaScene.remove(this.arena); disposeGroup(this.arena); }
+    if (this.arena) { this.arenaScene.remove(this.arena); this.showAllPieces(); disposeGroup(this.arena); }
+    this.arenaPieces = null;
+    this.depthScene.clear();
     const group = new THREE.Group();
     this.arena = group;
     this.scenery = [];
@@ -226,17 +231,22 @@ export class SceneView {
           this.mapStates = new Map(Object.entries(table).map(([g, states]) =>
             [Number(g), new Map(Object.entries(states).map(([st, subs]) => [Number(st), new Set(subs)]))]));
         } catch { this.mapStates.clear(); }
+        group.updateMatrixWorld(true);
+        this.arenaPieces = { root: gltf.scene, all: [...gltf.scene.children] };
         this.applyLayerFilter();
         return;
       }
     } catch { /* fall back */ }
     group.add(proceduralArena(origin, radius));
+    group.updateMatrixWorld(true);
+    this.collectDepth();
   }
 
   // Node names are "<lgb>:<layerId>:<layerName>|<model>"; phases show different layer sets.
   arenaLayers(): Map<string, number> {
     const counts = new Map<string, number>();
-    this.arena?.traverse((o) => { if (o.name.includes('|')) { const k = o.name.split('|')[0]; counts.set(k, (counts.get(k) ?? 0) + 1); } });
+    for (const piece of this.arenaPieces?.all ?? [])
+      piece.traverse((o) => { if (o.name.includes('|')) { const k = o.name.split('|')[0]; counts.set(k, (counts.get(k) ?? 0) + 1); } });
     return counts;
   }
 
@@ -263,7 +273,48 @@ export class SceneView {
     this.applyLayerFilter();
   }
 
+  // The arena file holds every phase's pieces, about a hundred shown of twelve thousand. Hidden
+  // ones are taken out of the scene, so drawing it doesn't walk them.
+  private arenaPieces: { root: THREE.Object3D; all: THREE.Object3D[] } | null = null;
+
+  private showAllPieces(): void {
+    if (this.arenaPieces) this.arenaPieces.root.children = [...this.arenaPieces.all];
+  }
+
+  private hidePieces(): void {
+    if (!this.arenaPieces) return;
+    const shows = (o: THREE.Object3D): boolean => o.visible
+      && ((o as THREE.Mesh).isMesh || (o as THREE.Light).isLight || o.children.some(shows));
+    this.arenaPieces.root.children = this.arenaPieces.all.filter(shows);
+  }
+
+  // What the arena's depth pass draws: its solid pieces, without their shading.
+  private readonly depthScene = new THREE.Scene();
+  private readonly depthMaterials = new Map<THREE.Side, THREE.Material>();
+
+  private collectDepth(): void {
+    this.depthScene.clear();
+    this.arena?.traverseVisible((o) => {
+      const mesh = o as THREE.Mesh, m = mesh.material as THREE.Material;
+      if (!mesh.isMesh || !m.depthWrite) return;
+      let depth = this.depthMaterials.get(m.side);
+      if (!depth) this.depthMaterials.set(m.side, depth = new THREE.MeshBasicMaterial({ side: m.side, colorWrite: false, fog: false }));
+      const piece = new THREE.Mesh(mesh.geometry, depth);
+      piece.matrixAutoUpdate = false;
+      piece.matrix.copy(mesh.matrixWorld);
+      piece.matrixWorld.copy(mesh.matrixWorld);
+      this.depthScene.add(piece);
+    });
+  }
+
   private applyLayerFilter(): void {
+    this.showAllPieces();
+    this.filterLayers();
+    this.hidePieces();
+    this.collectDepth();
+  }
+
+  private filterLayers(): void {
     const active = activeLayerSets(this.arenaTerritory, this.arenaPhase);
     const groupSlot = new Map<number, number>();
     for (const [slot, group] of this.mapEffectGroups) groupSlot.set(group, slot);
@@ -396,7 +447,19 @@ export class SceneView {
     this.renderer.autoClear = false;
     this.renderer.render(this.scene, this.camera);
     if (blurred) this.radialBlur.end(this.renderer);
+    this.keepPrograms();
     this.camera.position.sub(this.quake);
+  }
+
+  // three.js throws a shader away with the last material using it, so a short effect compiled its
+  // shaders again each time it played. Counting ourselves as a user keeps every one.
+  private readonly kept = new WeakSet<object>();
+  private keepPrograms(): void {
+    for (const program of this.renderer.info.programs ?? []) {
+      if (this.kept.has(program)) continue;
+      this.kept.add(program);
+      program.usedTimes++;
+    }
   }
 
   // The arena's depth, for soft particles to fade against: drawn only while one is live.
@@ -410,7 +473,7 @@ export class SceneView {
     } else if (this.depthTarget.width !== size.x || this.depthTarget.height !== size.y) this.depthTarget.setSize(size.x, size.y);
     this.renderer.setRenderTarget(this.depthTarget);
     this.renderer.autoClear = true;
-    this.renderer.render(this.arenaScene, this.camera);
+    this.renderer.render(this.depthScene, this.camera);
     this.renderer.setRenderTarget(null);
     softDepth.texture.value = this.depthTarget.depthTexture;
     softDepth.near.value = this.camera.near;
@@ -716,7 +779,7 @@ function shadeAsGame(material: THREE.Material): THREE.Material {
     const mask = material.emissiveMap;
     const glow = new THREE.MeshBasicMaterial({
       name: material.name, map: material.map, side: material.side,
-      transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
+      transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, forceSinglePass: true,
       // UNVERIFIED: the glows' strength against the arena lights, tuned by eye against retail.
       color: new THREE.Color(...rgb(data.color ?? [1, 1, 1])).multiplyScalar(0.35),
     });
