@@ -1,0 +1,16 @@
+# Frame benchmark
+
+`node tools/bench/bench.mjs --runs 2 --overdraw 15` plays Crystallize Time (seed 1, autopilot) in a
+headless Chromium and prints CPU and GPU time per frame, draw calls, particles, overdraw and the ten
+worst moments. It writes every frame to `<out>/<label>.json`.
+
+`page.js` replaces the page's clock, frame loop and `Math.random`, so the same frame of the same run
+can be drawn twice: `--shots 11.7,24.1` saves such frames, and `compare.mjs a b` measures how far
+two sets of them differ. A frame counts as the larger of its CPU and GPU time, since the two run
+side by side. With several runs each frame keeps its best time, because whatever else the machine
+does only ever adds to it; a running game still inflates every number.
+
+The first ("cold") run loads assets and compiles shaders; its hitches are reported apart.
+
+- `--profile` writes a CPU profile; `profile.mjs <file> <frames>` lists self time per function.
+- `--query "cam=180,20,20"` adds page options, `--size 2560x1440` changes the window.
