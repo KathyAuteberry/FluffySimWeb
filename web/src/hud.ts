@@ -12,6 +12,9 @@ export class Hud {
   private readonly clock = document.getElementById('clock')!;
   private readonly banner = document.getElementById('banner')!;
   private lastBanner = '';
+  // What was last written: the browser hands innerHTML back reworded, so it never compares equal.
+  private partyHtml = '';
+  private selfHtml = '';
   private readonly talkEl = document.getElementById('talk')!;
 
   update(snap: Snapshot, client?: PacketClient): void {
@@ -21,7 +24,8 @@ export class Hud {
     this.clock.textContent = snap.t !== undefined ? `${snap.status ?? ''} · t=${snap.t.toFixed(1)}s${snap.paused ? ' · paused' : ''}` : '';
     this.renderParty(actors);
     const me = actors.find((a) => a.player);
-    this.self.innerHTML = me ? statusRow(me.statuses, true) : '';
+    const selfHtml = me ? statusRow(me.statuses, true) : '';
+    if (selfHtml !== this.selfHtml) this.self.innerHTML = this.selfHtml = selfHtml;
     for (const e of snap.events) this.addLog(e);
     const banner = snap.status === 'Succeeded' ? 'Cleared!' : snap.status === 'CompletedFailed' || snap.status === 'Frozen' ? 'Failed' : snap.status === 'RunningWithMistake' ? 'Mistake' : '';
     if (banner !== this.lastBanner) {
@@ -53,7 +57,7 @@ export class Hud {
         <div class="statuses">${statusRow(a.statuses, false)}</div>
       </div>`;
     }).join('');
-    if (this.party.innerHTML !== html) this.party.innerHTML = html;
+    if (html !== this.partyHtml) this.party.innerHTML = this.partyHtml = html;
   }
 
 }
