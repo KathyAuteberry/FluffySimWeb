@@ -4,6 +4,7 @@ import type { Actor, Snapshot, Waymark } from './types';
 import { buildOmen, disposeGroup, shapeForAction, shapeForVfx } from './omen';
 import { ROLE_SHORT, roleColor } from './roles';
 import type { PacketClient } from './client';
+import { Warmer } from './warm';
 import type { ModelLibrary } from './models';
 import { iconUrl, markerIconUrl } from './gamedata';
 import { activeLayerSets, hiddenWithoutSet } from './arenas';
@@ -153,9 +154,15 @@ export class SceneView {
     const sun = new THREE.DirectionalLight(0xffffff, 1.2);
     sun.position.set(30, 60, 20);
     this.scene.add(hemi, sun, this.cameraLight, this.cameraLight.target, this.tethers, this.waymarks, this.effects.vfx.group);
+    this.warmer = new Warmer(this.renderer, this.scene, this.camera, this.effects.vfx, models);
     this.resize();
     window.addEventListener('resize', () => this.resize());
   }
+
+  private readonly warmer: Warmer;
+  // Settles once everything asked for so far is prepared.
+  warmed: Promise<unknown> = Promise.resolve();
+  warm(scenario: string): void { this.warmed = Promise.all([this.warmed, this.warmer.scenario(scenario)]); }
 
   resize(): void {
     const w = this.canvas.clientWidth, h = this.canvas.clientHeight;
@@ -233,6 +240,14 @@ export class SceneView {
         } catch { this.mapStates.clear(); }
         group.updateMatrixWorld(true);
         this.arenaPieces = { root: gltf.scene, all: [...gltf.scene.children] };
+        // One mesh per material: the twelve thousand would each ask for their shader.
+        const looks = new THREE.Group();
+        looks.children = [...new Map(this.arenaPieces.all.flatMap((o) => {
+          const found: [THREE.Material, THREE.Mesh][] = [];
+          o.traverse((c) => { const mesh = c as THREE.Mesh; if (mesh.isMesh) found.push([mesh.material as THREE.Material, mesh]); });
+          return found;
+        })).values()];
+        this.warmed = Promise.all([this.warmed, this.warmer.object(looks, this.arenaScene)]);
         this.applyLayerFilter();
         return;
       }
@@ -447,19 +462,8 @@ export class SceneView {
     this.renderer.autoClear = false;
     this.renderer.render(this.scene, this.camera);
     if (blurred) this.radialBlur.end(this.renderer);
-    this.keepPrograms();
+    this.warmer.compiled();
     this.camera.position.sub(this.quake);
-  }
-
-  // three.js throws a shader away with the last material using it, so a short effect compiled its
-  // shaders again each time it played. Counting ourselves as a user keeps every one.
-  private readonly kept = new WeakSet<object>();
-  private keepPrograms(): void {
-    for (const program of this.renderer.info.programs ?? []) {
-      if (this.kept.has(program)) continue;
-      this.kept.add(program);
-      program.usedTimes++;
-    }
   }
 
   // The arena's depth, for soft particles to fade against: drawn only while one is live.

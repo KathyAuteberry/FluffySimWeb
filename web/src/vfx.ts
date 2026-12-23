@@ -281,7 +281,7 @@ class EffectDef {
   // The file's own offset and scale for the whole effect, inside its owner's: a circle omen's
   // rings count fiftieths of the radius, a waymark is drawn at 0.8.
   readonly revised: THREE.Matrix4;
-  private readonly loaded = new Map<number, { source: THREE.Texture; copies: THREE.Texture[]; ready: boolean }>();
+  private readonly loaded = new Map<number, { source: THREE.Texture; copies: THREE.Texture[]; ready: boolean; arrived: Promise<void> }>();
 
   constructor(tree: Tree, private readonly base: string, readonly omen = false) {
     const root = get<Tree>(tree, 'AVFX')!;
@@ -430,6 +430,10 @@ class EffectDef {
     });
   }
 
+  loadTextures(): Promise<unknown> {
+    return Promise.all(this.textures.map((_, i) => { this.texture(i); return this.loaded.get(i)?.arrived; }));
+  }
+
   // A copy per particle, each with its own UV scroll; copies made before the image arrives are
   // refreshed when it does.
   texture(index: number): THREE.Texture | null {
@@ -437,13 +441,16 @@ class EffectDef {
     let entry = this.loaded.get(index);
     if (!entry) {
       const copies: THREE.Texture[] = [];
+      let arrive = (): void => {};
+      const arrived = new Promise<void>((resolve) => { arrive = resolve; });
       const source = loader.load(`${this.base}${this.textures[index].replace(/\.atex$/, '.png')}`, () => {
         entry!.ready = true;
         for (const c of copies) c.version++;
         copies.length = 0;
-      });
+        arrive();
+      }, undefined, arrive);
       source.colorSpace = THREE.SRGBColorSpace;
-      entry = { source, copies, ready: false };
+      entry = { source, copies, ready: false, arrived };
       this.loaded.set(index, entry);
     }
     // Copies share the image: bumping only the copy's own version sets its sampler without
@@ -689,9 +696,7 @@ export class Effect {
       // UNVERIFIED: a particle without a lifetime outlives its emitter and ends with the effect;
       // the arena rim's chain is emitted in the first 60 frames and stays.
       if ((pt.life >= 0 && pt.age > pt.life) || (pt.life < 0 && this.stopped)) {
-        // The image stays on the GPU for the next particle that samples it.
-        this.group.remove(pt.object); pt.material.dispose(); this.particles.splice(i, 1);
-        if (pt.spriteMesh) { this.group.remove(pt.spriteMesh); pt.spriteMesh.geometry.dispose(); pt.spriteMesh.dispose(); }
+        this.discard(pt); this.particles.splice(i, 1);
         continue;
       }
       this.draw(pt, camera, origin);
@@ -808,6 +813,22 @@ export class Effect {
     }
   }
 
+  sample(): { group: THREE.Group; dispose(): void } {
+    const def = this.def.emitters[0];
+    if (def) {
+      const run: EmitterRun = { def, age: 0, life: 0, next: 0, matrix: new THREE.Matrix4(), rotation: new THREE.Quaternion(), binder: null, done: false, emissions: 0, pending: [] };
+      for (const particle of this.def.particles) this.spawn(particle, run, 0);
+    }
+    this.group.userData.textures = this.particles.flatMap((p) => p.masks.map((m) => m.texture));
+    return { group: this.group, dispose: () => { for (const p of this.particles) this.discard(p); } };
+  }
+
+  // The image stays on the GPU for the next particle that samples it.
+  private discard(pt: Particle): void {
+    this.group.remove(pt.object); pt.material.dispose();
+    if (pt.spriteMesh) { this.group.remove(pt.spriteMesh); pt.spriteMesh.geometry.dispose(); pt.spriteMesh.dispose(); }
+  }
+
   private spawn(def: ParticleDef, run: EmitterRun, frame: number, point?: number, scaled = true): void {
     const origin = new THREE.Vector3();
     const radius = run.def.radius?.value(frame) ?? 0;
@@ -900,6 +921,9 @@ export class Effect {
     const scale = def.scl.sample(f, v3);
     const rot = def.rot.sample(f, v2);
     const o = pt.object;
+    // Whatever the blend mode, nothing shows at zero opacity.
+    o.visible = pt.material.opacity > 0;
+    if (!o.visible && !pt.sprites) return;
     if (def.kind === Kind.Polyline || def.kind === Kind.Laser || def.kind === Kind.Line) {
       this.drawStrip(pt, f, camera, ownerPos);
       return;
@@ -975,9 +999,14 @@ export class Effect {
     }
     sprites.length = n;
     mesh.count = n;
-    mesh.instanceMatrix.needsUpdate = true;
-    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-    alpha.needsUpdate = true;
+    mesh.visible = n > 0 && pt.material.opacity > 0;
+    if (!mesh.visible) return;
+    for (const a of [mesh.instanceMatrix, mesh.instanceColor, alpha]) {
+      if (!a) continue;
+      a.clearUpdateRanges();
+      a.addUpdateRange(0, n * a.itemSize);
+      a.needsUpdate = true;
+    }
   }
 
   // Without a binder a strip runs from the owner to the target.
@@ -1217,10 +1246,14 @@ export class VfxSystem {
   private index: { channeling: Record<string, { path: string }>; lockon: Record<string, string>; vfx: Record<string, string>; statusLoop: Record<string, string[]> } | null = null;
   private readonly base = `${import.meta.env.BASE_URL}assets/`;
 
+  readonly ready: Promise<unknown>; // The lists of which effects belong to what have arrived.
+
   constructor() {
-    fetch(`${this.base}vfx/index.json`).then((r) => (r.ok ? r.json() : null)).then((j) => { this.index = j; }).catch(() => {});
-    fetch(`${this.base}vfx/actions.json`).then((r) => (r.ok ? r.json() : null)).then((j) => { if (j) this.actions = j; }).catch(() => {});
-    fetch(`${this.base}vfx/tmb.json`).then((r) => (r.ok ? r.json() : null)).then((j) => { if (j) this.timelines = j; }).catch(() => {});
+    this.ready = Promise.all([
+    fetch(`${this.base}vfx/index.json`).then((r) => (r.ok ? r.json() : null)).then((j) => { this.index = j; }).catch(() => {}),
+    fetch(`${this.base}vfx/actions.json`).then((r) => (r.ok ? r.json() : null)).then((j) => { if (j) this.actions = j; }).catch(() => {}),
+    fetch(`${this.base}vfx/tmb.json`).then((r) => (r.ok ? r.json() : null)).then((j) => { if (j) this.timelines = j; }).catch(() => {}),
+    ]);
   }
 
   action(id: number): ActionFx | null { return this.actions[id] ?? null; }
@@ -1268,6 +1301,14 @@ export class VfxSystem {
   }
 
   remove(effect: Effect): void { effect.stop(); }
+
+  // One of each of an effect's particles with its images loaded, never shown: what warming needs.
+  async sample(path: string): Promise<{ group: THREE.Group; dispose(): void } | null> {
+    const def = await this.load(path);
+    if (!def) return null;
+    await def.loadTextures();
+    return new Effect(def, { position: (out) => out, rotation: () => 0 }).sample();
+  }
 
   // The strongest radial blur of all live effects, or null.
   radialBlur(camera: THREE.Camera): RadialBlur | null {

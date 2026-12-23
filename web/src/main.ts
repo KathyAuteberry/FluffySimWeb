@@ -121,6 +121,7 @@ function fillScenarios(): void {
 function fillStrats(): void {
   const entry = catalog.find((c) => c.id === scenarioSelect.value);
   stratSelect.innerHTML = (entry?.strats ?? []).map((s, i) => `<option value="${i}">${s}</option>`).join('');
+  if (entry) view.warm(entry.id);
 }
 
 function start(): void {
