@@ -7,6 +7,7 @@ import type { PacketClient } from './client';
 import { Warmer } from './warm';
 import type { ModelLibrary } from './models';
 import { iconUrl, markerIconUrl } from './gamedata';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { activeLayerSets, hiddenWithoutSet } from './arenas';
 import { SceneEffects, tethers } from './effects';
 import { ScreenPipeline } from './screenfx';
@@ -307,6 +308,41 @@ export class SceneView {
     this.arenaPieces.root.children = this.arenaPieces.all.filter(shows);
   }
 
+  // The pieces no map effect switches never move or change within a phase: those of one material
+  // are drawn as a single mesh. Kept until a phase shows other pieces.
+  private joined: { key: string; meshes: THREE.Mesh[] } = { key: '', meshes: [] };
+
+  private joinPieces(): void {
+    if (!this.arenaPieces) return;
+    const root = this.arenaPieces.root;
+    const switched = new Set(this.mapEffectGroups.values());
+    const loose: THREE.Object3D[] = [], alike = new Map<string, THREE.Mesh[]>();
+    for (const piece of root.children) {
+      const meshes: THREE.Mesh[] = [];
+      let fixed = !switched.has(Number(piece.name.split('|')[2]));
+      piece.traverseVisible((o) => {
+        const mesh = o as THREE.Mesh, m = mesh.material as THREE.Material | undefined;
+        if (mesh.isMesh && (!m!.transparent || m!.blending === THREE.AdditiveBlending)) meshes.push(mesh);
+        else if (mesh.isMesh || (o as THREE.Light).isLight) fixed = false;
+      });
+      if (!fixed) { loose.push(piece); continue; }
+      for (const mesh of meshes) {
+        const key = `${(mesh.material as THREE.Material).uuid} ${Object.keys(mesh.geometry.attributes).sort().join()}`;
+        alike.set(key, [...alike.get(key) ?? [], mesh]);
+      }
+    }
+    const key = [...alike.values()].flat().map((m) => m.id).join();
+    if (key !== this.joined.key) {
+      for (const m of this.joined.meshes) m.geometry.dispose();
+      this.joined = { key, meshes: [...alike.values()].map((meshes) => {
+        const mesh = new THREE.Mesh(mergeGeometries(meshes.map(placedGeometry)), meshes[0].material);
+        mesh.name = 'joined';
+        return mesh;
+      }) };
+    }
+    root.children = [...loose, ...this.joined.meshes];
+  }
+
   // What the arena's depth pass draws: its solid pieces, without their shading.
   private readonly depthScene = new THREE.Scene();
   private readonly depthMaterials = new Map<THREE.Side, THREE.Material>();
@@ -330,6 +366,7 @@ export class SceneView {
     this.showAllPieces();
     this.filterLayers();
     this.hidePieces();
+    this.joinPieces();
     this.collectDepth();
   }
 
@@ -518,7 +555,7 @@ export class SceneView {
     if (!isParty && a.radius > 0) {
       ring = new THREE.Mesh(
         new THREE.RingGeometry(a.radius - 0.08, a.radius, 64),
-        new THREE.MeshBasicMaterial({ color: a.hostile === false ? 0x8fe0a0 : 0xff5050, side: THREE.DoubleSide, transparent: true, opacity: 0.8 }),
+        new THREE.MeshBasicMaterial({ color: a.hostile === false ? 0x8fe0a0 : 0xff5050, side: THREE.DoubleSide, transparent: true, forceSinglePass: true, opacity: 0.8 }),
       );
       ring.rotation.x = -Math.PI / 2;
       ring.position.y = 0.03;
@@ -727,7 +764,7 @@ function waymarkMesh(m: Waymark): THREE.Object3D {
   const color = WAYMARK_COLORS[m.slot] ?? 0xffffff;
   const letter = m.slot.length === 1;
   const geo = letter ? new THREE.RingGeometry(1.05, 1.25, 48) : new THREE.RingGeometry(0.95, 1.15, 4, 1, Math.PI / 4);
-  const ring = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, transparent: true, opacity: 0.9 }));
+  const ring = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, transparent: true, forceSinglePass: true, opacity: 0.9 }));
   ring.rotation.x = -Math.PI / 2;
   ring.position.y = 0.03;
   g.add(ring);
@@ -751,6 +788,15 @@ function waymarkMesh(m: Waymark): THREE.Object3D {
   sprite.position.y = 1.4;
   g.add(sprite);
   g.position.set(m.x, m.y, m.z);
+  return g;
+}
+
+// A piece's shape where it stands. A mirrored piece has its triangles turned back round.
+function placedGeometry(mesh: THREE.Mesh): THREE.BufferGeometry {
+  const g = mesh.geometry.clone().applyMatrix4(mesh.matrixWorld);
+  const index = g.index;
+  if (index && mesh.matrixWorld.determinant() < 0)
+    for (let i = 0; i < index.count; i += 3) { const a = index.getX(i); index.setX(i, index.getX(i + 1)); index.setX(i + 1, a); }
   return g;
 }
 
@@ -844,7 +890,7 @@ function shadeAsGame(material: THREE.Material): THREE.Material {
       // extracted: an even, see-through glow comes closest to retail.
       material.emissiveMap = null;
       material.emissive.multiplyScalar(0.16);
-      material.transparent = true;
+      material.transparent = material.forceSinglePass = true;
       material.opacity = 0.65;
     }
   } else material.emissive.setRGB(0, 0, 0);

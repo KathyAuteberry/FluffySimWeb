@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 
 export interface ModelInstance { object: THREE.Object3D; clips: THREE.AnimationClip[]; }
@@ -62,7 +63,7 @@ export class ModelLibrary {
     let template = this.loading.get(file);
     if (!template) {
       template = this.loader.loadAsync(`${import.meta.env.BASE_URL}assets/${file}`)
-        .then((gltf) => { gltf.scene.traverse(shadeCharacter); return gltf; })
+        .then((gltf) => { gltf.scene.traverse(shadeCharacter); shareSkeletons(gltf.scene); joinPieces(gltf.scene); return gltf; })
         .catch((e) => { console.warn(`model ${file}`, e); return null; });
       this.loading.set(file, template);
     }
@@ -71,9 +72,13 @@ export class ModelLibrary {
     const object = cloneSkinned(gltf.scene);
     object.traverse((o) => { o.frustumCulled = false; });
     shareSkeletons(object);
+    // Hidden, bones still move but are not searched for something to draw: over a thousand of them.
+    object.traverse((o) => { if ((o as THREE.Bone).isBone && !holdsMesh(o)) o.visible = false; });
     return { object, clips: gltf.animations };
   }
 }
+
+function holdsMesh(o: THREE.Object3D): boolean { return (o as THREE.Mesh).isMesh || o.children.some(holdsMesh); }
 
 // Cloning gives every mesh its own copy of the one skeleton, and each copy uploads its bones again
 // every frame.
@@ -100,4 +105,57 @@ function shadeCharacter(o: THREE.Object3D): void {
     mesh.material = new THREE.MeshBasicMaterial({ map: m!.map, color: 0x000000, opacity: 0.6, transparent: true, depthWrite: false });
     mesh.renderOrder = 1;
   }
+}
+
+// WebGL2 promises sixteen textures to a shader; the skeleton's takes one.
+const MAX_MAPS = 14;
+
+// A character comes as about a dozen pieces that differ only in texture, tint and cut-out. Drawn as
+// one mesh they cost one draw: each vertex says which piece it belongs to.
+function joinPieces(scene: THREE.Object3D): void {
+  const pieces: THREE.SkinnedMesh[] = [];
+  scene.updateMatrixWorld(true);
+  scene.traverse((o) => {
+    const mesh = o as THREE.SkinnedMesh, m = mesh.material as THREE.MeshStandardMaterial;
+    if (mesh.isSkinnedMesh && mesh.visible && m.isMeshStandardMaterial && m.map && !m.transparent && !mesh.morphTargetInfluences) pieces.push(mesh);
+  });
+  const first = pieces[0];
+  const alike = pieces.filter((p) => p.skeleton === first.skeleton && p.matrixWorld.equals(first.matrixWorld) && p.bindMatrix.equals(first.bindMatrix)
+    && Object.keys(p.geometry.attributes).sort().join() === Object.keys(first.geometry.attributes).sort().join());
+  const materials = [...new Set(alike.map((p) => p.material as THREE.MeshStandardMaterial))].slice(0, MAX_MAPS);
+  const joined = alike.filter((p) => materials.includes(p.material as THREE.MeshStandardMaterial));
+  if (joined.length < 2) return;
+  const geometry = mergeGeometries(joined.map((p) => {
+    const g = p.geometry.clone();
+    g.setAttribute('piece', new THREE.BufferAttribute(new Uint8Array(g.attributes.position.count).fill(materials.indexOf(p.material as THREE.MeshStandardMaterial)), 1));
+    return g;
+  }));
+  if (!geometry) return;
+  const mesh = new THREE.SkinnedMesh(geometry, joinedMaterial(materials));
+  mesh.name = 'joined';
+  first.parent!.add(mesh);
+  mesh.position.copy(first.position); mesh.quaternion.copy(first.quaternion); mesh.scale.copy(first.scale);
+  mesh.updateMatrixWorld(true);
+  mesh.bind(first.skeleton, first.bindMatrix);
+  for (const p of joined) p.removeFromParent();
+}
+
+function joinedMaterial(materials: THREE.MeshStandardMaterial[]): THREE.MeshStandardMaterial {
+  const { roughness, metalness, side } = materials[0];
+  // The first piece's map is set so three.js passes the texture coordinates on.
+  const material = new THREE.MeshStandardMaterial({ roughness, metalness, side, map: materials[0].map, alphaTest: 0.5 });
+  material.onBeforeCompile = (shader) => {
+    materials.forEach((m, i) => { shader.uniforms[`map${i}`] = { value: m.map }; });
+    shader.uniforms.pieceTint = { value: materials.map((m) => m.color) };
+    shader.uniforms.pieceCut = { value: materials.map((m) => m.alphaTest) };
+    shader.vertexShader = `attribute float piece;\nflat varying int vPiece;\n${shader.vertexShader}`
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPiece = int(piece + 0.5);');
+    const pick = materials.map((_, i) => `${i ? 'else ' : ''}if (vPiece == ${i}) texel = textureGrad(map${i}, vMapUv, across, down);`).join('\n');
+    shader.fragmentShader = `flat varying int vPiece;\n${materials.map((_, i) => `uniform sampler2D map${i};`).join('\n')}
+uniform vec3 pieceTint[${materials.length}];\nuniform float pieceCut[${materials.length}];\n${shader.fragmentShader}`
+      .replace('#include <map_fragment>', `vec2 across = dFdx(vMapUv), down = dFdy(vMapUv);\nvec4 texel = vec4(1.0);\n${pick}\ndiffuseColor *= vec4(texel.rgb * pieceTint[vPiece], texel.a);`)
+      .replace('#include <alphatest_fragment>', 'if (diffuseColor.a < pieceCut[vPiece]) discard;\ndiffuseColor.a = 1.0;');
+  };
+  material.customProgramCacheKey = () => `pieces${materials.length}`;
+  return material;
 }
