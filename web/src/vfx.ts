@@ -112,10 +112,9 @@ class Vec3Curve {
   }
 }
 
-// UNVERIFIED: the files' colours are display colours, decoded to linear light before their
-// brightness and scales, while their textures are sampled as stored. Decoded as well, the arena rim and a
-// stack beam all but vanish; with neither decoded, every effect comes out pale.
-const linear = (v: number) => Math.pow(Math.max(0, v), 2.2);
+// The files' colours and textures are display values, and the game mixes effects in display
+// brightness: over a circle omen in a recording, each floor pixel changes by a straight line in its
+// displayed value, not in its linear light. So nothing here is decoded; see screenfx.ts.
 
 class ColorCurve {
   private readonly rgb: Curve | null; private readonly a: Curve | null;
@@ -128,8 +127,8 @@ class ColorCurve {
   sample(frame: number, out: THREE.Vector4): THREE.Vector4 {
     const c = this.rgb ? this.rgb.sample(frame, [0, 0, 0]) : [1, 1, 1];
     const b = this.bright?.value(frame) ?? 1;
-    out.set(linear(c[0]) * (this.scale[0]?.value(frame) ?? 1) * b, linear(c[1]) * (this.scale[1]?.value(frame) ?? 1) * b,
-      linear(c[2]) * (this.scale[2]?.value(frame) ?? 1) * b, (this.a?.value(frame) ?? 1) * (this.scale[3]?.value(frame) ?? 1));
+    out.set(c[0] * (this.scale[0]?.value(frame) ?? 1) * b, c[1] * (this.scale[1]?.value(frame) ?? 1) * b,
+      c[2] * (this.scale[2]?.value(frame) ?? 1) * b, (this.a?.value(frame) ?? 1) * (this.scale[3]?.value(frame) ?? 1));
     return out;
   }
 }
@@ -201,6 +200,9 @@ interface ParticleDef {
   texture: number; uvSet: number; uvSets: UvSet[]; wrap: [THREE.Wrapping, THREE.Wrapping]; border: [boolean, boolean]; colorToAlpha: boolean;
   distort: DistortDef | null;
   depthOffset: number;
+  // A powder sprite's depth is taken this many of its sizes nearer the camera (CnOf): a light burst
+  // half a size nearer stands before the floor it is centred on, a whole disc.
+  centerOffset: number;
   side: THREE.Side;
   model: number;
   width: Curve | null;
@@ -216,16 +218,24 @@ interface ParticleDef {
 // A powder particle's "simple animation": a small particle system of its own. Every interval it
 // releases sprites that fly off, fall under gravity, grow from start to end scale and pass through
 // four colours, up to `count` alive at once. Direction types are UNVERIFIED (no enum is known):
-// 1 and 5 scatter in every direction, the rest rise along the emitter's Y.
+// 1 and 5 scatter in every direction, the rest rise along the emitter's Y. So are the readings of
+// scale curve (an exponent on time), pivot and roll.
 interface SimpleDef {
   count: number; perInterval: number; interval: number; intervalRandom: number; life: number;
   area: THREE.Vector3; gravity: THREE.Vector3; scatter: boolean;
   scaleStart: [number, number]; scaleEnd: [number, number];
+  scaleCurve: number; scaleRandom: [number, number];
   vmin: number; vmax: number;
+  drag: THREE.Vector3; // The share of its speed a sprite keeps each frame.
+  // A sprite's roll: where it starts, how fast it turns, and the random spread of each.
+  roll: number; rollSpeed: number; rollRandom: number; rollSpeedRandom: number;
+  pivot: [number, number]; // Its centre's distance from the point it turns about, in its own sizes.
+  // Its texture is a sheet of cells: the first, a random spread of it, and the frames each shows.
+  cells: [number, number]; cellRandom: number; cellInterval: number;
   colors: THREE.Vector4[]; frames: number[];
 }
 
-interface SimpleSprite { pos: THREE.Vector3; vel: THREE.Vector3; age: number }
+interface SimpleSprite { pos: THREE.Vector3; vel: THREE.Vector3; age: number; size: number; roll: number; turn: number; cell: number }
 
 // limit: how many it creates in all, where its create time (CrTm) is 1; at 0 it goes on creating
 // every interval. UNVERIFIED, but no endless particle in the data has 0, and a burst otherwise
@@ -364,10 +374,8 @@ class EffectDef {
         kind: num(p, 'PrVT'),
         disc: num(p, 'PrVT') === Kind.Disc ? discOf(data) : null,
         fresnel: num(p, 'PrVT') === Kind.Model && num(data, 'FrsT') !== 0 ? fresnelOf(data) : null,
-        // UNVERIFIED: draw mode 0 blends by alpha, the others add; light models always add (a
-        // status clock's dark crystal is a faint glow in game, not an opaque purple ball).
-        additive: rmt !== 0 || num(p, 'PrVT') === Kind.LightModel,
-        drawMode: rmt === 0 && num(p, 'PrVT') === Kind.LightModel ? DrawMode.Add : rmt,
+        additive: rmt !== 0,
+        drawMode: rmt,
         // Rotation bases: 5 screen, 6 camera, 7 move-direction and 9 tree billboards face the
         // camera; 4 and 8 turn only about Y (see draw); the rest follow the world.
         billboard: [5, 6, 7, 9].includes(rbdt),
@@ -391,6 +399,7 @@ class EffectDef {
         // sphere is a backdrop, not a ball over the arena).
         side: num(p, 'CulT') === 1 ? THREE.FrontSide : num(p, 'CulT') === 2 ? THREE.BackSide : THREE.DoubleSide,
         depthOffset: num(p, 'DpOf'),
+        centerOffset: num(p, 'PrVT') === Kind.Powder ? num(data, 'CnOf') : 0,
         wrap: wraps(tc1, omen),
         border: [omen && num(tc1, 'TBUT') === 2, omen && num(tc1, 'TBVT') === 2] as [boolean, boolean],
         colorToAlpha: num(tc1, 'bC2A') !== 0,
@@ -449,7 +458,7 @@ class EffectDef {
       // UNVERIFIED: model UVs are stored about 0 (most span -0.5..0.5); shifted, they map their
       // textures as a decal's unit square does, and clamped gradients stop reading only their edges.
       const uv = new Float32Array(v.uv.length / 2);
-      for (let i = 0; i < uv.length / 2; i++) { uv[i * 2] = v.uv[i * 4] + 0.5; uv[i * 2 + 1] = v.uv[i * 4 + 1] + 0.5; }
+      for (let i = 0; i < uv.length / 2; i++) { uv[i * 2] = v.uv[i * 4] + 0.5; uv[i * 2 + 1] = 0.5 - v.uv[i * 4 + 1]; }
       g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
       g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
       g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(v.col), 4));
@@ -483,6 +492,7 @@ class EffectDef {
         arrive();
       }, undefined, arrive);
       source.colorSpace = THREE.NoColorSpace;
+      source.anisotropy = 4;
       entry = { source, copies, ready: false, arrived };
       this.loaded.set(index, entry);
     }
@@ -541,6 +551,7 @@ interface EmitterRun {
   matrix: THREE.Matrix4;
   rotation: THREE.Quaternion;
   binder: BinderDef | null;
+  lens: boolean; // Held before the camera, by its own binder or its parent's: placed in camera space.
   size: number; // What its binder's owner scales it by; a child has its parent's.
   done: boolean;
   created: Map<EmitterItem, number>;
@@ -558,7 +569,7 @@ function firstKey(curve: Tree | undefined, fallback: number[]): number[] {
 
 function rgbaOf(data: Tree | undefined, name: string): number[] {
   const e = get<Tree>(data, name);
-  return [...firstKey(get<Tree>(e, 'RGB'), [1, 1, 1]).map(linear), firstKey(get<Tree>(e, 'A'), [1, 1, 1])[2]];
+  return [...firstKey(get<Tree>(e, 'RGB'), [1, 1, 1]), firstKey(get<Tree>(e, 'A'), [1, 1, 1])[2]];
 }
 
 // UNVERIFIED: FrC read as the exponent of (1 − facing); the Maelstrom's orbs (begin alpha 0,
@@ -653,6 +664,7 @@ const radialDisk = (() => {
 
 export class Effect {
   readonly group = new THREE.Group();
+  readonly lens = new THREE.Group();
   private frame = 0;
   private readonly runs: EmitterRun[] = [];
   private readonly effectorRuns: EffectorRun[] = [];
@@ -700,27 +712,27 @@ export class Effect {
       run.matrix.premultiply(run.parent ? this.parentMatrix(run.parent) : ownerMatrix);
       // UNVERIFIED: a facing emitter keeps its own rotation inside the turn toward the camera,
       // which replaces its owner's (a waymark's letter always shows its face).
-      if (run.def.facing) {
+      if (run.def.facing && !run.lens) {
         run.matrix.decompose(v9, q3, v10);
         if (run.def.facing === 'camera') q3.copy(camera.quaternion);
         else { camera.getWorldPosition(v11).sub(v9); q3.setFromAxisAngle(UP, Math.atan2(v11.x, v11.z)); }
         run.matrix.compose(v9, q3.multiply(run.rotation), v10);
       }
       if (run.binder?.lens) {
-        camera.matrixWorld.decompose(v9, q3, v10);
         run.matrix.premultiply(m1.copy(ownerMatrix).invert())
           .premultiply(m1.makeTranslation(0, 0, run.binder.lens.value(f)))
-          .premultiply(m1.compose(v9, q3, v10.setScalar(LENS_SCALE)));
+          .premultiply(m1.makeScale(LENS_SCALE, LENS_SCALE, LENS_SCALE));
       } else if (run.binder && this.binderPoint(run.binder.start, false, f, origin, v7)) {
         if (run.binder.carry && this.anchor.target && this.binderPoint(run.binder.goal, true, f, origin, v12)) v7.lerp(v12, run.binder.carry.value(f));
         run.matrix.setPosition(v8.setFromMatrixPosition(run.matrix).sub(origin).add(v7));
       }
       if (this.stopped) continue;
-      for (let i = run.pending.length - 1; i >= 0; i--) {
-        if (run.age < run.pending[i].at) continue;
-        if (this.particles.length < MAX_PARTICLES) this.spawn(run.pending[i].def, run, f, run.pending[i].point, run.pending[i].item);
-        run.pending.splice(i, 1);
-      }
+      // In the file's order: of equal priority, a later particle draws over an earlier one.
+      run.pending = run.pending.filter((p) => {
+        if (run.age < p.at) return true;
+        if (this.particles.length < MAX_PARTICLES) this.spawn(p.def, run, f, p.point, p.item);
+        return false;
+      });
       while (run.age >= run.next) {
         this.emit(run, f);
         const interval = run.def.interval?.value(f) ?? 0;
@@ -776,7 +788,7 @@ export class Effect {
         const binderIndex = item.binder >= 0 ? item.binder : tl.binder;
         const window = item.end > item.start ? item.end - item.start : -1;
         const life = def.life >= 0 ? (window >= 0 ? Math.min(def.life, window) : def.life) : window;
-        const run: EmitterRun = { def, age: 0, life, next: 0, matrix: new THREE.Matrix4(), rotation: new THREE.Quaternion(), binder: this.def.binders[binderIndex] ?? null, size: 1, done: false, created: new Map(), pending: [] };
+        const run: EmitterRun = { def, age: 0, life, next: 0, matrix: new THREE.Matrix4(), rotation: new THREE.Quaternion(), binder: this.def.binders[binderIndex] ?? null, lens: !!this.def.binders[binderIndex]?.lens, size: 1, done: false, created: new Map(), pending: [] };
         this.runs.push(run);
         this.startEffector(run, window);
       });
@@ -797,7 +809,7 @@ export class Effect {
     for (const fx of this.effectorRuns) {
       if (fx.def.kind !== EffectorKind.RadialBlur) continue;
       const d = fx.def, f = fx.age;
-      v1.setFromMatrixPosition(fx.run.matrix);
+      placeOf(fx.run, camera, v1);
       // UNVERIFIED: the fade's base point (FaBP, camera or caster) both read as camera distance.
       const fade = 1 - THREE.MathUtils.smoothstep(camera.position.distanceTo(v1), d.fade[0], Math.max(d.fade[0] + 1e-3, d.fade[1]));
       const strength = (d.strength?.value(f) ?? 0) * fade;
@@ -822,7 +834,7 @@ export class Effect {
     for (const fx of this.effectorRuns) {
       if (fx.def.kind !== EffectorKind.CameraQuake && fx.def.kind !== EffectorKind.CameraQuakeVariable) continue;
       const d = fx.def, f = fx.age;
-      const dist = camera.position.distanceTo(v1.setFromMatrixPosition(fx.run.matrix));
+      const dist = camera.position.distanceTo(placeOf(fx.run, camera, v1));
       const inner = d.radiusIn?.value(f) ?? 0, outer = d.radiusOut?.value(f) ?? inner;
       const reach = dist <= inner ? 1 : dist >= outer ? 0 : 1 - (dist - inner) / Math.max(1e-3, outer - inner);
       // UNVERIFIED: the position curve read as a camera offset in metres along its own axes.
@@ -865,7 +877,7 @@ export class Effect {
       if (!item.enabled || !def || Math.random() * 100 >= item.probability) continue;
       for (let n = 0, total = allowed(item); n < total && this.runs.length < MAX_RUNS; n++) {
         const at = points ? new THREE.Vector3().fromArray(this.def.emitPoints[run.def.model], (n % points) * 6) : new THREE.Vector3();
-        const child: EmitterRun = { def, age: 0, life: def.life, next: 0, matrix: new THREE.Matrix4(), rotation: new THREE.Quaternion(), binder: null, size: run.size, done: false, created: new Map(), pending: [], parent: { run, at, scaled: item.scaled } };
+        const child: EmitterRun = { def, age: 0, life: def.life, next: 0, matrix: new THREE.Matrix4(), rotation: new THREE.Quaternion(), binder: null, lens: run.lens, size: run.size, done: false, created: new Map(), pending: [], parent: { run, at, scaled: item.scaled } };
         this.runs.push(child);
         this.startEffector(child, -1);
       }
@@ -876,7 +888,7 @@ export class Effect {
   sample(): { group: THREE.Group; dispose(): void } {
     const def = this.def.emitters[0];
     if (def) {
-      const run: EmitterRun = { def, age: 0, life: 0, next: 0, matrix: new THREE.Matrix4(), rotation: new THREE.Quaternion(), binder: null, size: 1, done: false, created: new Map(), pending: [] };
+      const run: EmitterRun = { def, age: 0, life: 0, next: 0, matrix: new THREE.Matrix4(), rotation: new THREE.Quaternion(), binder: null, lens: false, size: 1, done: false, created: new Map(), pending: [] };
       const item: EmitterItem = { enabled: true, target: 0, probability: 100, limit: 1, delay: 0, scaled: true, life: -1, lifeRandom: 0 };
       for (const particle of this.def.particles) this.spawn(particle, run, 0, undefined, item);
     }
@@ -886,8 +898,8 @@ export class Effect {
 
   // The image stays on the GPU for the next particle that samples it.
   private discard(pt: Particle): void {
-    this.group.remove(pt.object); pt.material.dispose();
-    if (pt.spriteMesh) { this.group.remove(pt.spriteMesh); pt.spriteMesh.geometry.dispose(); pt.spriteMesh.dispose(); }
+    pt.object.removeFromParent(); pt.material.dispose();
+    if (pt.spriteMesh) { pt.spriteMesh.removeFromParent(); pt.spriteMesh.geometry.dispose(); pt.spriteMesh.dispose(); }
   }
 
   private spawn(def: ParticleDef, run: EmitterRun, frame: number, point: number | undefined, item: EmitterItem): void {
@@ -922,10 +934,11 @@ export class Effect {
     const object = this.makeObject(def, material);
     patchMap(material, def, !!map, masks, distort);
     if (def.fresnel && (object as THREE.Mesh).geometry?.getAttribute('normal')) withFresnel(material, def.fresnel);
-    const soft = def.soft && !def.simple && (PLANAR.includes(def.kind) || (def.billboard && (def.kind === Kind.Model || def.kind === Kind.LightModel))) ? { value: 0 } : null;
+    const soft = def.soft && !def.simple && (PLANAR.includes(def.kind) || def.kind === Kind.Model || def.kind === Kind.LightModel) ? { value: 0 } : null;
     if (soft) withSoftFade(material, soft, this.def.softRange);
     object.renderOrder = def.priority; // Higher draw priority draws later, over the rest.
-    this.group.add(object);
+    const group = run.lens ? this.lens : this.group;
+    group.add(object);
     const life = item.life >= 0 ? item.life + item.lifeRandom * Math.random() : def.life >= 0 ? def.life + def.lifeRandom * Math.random() : -1;
     let spriteMesh: THREE.InstancedMesh | undefined;
     if (def.simple) {
@@ -933,14 +946,17 @@ export class Effect {
       const alpha = new THREE.InstancedBufferAttribute(new Float32Array(def.simple.count), 1);
       alpha.setUsage(THREE.DynamicDrawUsage);
       geometry.setAttribute('spriteAlpha', alpha);
+      const cell = new THREE.InstancedBufferAttribute(new Float32Array(def.simple.count * 2), 2);
+      cell.setUsage(THREE.DynamicDrawUsage);
+      geometry.setAttribute('spriteCell', cell);
       spriteMesh = new THREE.InstancedMesh(geometry, material, def.simple.count);
       spriteMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       spriteMesh.setColorAt(0, col.setRGB(1, 1, 1));
       spriteMesh.count = 0;
       spriteMesh.frustumCulled = false;
       spriteMesh.renderOrder = def.priority;
-      withSpriteAlpha(material);
-      this.group.add(spriteMesh);
+      withSprites(material, def.simple.cells);
+      group.add(spriteMesh);
     }
     this.particles.push({ def, age: 0, life, origin, onPoint: point !== undefined, emitter: run, object, material, masks, sprites: def.simple ? [] : undefined, spriteMesh, nextSprite: 0, scaled: item.scaled, soft, distort });
   }
@@ -993,13 +1009,14 @@ export class Effect {
     pt.emitter.matrix.decompose(v5, q2, v6);
     if (pt.sprites) { this.drawSimple(pt, world, camera, scale); return; }
     o.position.copy(world);
+    const facing = pt.emitter.lens ? UPRIGHT : camera.quaternion;
     if (def.kind === Kind.Powder) {
-      o.quaternion.copy(camera.quaternion);
+      o.quaternion.copy(facing);
       o.rotateZ(rot.z);
     } else if (def.billboard) {
       // A camera-facing particle ignores its emitter's rotation: the Quicken clock's emitter turns
       // 90° about X, and with it the clock face lay flat instead of facing the camera.
-      o.quaternion.copy(camera.quaternion).multiply(q1.setFromEuler(e1.set(rot.x, rot.y, rot.z, def.order)));
+      o.quaternion.copy(facing).multiply(q1.setFromEuler(e1.set(rot.x, rot.y, rot.z, def.order)));
     } else {
       o.quaternion.copy(q2);
       // UNVERIFIED: on a model's emit points these face the emitter's centre instead of the camera
@@ -1011,15 +1028,15 @@ export class Effect {
         o.quaternion.premultiply(q1.setFromAxisAngle(UP, Math.atan2(v8.x, v8.z)));
       }
       o.quaternion.multiply(q1.setFromEuler(e1.set(rot.x, rot.y, rot.z, def.order)));
-      if (def.base && !pt.emitter.binder?.lens) o.quaternion.multiply(def.base);
+      if (def.base && !pt.emitter.lens) o.quaternion.multiply(def.base);
     }
     // A decal ring's WID isn't read yet.
     if (def.kind === Kind.DecalRing) o.scale.set(scale.x, 1, scale.x);
     // A unit quad spans 1 m: a waymark letter stands about 1.6 m tall in game.
     else o.scale.copy(scale);
-    if (pt.scaled || pt.emitter.binder?.lens) o.scale.multiply(v6);
+    if (pt.scaled || pt.emitter.lens) o.scale.multiply(v6);
     else o.scale.multiply(this.ownerScale).multiplyScalar(pt.emitter.size);
-    if (pt.soft) pt.soft.value = def.kind === Kind.Model || def.kind === Kind.LightModel || Math.abs(v12.set(0, 0, 1).applyQuaternion(o.getWorldQuaternion(q3)).y) < 0.95 ? 1 : 0;
+    if (pt.soft) pt.soft.value = standsOff(o as THREE.Mesh) ? 1 : 0;
   }
 
   private drawSimple(pt: Particle, world: THREE.Vector3, camera: THREE.Camera, scale: THREE.Vector3): void {
@@ -1032,38 +1049,51 @@ export class Effect {
           .multiply(scale).multiply(v6).applyQuaternion(q2).add(world);
         const dir = sd.scatter ? new THREE.Vector3().randomDirection() : new THREE.Vector3(0, 1, 0).applyQuaternion(q2);
         const vel = dir.multiplyScalar((sd.vmin + Math.random() * (sd.vmax - sd.vmin)) * v6.y);
-        sprites.push({ pos, vel, age: 0 });
+        const [low, high] = sd.scaleRandom;
+        sprites.push({
+          pos, vel, age: 0, size: low + Math.random() * (high - low),
+          roll: sd.roll + (Math.random() * 2 - 1) * sd.rollRandom, turn: sd.rollSpeed + (Math.random() * 2 - 1) * sd.rollSpeedRandom,
+          cell: Math.floor(Math.random() * Math.max(1, sd.cellRandom)),
+        });
       }
       pt.nextSprite += sd.interval > 0 ? sd.interval + Math.random() * sd.intervalRandom : Infinity;
     }
     const alpha = mesh.geometry.getAttribute('spriteAlpha') as THREE.InstancedBufferAttribute;
-    const facing = pt.def.flat ? q2 : camera.quaternion;
+    const cells = mesh.geometry.getAttribute('spriteCell') as THREE.InstancedBufferAttribute;
+    const [across, down] = sd.cells;
+    const facing = pt.def.flat ? q2 : pt.emitter.lens ? UPRIGHT : camera.quaternion;
     let n = 0;
     for (let i = 0; i < sprites.length; i++) {
       const sp = sprites[i];
       sp.age += step;
       if (sd.life >= 0 && sp.age > sd.life) continue;
       sp.vel.addScaledVector(sd.gravity, step * v6.y);
+      sp.vel.set(sp.vel.x * sd.drag.x ** step, sp.vel.y * sd.drag.y ** step, sp.vel.z * sd.drag.z ** step);
+      sp.roll += sp.turn * step;
       sp.pos.addScaledVector(sp.vel, step);
-      const t = sd.life > 0 ? Math.min(1, sp.age / sd.life) : 0;
+      const t = sd.life > 0 ? Math.min(1, sp.age / sd.life) ** sd.scaleCurve : 0;
       const c = simpleColor(sd, sp.age, c2);
       // A unit sprite spans 1 m, as a powder particle's quad does. UNVERIFIED: the particle's own
       // scale spreads the sprites' create area instead of sizing them; multiplied in, the fragment
       // of fate's 8→44 scale made its smoke sprites hundreds of metres wide.
-      const sx = (sd.scaleStart[0] + (sd.scaleEnd[0] - sd.scaleStart[0]) * t) * v6.x;
-      const sy = (sd.scaleStart[1] + (sd.scaleEnd[1] - sd.scaleStart[1]) * t) * v6.y;
+      const sx = (sd.scaleStart[0] + (sd.scaleEnd[0] - sd.scaleStart[0]) * t) * v6.x * sp.size;
+      const sy = (sd.scaleStart[1] + (sd.scaleEnd[1] - sd.scaleStart[1]) * t) * v6.y * sp.size;
       v9.set(sx, pt.def.flat ? 1 : sy, pt.def.flat ? sy : 1);
-      m1.compose(sp.pos, facing, v9);
+      q3.copy(facing).multiply(q1.setFromAxisAngle(pt.def.flat ? UP : FORWARD, sp.roll));
+      v10.set(sd.pivot[0] * sx, pt.def.flat ? 0 : sd.pivot[1] * sy, pt.def.flat ? -sd.pivot[1] * sy : 0).applyQuaternion(q3).add(sp.pos);
+      m1.compose(v10, q3, v9);
       mesh.setMatrixAt(n, m1);
       mesh.setColorAt(n, col.setRGB(c.x, c.y, c.z));
       alpha.setX(n, c.w);
+      const cell = (sp.cell + (sd.cellInterval > 0 ? Math.floor(sp.age / sd.cellInterval) : 0)) % (across * down);
+      cells.setXY(n, (cell % across) / across, 1 - (Math.floor(cell / across) + 1) / down);
       sprites[n++] = sp;
     }
     sprites.length = n;
     mesh.count = n;
     mesh.visible = n > 0 && pt.material.opacity > 0;
     if (!mesh.visible) return;
-    for (const a of [mesh.instanceMatrix, mesh.instanceColor, alpha]) {
+    for (const a of [mesh.instanceMatrix, mesh.instanceColor, alpha, cells]) {
       if (!a) continue;
       a.clearUpdateRanges();
       a.addUpdateRange(0, n * a.itemSize);
@@ -1136,13 +1166,16 @@ function withFresnel(material: THREE.MeshBasicMaterial, f: FresnelDef): void {
   material.customProgramCacheKey = () => `${key()}|fresnel`;
 }
 
-// Fades each instanced sprite by its own alpha, on top of whatever patchMap already does.
-function withSpriteAlpha(material: THREE.MeshBasicMaterial): void {
+// Gives each instanced sprite its own alpha and its cell of the texture, on top of whatever
+// patchMap already does.
+function withSprites(material: THREE.MeshBasicMaterial, cells: [number, number]): void {
   const before = material.onBeforeCompile.bind(material);
   const key = material.customProgramCacheKey.bind(material);
   material.onBeforeCompile = (shader, renderer) => {
     before(shader, renderer);
-    shader.vertexShader = `attribute float spriteAlpha;\nvarying float vSpriteAlpha;\n${shader.vertexShader}`
+    shader.uniforms.spriteCells = { value: new THREE.Vector2(1 / cells[0], 1 / cells[1]) };
+    shader.vertexShader = `attribute float spriteAlpha;\nattribute vec2 spriteCell;\nuniform vec2 spriteCells;\nvarying float vSpriteAlpha;\n${shader.vertexShader}`
+      .replace('#include <uv_vertex>', '#include <uv_vertex>\n#ifdef USE_MAP\nvMapUv = (mapTransform * vec3(uv * spriteCells + spriteCell, 1.0)).xy;\n#endif')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSpriteAlpha = spriteAlpha;');
     shader.fragmentShader = `varying float vSpriteAlpha;\n${shader.fragmentShader}`
       .replace('#include <alphatest_fragment>', 'diffuseColor.a *= vSpriteAlpha;\n#include <alphatest_fragment>');
@@ -1153,9 +1186,18 @@ function withSpriteAlpha(material: THREE.MeshBasicMaterial): void {
 // The arena's depth, drawn by the scene before the effects while a soft particle is live.
 export const softDepth = { texture: { value: null as THREE.Texture | null }, size: { value: new THREE.Vector2(1, 1) }, near: { value: 0.1 }, far: { value: 1000 }, ready: { value: 0 } };
 // A soft particle fades over its file's own range (SPFR, metres) in front of the arena behind it.
-// UNVERIFIED: whether the depth offset (DpOf) shifts it. Only planes that stand off the ground, and
-// camera-facing models, fade: lying in the floor, a ground glow would fade away entirely.
+// UNVERIFIED: whether the depth offset (DpOf) shifts it. Only shapes that stand off the ground
+// fade: lying in the floor, a ground glow would fade away entirely.
 const PLANAR = [Kind.Powder, Kind.Windmill, Kind.Quad];
+function standsOff(mesh: THREE.Mesh): boolean {
+  const g = mesh.geometry;
+  if (!g.boundingBox) g.computeBoundingBox();
+  const size = g.boundingBox!.getSize(v11).multiply(mesh.scale);
+  const largest = Math.max(Math.abs(size.x), Math.abs(size.y), Math.abs(size.z));
+  let height = 0;
+  for (const axis of ['x', 'y', 'z'] as const) height += Math.abs(v12.set(0, 0, 0).setComponent('xyz'.indexOf(axis), size[axis]).applyQuaternion(mesh.quaternion).y);
+  return height > 0.3 * largest;
+}
 function withSoftFade(material: THREE.MeshBasicMaterial, on: { value: number }, range: number): void {
   const before = material.onBeforeCompile.bind(material);
   const key = material.customProgramCacheKey.bind(material);
@@ -1194,7 +1236,7 @@ const COLOR_JOIN = ['c.rgb *= m.rgb;', 'c.rgb += m.rgb;', 'c.rgb = max(c.rgb - m
 const ALPHA_JOIN = ['c.a *= m.a;', 'c.a = max(c.a, m.a);', 'c.a = min(c.a, m.a);', ''];
 
 function patchMap(material: THREE.MeshBasicMaterial, def: ParticleDef, map: boolean, masks: { def: MaskDef; texture: THREE.Texture }[], distort: Particle['distort']): void {
-  const toAlpha = (v: string) => `${v}.a = max(max(${v}.r, ${v}.g), ${v}.b);`;
+  const toAlpha = (v: string) => `${v} = vec4(vec3(1.0), max(max(${v}.r, ${v}.g), ${v}.b));`;
   const bent = (slot: number) => (distort && def.distort!.targets[slot] ? ' + bend' : '');
   const edges = [def.border[0] ? 'vMapUv.x < 0.0 || vMapUv.x > 1.0' : '', def.border[1] ? 'vMapUv.y < 0.0 || vMapUv.y > 1.0' : ''].filter(Boolean).join(' || ');
   const body = [
@@ -1211,14 +1253,21 @@ function patchMap(material: THREE.MeshBasicMaterial, def: ParticleDef, map: bool
     shader.fragmentShader = `${distort ? 'uniform float bendPower;\n' : ''}${shader.fragmentShader}`
       .replace('#include <map_fragment>', body)
       // The game's targets hold no opacity past 1, and a blend by one would darken what is behind.
-      .replace('#include <opaque_fragment>', 'diffuseColor.a = clamp(diffuseColor.a, 0.0, 1.0);\n#include <opaque_fragment>');
+      .replace('#include <opaque_fragment>', 'diffuseColor.a = clamp(diffuseColor.a, 0.0, 1.0);\n#include <opaque_fragment>')
+      .replace('#include <colorspace_fragment>', '');
     if (distort) shader.uniforms.bendPower = distort.power;
     shader.uniforms.depthOffset = { value: def.depthOffset };
+    shader.uniforms.centerOffset = { value: def.centerOffset };
     // UNVERIFIED: the depth offset read as metres toward the camera, in depth only.
-    shader.vertexShader = `uniform float depthOffset;\n${shader.vertexShader}`
+    shader.vertexShader = `uniform float depthOffset, centerOffset;\n${shader.vertexShader}`
       .replace('#include <project_vertex>', `#include <project_vertex>
-vec4 nearer = projectionMatrix * vec4(mvPosition.xy, min(mvPosition.z + depthOffset, -0.11), 1.0);
-gl_Position.z = nearer.z / nearer.w * gl_Position.w;`);
+vec3 across = modelMatrix[0].xyz;
+#ifdef USE_INSTANCING
+across = mat3(modelMatrix) * instanceMatrix[0].xyz;
+#endif
+vec4 nearer = projectionMatrix * vec4(mvPosition.xy, min(mvPosition.z + depthOffset + centerOffset * length(across), -0.11), 1.0);
+// Behind the camera a corner keeps its own depth, or a floor wider than the view is cut across.
+if (mvPosition.z < -0.11) gl_Position.z = nearer.z / nearer.w * gl_Position.w;`);
     for (const e of extra) {
       shader.uniforms[e.map] = { value: e.texture };
       shader.uniforms[`${e.map}Transform`] = { value: e.texture.matrix };
@@ -1259,14 +1308,19 @@ function simpleOf(t: Tree | undefined): SimpleDef | null {
   if (!t || num(t, 'CCnt') <= 0) return null;
   const bytes = (name: string) => { const b = get<string>(t, name); return b ? Uint8Array.from(atob(b), (c) => c.charCodeAt(0)) : new Uint8Array(); };
   const cols = bytes('Cols'), frms = bytes('Frms');
-  const colors = [0, 1, 2, 3].map((i) => new THREE.Vector4(linear(cols[i * 4] / 255), linear(cols[i * 4 + 1] / 255), linear(cols[i * 4 + 2] / 255), cols[i * 4 + 3] / 255));
+  const colors = [0, 1, 2, 3].map((i) => new THREE.Vector4(cols[i * 4] / 255, cols[i * 4 + 1] / 255, cols[i * 4 + 2] / 255, cols[i * 4 + 3] / 255));
   const frames = [0, 1, 2, 3].map((i) => frms.length >= i * 2 + 2 ? frms[i * 2] | (frms[i * 2 + 1] << 8) : 0);
   return {
     count: num(t, 'CCnt'), perInterval: Math.max(1, num(t, 'CrIC', 1)), interval: num(t, 'CrI'), intervalRandom: num(t, 'CrIR'), life: num(t, 'CrIL', -1),
     area: new THREE.Vector3(num(t, 'CrAX'), num(t, 'CrAY'), num(t, 'CrAZ')), gravity: new THREE.Vector3(num(t, 'CGX'), num(t, 'CGY'), num(t, 'CGZ')),
     scatter: [1, 5].includes(num(t, 'SIDT')),
     scaleStart: [num(t, 'SBX', 1), num(t, 'SBY', 1)], scaleEnd: [num(t, 'SEX', 1), num(t, 'SEY', 1)],
+    scaleCurve: num(t, 'SC', 1), scaleRandom: [num(t, 'SRX0', 1), num(t, 'SRX1', 1)],
     vmin: num(t, 'VMin'), vmax: num(t, 'VMax'),
+    drag: new THREE.Vector3(num(t, 'CAX', 1), num(t, 'CAY', 1), num(t, 'CAZ', 1)),
+    roll: num(t, 'RIZ'), rollSpeed: num(t, 'RAZ'), rollRandom: num(t, 'RBZ'), rollSpeedRandom: num(t, 'RVZ'),
+    pivot: [num(t, 'PvtX'), num(t, 'PvtY')],
+    cells: [Math.max(1, num(t, 'UvCU', 1)), Math.max(1, num(t, 'UvCV', 1))], cellRandom: num(t, 'UvNR'), cellInterval: num(t, 'UvIv'),
     colors: cols.length >= 16 ? colors : [new THREE.Vector4(1, 1, 1, 1)], frames,
   };
 }
@@ -1286,12 +1340,18 @@ function simpleColor(sd: SimpleDef, age: number, out: THREE.Vector4): THREE.Vect
 // cast effect lasts the whole cast bar. UNVERIFIED for effects the game ends by trigger alone.
 function held(def: EmitterDef): boolean { return def.loop[1] > def.loop[0]; }
 
+// Where an emitter is in the world.
+function placeOf(run: EmitterRun, camera: THREE.Camera, out: THREE.Vector3): THREE.Vector3 {
+  out.setFromMatrixPosition(run.matrix);
+  return run.lens ? out.applyMatrix4(camera.matrixWorld) : out;
+}
+
 function loopFrame(age: number, loop: [number, number]): number {
   const [a, b] = loop;
   return b > a && age > b ? a + ((age - a) % (b - a)) : age;
 }
 
-const UP = new THREE.Vector3(0, 1, 0), ONE = new THREE.Vector3(1, 1, 1);
+const UPRIGHT = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0), FORWARD = new THREE.Vector3(0, 0, 1), ONE = new THREE.Vector3(1, 1, 1);
 const v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), v3 = new THREE.Vector3(), v4 = new THREE.Vector3(), v5 = new THREE.Vector3(), v6 = new THREE.Vector3();
 const v7 = new THREE.Vector3(), v8 = new THREE.Vector3(), v12 = new THREE.Vector3();
 const v9 = new THREE.Vector3(), v10 = new THREE.Vector3(), v11 = new THREE.Vector3(), q3 = new THREE.Quaternion();
@@ -1312,6 +1372,9 @@ const c2 = new THREE.Vector4(), col = new THREE.Color(), m1 = new THREE.Matrix4(
 // Loads effect files once and runs every live effect each frame.
 export class VfxSystem {
   readonly group = new THREE.Group();
+  // What hangs before the camera: moved with it once a frame's shake is known, or a shaking camera
+  // would see past the edge of a quad meant to cover the screen.
+  private readonly lens = new THREE.Group();
   private readonly defs = new Map<string, Promise<EffectDef | null>>();
   private readonly live = new Set<Effect>();
   private actions: Record<string, ActionFx> = {};
@@ -1323,6 +1386,8 @@ export class VfxSystem {
   readonly ready: Promise<unknown>; // The lists of which effects belong to what have arrived.
 
   constructor() {
+    this.lens.matrixAutoUpdate = false;
+    this.group.add(this.lens);
     this.ready = Promise.all([
     fetch(`${this.base}vfx/index.json`).then((r) => (r.ok ? r.json() : null)).then((j) => { this.index = j; }).catch(() => {}),
     fetch(`${this.base}vfx/actions.json`).then((r) => (r.ok ? r.json() : null)).then((j) => { if (j) this.actions = j; }).catch(() => {}),
@@ -1371,6 +1436,7 @@ export class VfxSystem {
     const effect = new Effect(def, anchor);
     this.live.add(effect);
     this.group.add(effect.group);
+    this.lens.add(effect.lens);
     return effect;
   }
 
@@ -1408,12 +1474,18 @@ export class VfxSystem {
     return out;
   }
 
+  follow(camera: THREE.Camera): void {
+    camera.updateMatrixWorld();
+    this.lens.matrix.copy(camera.matrixWorld);
+    this.lens.matrixWorldNeedsUpdate = true;
+  }
+
   update(dt: number, camera: THREE.Camera): void {
     for (const e of this.live) {
       e.update(dt, camera);
       const hold = this.oneShots.get(e);
       if (hold !== undefined && (e.idle || (e.age > hold && e.endless) || e.age > ONE_SHOT_LIMIT)) { e.stop(); this.oneShots.delete(e); }
-      if (e.finished) { this.live.delete(e); this.group.remove(e.group); }
+      if (e.finished) { this.live.delete(e); this.group.remove(e.group); this.lens.remove(e.lens); }
     }
   }
 }

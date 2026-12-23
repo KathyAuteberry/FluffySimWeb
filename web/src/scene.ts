@@ -137,8 +137,10 @@ export class SceneView {
     this.renderer = new THREE.WebGLRenderer({ canvas });
     this.renderer.setPixelRatio(window.devicePixelRatio);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.arenaScene.background = new THREE.Color(0x0d1020);
-    this.scene.fog = this.arenaScene.fog = new THREE.Fog(0x0d1020, 60, 160);
+    // Written past the shaders' encoding, so given as the display value it should show as.
+    const night = new THREE.Color().setHex(0x0d1020, THREE.LinearSRGBColorSpace);
+    this.arenaScene.background = night;
+    this.scene.fog = this.arenaScene.fog = new THREE.Fog(night, 60, 160);
     // UNVERIFIED: a faint fill so the arena outside its spotlights is not black.
     const arenaFill = new THREE.HemisphereLight(0xbfd4ff, 0x202030, 0.16);
     const arenaSun = new THREE.DirectionalLight(0xffffff, 0.18);
@@ -455,6 +457,7 @@ export class SceneView {
     this.camera.getWorldDirection(this.cameraLight.target.position).add(this.camera.position);
     const vfx = this.effects.vfx;
     this.camera.position.add(vfx.cameraQuake(this.camera, this.quake));
+    vfx.follow(this.camera);
     this.renderSoftDepth(vfx.wantsDepth());
     this.screen.begin(this.renderer);
     this.renderer.autoClear = true;
@@ -776,6 +779,9 @@ function tintSkies(t: number): void {
 }
 
 function shadeAsGame(material: THREE.Material): THREE.Material {
+  // Seen at a slant, the floor's fine lines blur into bands without it.
+  if (material instanceof THREE.MeshStandardMaterial)
+    for (const t of [material.map, material.emissiveMap, material.normalMap]) if (t) t.anisotropy = 8;
   const data = material.userData as { shader?: string; diffuse?: number[]; emissive?: number[]; color?: number[]; scroll1?: number[] };
   if (!(material instanceof THREE.MeshStandardMaterial) || !data.shader) return material;
   if (data.shader === 'lightshaft.shpk') {
@@ -785,9 +791,12 @@ function shadeAsGame(material: THREE.Material): THREE.Material {
       name: material.name, map: material.map, side: material.side,
       transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, forceSinglePass: true,
       // UNVERIFIED: the glows' strength against the arena lights, tuned by eye against retail.
-      color: new THREE.Color(...rgb(data.color ?? [1, 1, 1])).multiplyScalar(0.35),
+      color: new THREE.Color(...rgb(data.color ?? [1, 1, 1])),
     });
     glow.userData = material.userData;
+    if (glow.map) glow.map.colorSpace = THREE.NoColorSpace;
+    glow.onBeforeCompile = (shader) => { shader.fragmentShader = shader.fragmentShader.replace('#include <colorspace_fragment>', ''); };
+    glow.customProgramCacheKey = () => 'shaft';
     // Additive blending scales by alpha, so the mask as alpha map lights only where both are bright.
     if (mask) {
       mask.colorSpace = THREE.NoColorSpace;

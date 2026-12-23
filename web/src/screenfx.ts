@@ -4,9 +4,17 @@ import type { RadialBlur } from './vfx';
 const vertexShader = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
 const LEVELS = 5;
 
-// The frame's way to the screen. The scene draws into an HDR target in linear light, so effects
-// add up past white as the game's do; then the live radial blur smears it, what is brighter than
-// the threshold glows around itself, and only then is it tone mapped.
+// Lit surfaces leave their shader as display values, through a filmic curve that deepens the darks,
+// because the game mixes its effects in display brightness over the finished surfaces. Effects are
+// display values already and leave this out (see vfx.ts).
+THREE.ShaderChunk.colorspace_fragment = `{
+  vec3 x = max(gl_FragColor.rgb, 0.0);
+  gl_FragColor.rgb = sRGBTransferOETF(vec4(clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0), 1.0)).rgb;
+}`;
+
+// The frame's way to the screen. The scene draws into an HDR target in display values, so effects
+// add up past white as the game's do; then the live radial blur smears it, and what is brighter
+// than the threshold glows around itself.
 //
 // UNVERIFIED readings of the radial blur effector's fields, matched by eye to the game:
 // - radii count half the screen's height from the blur's centre: the blur ramps in from the
@@ -14,9 +22,9 @@ const LEVELS = 5;
 // - length is the share of the way to the centre each pixel's streak reaches;
 // - strength mixes the streak over the sharp frame.
 export class ScreenPipeline {
-  // UNVERIFIED: all matched to game footage of one arena. Saturation and contrast stand in for the
-  // game's own colour grading, which is not extracted.
-  readonly look = { threshold: 1, knee: 0.6, bloom: 0.6, saturation: 1.3, contrast: 1.15, gain: 0.9 };
+  // UNVERIFIED: all matched to game footage of one arena. Saturation, contrast and gain stand in for
+  // the game's own colour grading, which is not extracted.
+  readonly look = { threshold: 1, knee: 0.3, bloom: 0.4, saturation: 1.05, contrast: 1.1, gain: 0.95 };
   private readonly scene = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
   private blurred: THREE.WebGLRenderTarget | null = null;
   private readonly mips = Array.from({ length: LEVELS }, () => new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false }));
@@ -77,10 +85,8 @@ export class ScreenPipeline {
     uniform float strength;
     uniform vec3 grade;
     varying vec2 vUv;
-    // A filmic curve on each channel: it deepens the darks and lets a bright hue burn to white.
-    vec3 filmic(vec3 x) { return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
     void main() {
-      vec3 c = sRGBTransferOETF(vec4(filmic(max(texture2D(tScene, vUv).rgb, 0.0) + strength * texture2D(tBloom, vUv).rgb), 1.0)).rgb;
+      vec3 c = max(texture2D(tScene, vUv).rgb, 0.0) + strength * texture2D(tBloom, vUv).rgb;
       c = max(mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, grade.x), 0.0) * grade.z;
       gl_FragColor = vec4(0.35 * pow(c / 0.35, vec3(grade.y)), 1.0);
     }`);
