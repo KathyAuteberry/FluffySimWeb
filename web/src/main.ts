@@ -30,6 +30,11 @@ const music = new Music();
 const volumeInput = $<HTMLInputElement>('volume');
 const view = new SceneView($<HTMLCanvasElement>('view'), $('overlay'), models);
 const controls = new Controls($('view'));
+if (controls.pinned) {
+  // The game's default field of view, so a pinned recording lines up with one made in game.
+  view.camera.fov = 44.7;
+  view.camera.updateProjectionMatrix();
+}
 const hud = new Hud();
 const extractStatus = $('extract-status');
 async function showExtracted(): Promise<void> {
