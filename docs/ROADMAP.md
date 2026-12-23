@@ -6,7 +6,7 @@
 |---|---|
 | Simulation | FluffySim's own `Game`/`ScenarioSession` in WebAssembly; Mana strat clears with autopilot (seed 7, Succeeded at t≈80.6) |
 | Player | Any seat, drawn with that seat's job model; Standard or Legacy movement at 6 y/s; autopilot, pause, restart, seeds from an on-screen bar; anti-knockback (Arm's Length/Surecast), Rampart and the tank 40% cooldown on 1–3, resolved as FluffySim's UserActions does |
-| Frame rate | 90–170 fps on the dev machine through the whole run: sim step ~1–2 ms (FluffySim's own tick ~0.4 ms), render ~4–7 ms at ~230 draw calls and ~600k triangles |
+| Frame rate | Crystallize Time's heaviest 33 s at 2580×1080 on the dev machine: 8.3 ms a frame typically, 1% above 15.1 ms (34 and 55 ms before the December 2026 work); with FFXIV running too, 10 and 18 ms. The first play after loading still hitches while things load. About 350 draw calls; the graphics card needs 3 ms. `tools/bench` measures it |
 | Asset dump | `tools/Dump` runs all 134 catalog scenarios headless (every strat clears) and lists the assets each one uses |
 | Arena | Real FRU geometry and textures from the territory's LGB/SGB layout. Shared groups follow the content director's map-effect slots (`ContentDirectorManagedSG` maps slot → layout instance), and each slot state shows the pieces a retail capture recorded for it (the P4 floor variant, one model per hourglass state); layers follow the sim's layer holds and their layer sets; a stand-in edge glow at the sim's boundary |
 | Bosses and NPCs | Usurper, Oracle, Gaia, drachen and the rest as skinned models with idle/death animations, the cast loop each cast bar names and each action's release animation |
@@ -26,12 +26,13 @@
   the emissive texture and masks its first, scrolling (UNVERIFIED). The arena draws in its own
   pass, lit by the layout's spotlights over it (`lights.json`; game intensity × 0.4, cone as
   half-angle, no falloff, all UNVERIFIED) and a faint fill, so characters keep their own lights.
-  Lightshaft pieces are additive and unlit at 0.35 of their colour; bg.shpk's emissive colour is
-  not drawn (lit that way the CT floor came out teal). Both tuned by eye against retail
+  Lightshaft pieces are additive, unlit, drawn at their file's own colour and fade by their
+  vertices' opacity; bg.shpk's emissive colour is drawn only through a mask (without one the CT
+  floor came out teal). P4 has a teal fill instead. Tuned by eye against retail
   screenshots: the CT floor's colour between the lines now measures within a few levels of
   retail. Point lights aren't used, and the per-weather environment (`genv_n4gw.envb`, partly
-  decoded) isn't read. Still wrong against the game: the circles don't turn, the hourglasses are
-  dark purple instead of glossy teal, and the scenery doesn't animate (the rings around the arena stand still). Scenery reaches 130 m
+  decoded) isn't read. Still wrong against the game: the circles don't turn, the hourglass
+  glass is an even teal without highlights, and the scenery doesn't animate (the rings around the arena stand still). Scenery reaches 130 m
   from the arena centre. Layout effects are exported and play while their layer or map-effect
   group shows; the ones CT's layer holds are short bursts, likely started by the layout's own
   timelines, which the page doesn't run. The territory's `vfx.lgb` effects play always: one draws
@@ -41,8 +42,7 @@
 - **VFX.** `web/src/vfx.ts` plays AVFX files (`tools/Extract/Vfx.cs` turns them into JSON and PNG):
   tethers, effects attached to characters, status loops, head markers and VFX-sheet ground
   effects. Frame rate (30), blend modes, billboarding, edge modes, quad size and curve
-  interpolation are UNVERIFIED readings of the format; effectors, child emitters and texture
-  palettes are ignored; distortion-map particles are skipped. `vfx.html?path=…&only=…` views one
+  interpolation are UNVERIFIED readings of the format; texture palettes are ignored. `vfx.html?path=…&only=…` views one
   effect. Waymarks and omens play the game's effects (`?waymarkicons`, `?omenshapes` bring back
   the stand-ins). Quad size (1.5 m a unit), decal-ring scale (/60), omen mask shading and the
   texture-coordinate conventions are UNVERIFIED, tuned against game screenshots. Particles and
@@ -72,8 +72,15 @@
 - **Movement feel.** Standard's backpedal speed (40% of run) and keyboard turn rate (180°/s) are
   UNVERIFIED; Standard's optional camera snap-behind isn't modelled; the camera can't be turned
   from the keyboard yet.
-- **Render cost.** Each mesh is its own draw call; the arena could be merged per material if
-  weaker machines fall short of 60 fps.
+- **Render cost.** The processor hands over the draws; the graphics card is idle most of the frame
+  (about 3 ms at 2580×1080). A character is one draw (`models.ts` `joinPieces`), the arena's fixed
+  pieces one per material (`scene.ts` `joinPieces`), and particles of a kind are drawn together
+  wherever that cannot change the picture (`batch.ts`). What is left: about 90 arena draws for
+  pieces map effects switch, and the sim itself.
+- **Sim cost.** The .NET sim runs interpreted. Ahead-of-time compilation needs the `wasm-tools`
+  workload (`sudo dotnet workload install wasm-tools`, then `RunAOTCompilation` in
+  `FluffySim.Web.Sim.csproj`); untried. Moving the sim to a worker would also take its spikes off
+  the drawing thread.
 - **Dump coverage.** It records what the sim tells the client. What the client derives on its own
   (an action's animation timeline and its VFX, a status's loop VFX, ModelChara files) has to be
   resolved from sheets by the extractor; only BNpc models, party jobs, the arena and icons are so far.

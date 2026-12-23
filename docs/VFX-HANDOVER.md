@@ -12,14 +12,16 @@ is FRU P4 Crystallize Time. The effect renderer is `web/src/vfx.ts` (AVFX partic
 **Goal:** make each effect match the game in shape, size, colour and intensity, frame by frame,
 against a reference recording.
 
-**Reference.** The owner will record the same fight twice from the same camera:
-1. in game, with the FluffySim Dalamud plugin, which plays the real game effects;
-2. in this web build, at `?autostart&autopilot&seed=<N>` with the same seed.
+**Reference.** `2026-12-23 16-03-29.mp4` in the owner's video folder: 2580×1080 at 60 fps, seed 1,
+recorded in game with `/fluffysim replay Crystallize Time seed=1 pose=100,35.4,135.4,100,0,103` at
+a field of view of 44.7°. Sim time = video time − 8.45 s. The page shows the same framing with
+`?autostart&autopilot&seed=1&pose=100,35.4,135.4,100,0,103`. Both bosses vanish at Akh Morn in it:
+that came from the replay's parked camera and is fixed in FluffySim, so it is not something to copy. The game's waymark letters come from a font mod.
 
-The recordings sit in a folder the owner names. Extract frames with
-`ffmpeg -i <video> -vf fps=2 <scratch>/frames/%04d.png`, pair them by sim time (the web build
-shows `t=` top right; line the two up on the Crystallize Time cast bar), and compare pair by
-pair. Every difference gets traced to one effect and one particle before anything changes.
+Compare moment by moment: `node tools/bench/bench.mjs --runs 0 --shots 5,12.3 --size 2580x1080
+--query pose=… --label new --out <dir>` saves the page's frames, and `node tools/bench/pair.mjs
+--video <file> --offset 8.45 --at 5,12.3 --out pairs.png <dir>/new` lays them beside the game's.
+Every difference gets traced to one effect and one particle before anything changes.
 
 **Tools in the page:**
 - `__fsw.view.effects` (`.live` map of running effects, `.vfx` the VfxSystem with `oneShot`, `spawn`)
@@ -46,7 +48,45 @@ combine flags `TCCT`/`TCAT`, `Data`) reads `web/public/assets/vfx/**/<name>.json
 | 29.2 | `m0640_returnmark_c0v` | Return marker |
 | 32.3+ | `n4gw_b_g14_c0v` | rising water |
 
+**How the picture is put together** (tested against the recording; keep these):
+- Effects mix in display values, not linear light. Lit surfaces leave their shader through a filmic
+  curve already encoded (`screenfx.ts` replaces three.js's encoding step), and effects, sky and light
+  shafts are drawn over them with their files' raw values. Nine floor, sky and effect samples all
+  fitted display-space mixing better than linear. The target is half-float, so overlapping glows pass
+  white and bloom from there.
+- Particles spawn in file order: base layers first, glows over them.
+- A model's V runs down the texture (`0.5 − v`). Upside down, the release's inverting sphere, the
+  Maelstrom's ring and the ice storms all came out wrong.
+- A particle bound to the camera (binder type `lens`) lives in camera space and moves with a quake.
+- Draw mode 5 (Reverse) inverts what is behind it: the orange floor and violet sky at t≈12.3.
+- `bC2A` makes a texture white with its brightness as opacity.
+- A `CnOf` of 0.5 brings a powder half its size nearer the camera, so floors don't cut it.
+- Simple-animation sprites read their sheet cells, drag, random size, roll and pivot.
+- The depth offset is not applied behind the camera, where it cut floor-wide planes across.
+- An emitter's child emitter items (`ItEm`) begin with a repeat of its particle items, in all ten
+  emitters of the extracted effects that have both. Read as children, they made emitters start
+  themselves again and again, each time larger: the screen went white at t≈56.8.
+- Particles of a kind are drawn together (`batch.ts`) only where nothing drawn between them overlaps
+  them on screen, or both add or both screen, so the picture stays that of drawing each in turn.
+- Light shafts fade by their vertices' opacity (`COLOR_0`, exported for `lightshaft.shpk` only).
+
 **Known gaps:**
+- Against the recording, by how much a player notices:
+  - the rim's stone is grey between its lightning, the game's is deep blue; what tints it is unknown
+  - the floor's line grid runs straight in the game and diagonally in ours, probably a second
+    texture-coordinate set blended in by vertex colour, which the extractor drops
+  - the Maelstrom's burst at t≈25.5 is a white column over the north half; the game shows two small
+    white balls
+  - the ice burst at t≈56.5 (`m0640_sp024_c0v` particle 6, 7–13 m smoke sprites under scales 2 × 2.2)
+    is a solid white cloud, the game's a faint haze; the shards also last longer than the game's
+  - the exaline walls: at t≈38 ours shows a gold wall mid-arena the game doesn't, at t≈45 the wall
+    at the arena's near edge is much fainter than the game's
+  - the coloured glow below the arena disappears after t≈63.5; the game keeps it
+  - the rings and clock faces round the arena don't turn or change; the sky lacks its faint grid
+  - Spell-in-Waiting markers are red-orange, the game's gold
+  - line telegraphs lack the game's bright red-orange edges
+  - hourglass glass is an even teal (UNVERIFIED stand-in); the game's has moving highlights
+  - the release's white-out (t≈11.7) is a flat grey-lilac at the screen's edges, the game's brighter
 - Unread or guessed fields, each marked UNVERIFIED in `vfx.ts`:
   - texture combine types: a plain model's colour texture with `TCCT` 1 adds (the Quicken
     clock's white hands); on quads and light models it still multiplies, since adding there lit
@@ -58,8 +98,6 @@ combine flags `TCCT`/`TCAT`, `Data`) reads `web/public/assets/vfx/**/<name>.json
   - fresnel `FrC` read as an exponent
   - a powder's simple-animation sprites ignore the particle scale, which spreads their area
   - binder carry-over (`COF`)
-- No bloom: the game's additive effects glow past white, ours clamp. Tethers read dimmer than in
-  game. Turning off tone mapping alone made no visible difference.
 - Quicken/Slow clocks: the hands now show as long white needles. The faces are paler and more
   see-through than the game's, and the tether through them is a faint line where the game draws a
   bright wavy white one.
@@ -79,17 +117,17 @@ combine flags `TCCT`/`TCAT`, `Data`) reads `web/public/assets/vfx/**/<name>.json
   radius, curved by gradation; length the share of the way to the centre a streak reaches;
   fade by the camera's distance for both fade base points; an effector lasts its timeline item's
   window. Onsets land within about 0.1 s of the game at t≈12 and 17; at t≈25.9 ours peaks some
-  0.4 s before the game's. The white wash that goes with the blurs is still the missing bloom.
+  0.4 s before the game's.
 - Hourglass glow: `bg.shpk`/`bguvscroll.shpk` materials with an emissive colour glow through
   their `_s` texture's alpha, exported as the glb's emissive map when it covers under a quarter of
   the texture (the floors' masks cover most of theirs and turned them white). The HDR colour is
-  scaled to keep its hue. Frames match the game's purple-blue; bodies still lack the game's
-  reflections.
+  scaled to keep its hue. The glass (`bguvscroll.shpk`) scrolls a second layer that is not
+  extracted, so it is drawn as an even see-through teal.
 - Sky: the space dome (`n4gw_a3_spa01a`, no diffuse, emissive 1) is drawn self-lit, its grey
   clouds tinted by a pulse every 2 s from t≈1.75 through green, cyan, blue, magenta, red and
   yellow, fading between pulses, and dark blue before the first and after t≈63.5. All of it was
   read off the recording.
-  The grid lines over the game's sky are missing, and what drives the colour (the weather's
+  What drives the colour (the weather's
   environment set) is not extracted: the territory has no `.envb` beside its level.
 - Exalines: the omen's chevrons come from a child emitter on a model's emit points, which the
   page now runs. Ours sit nearer one edge of the strip than the game's centre row, and the
@@ -140,11 +178,6 @@ combine flags `TCCT`/`TCAT`, `Data`) reads `web/public/assets/vfx/**/<name>.json
   donut after a dragon head's pop (helpers on the pop spots, t≈25.9, `n4gc_b_g12t0k1`) binds to
   the player who hugged the head and had followed them; in game it stays on the ground. Hit
   timelines still follow their target, with no evidence either way.
-- Matching method: the in-app browser throttles a covered window to a few frames a second. Drive
-  `main.ts`'s loop by hand instead: hold its `requestAnimationFrame` callbacks, call them with a
-  clock advanced 1/30 s each, pin `view.clock.getDelta` to 1/30, and yield to the event loop every
-  couple of frames so effect files still load on time. Pair shots with the game recording at
-  game time = video − 4.45 s, with the camera pinned on the arena centre.
 - The Maelstrom burst's pale column is particle 7: a screen-facing model (model 1, an ellipsoid
   shell) scaled 15 × 15 × 30 with its 40° X tilt applied after it turns to the camera, so its
   long depth axis stands up on screen. Negating the tilt or turning the model about Y before

@@ -1026,6 +1026,26 @@
     "file": "shots/2026-12-17-001.webp",
     "time": "2026-12-17T10:00:00.000Z",
     "caption": "The Maelstrom's burst now lands with its radial blur at t≈24.1, as in the game, instead of a second later: a step in an emitter's create count takes its new value at once."
+   },
+   {
+    "file": "shots/2026-12-24-001.webp",
+    "time": "2026-12-24T01:01:00.000Z",
+    "caption": "Effects now mix the way the game's do and glow past white: the ice storms are pale swirls with see-through gaps instead of grey discs."
+   },
+   {
+    "file": "shots/2026-12-24-002.webp",
+    "time": "2026-12-24T01:02:00.000Z",
+    "caption": "The arena in its last phase colours: floor lightning in blue-teal, hourglasses you can see through and a sky that no longer ends in a hard edge."
+   },
+   {
+    "file": "shots/2026-12-24-003.webp",
+    "time": "2026-12-24T01:03:00.000Z",
+    "caption": "The Usurper's ice covers the floor as in the game; the effect no longer starts itself over and over until the screen is white."
+   },
+   {
+    "file": "shots/2026-12-24-004.webp",
+    "time": "2026-12-24T01:04:00.000Z",
+    "caption": "The release inverts what is behind it: an orange floor under a violet sky, as in the game."
    }
   ]
  }
