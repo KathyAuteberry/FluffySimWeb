@@ -925,9 +925,9 @@ export class Effect {
     const material = new THREE.MeshBasicMaterial({
       map, transparent: true, depthWrite: false, depthTest: def.depthTest,
       side: def.kind === Kind.Model || def.kind === Kind.LightModel ? def.side : THREE.DoubleSide, fog: false,
-      // three.js draws a see-through double-sided mesh twice, back faces first, and looks its shader
-      // up again both times. Only a solid shape blended by alpha shows the difference.
-      forceSinglePass: def.drawMode !== DrawMode.Blend || (def.kind !== Kind.Model && def.kind !== Kind.LightModel),
+      // As the game draws it: three.js would draw a see-through double-sided shape twice, back
+      // faces first, and look its shader up again both times.
+      forceSinglePass: true,
       vertexColors: def.kind === Kind.Model || def.kind === Kind.LightModel || def.kind === Kind.Disc,
     });
     setBlend(material, def.drawMode);

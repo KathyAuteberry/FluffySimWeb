@@ -106,6 +106,8 @@ export class SceneView {
   // The arena draws first in a scene of its own, lit by its layout's lights, because three.js
   // lights reach every object and FFXIV lights characters apart from the background.
   private readonly arenaScene = new THREE.Scene();
+  // UNVERIFIED: a faint fill so the arena outside its spotlights is not black.
+  private readonly arenaFill = new THREE.HemisphereLight(0xbfd4ff, 0x202030, 0.16);
   private readonly cameraLight = new THREE.DirectionalLight(0xffffff, 1.5);
   readonly camera = new THREE.PerspectiveCamera(50, 1, 0.1, 2000);
   private readonly actors = new Map<number, ActorView>();
@@ -141,11 +143,9 @@ export class SceneView {
     const night = new THREE.Color().setHex(0x0d1020, THREE.LinearSRGBColorSpace);
     this.arenaScene.background = night;
     this.scene.fog = this.arenaScene.fog = new THREE.Fog(night, 60, 160);
-    // UNVERIFIED: a faint fill so the arena outside its spotlights is not black.
-    const arenaFill = new THREE.HemisphereLight(0xbfd4ff, 0x202030, 0.16);
     const arenaSun = new THREE.DirectionalLight(0xffffff, 0.18);
     arenaSun.position.set(30, 60, 20);
-    this.arenaScene.add(arenaFill, arenaSun);
+    this.arenaScene.add(this.arenaFill, arenaSun);
     // Nothing in the arena moves: its thousands of nodes are placed once, when it loads.
     this.arenaScene.matrixWorldAutoUpdate = false;
     this.arenaScene.updateMatrixWorld(true);
@@ -282,6 +282,9 @@ export class SceneView {
   setArenaState(phase: string | undefined, layers: [number, boolean][], mapEffects: Map<number, number>, version: number): void {
     const key = `${phase}|${JSON.stringify(layers)}|${version}`;
     this.arenaPhase = phase;
+    // UNVERIFIED: Crystallize Time's floor sits in a teal gloom; read off one recording.
+    if (phase === 'P4') { this.arenaFill.color.setHex(0x1878d8); this.arenaFill.groundColor.setHex(0x1878d8); this.arenaFill.intensity = 1.6; }
+    else { this.arenaFill.color.setHex(0xbfd4ff); this.arenaFill.groundColor.setHex(0x202030); this.arenaFill.intensity = 0.16; }
     if (key === this.arenaState) return;
     this.arenaState = key;
     this.heldLayers = new Map(layers);
@@ -790,12 +793,17 @@ function shadeAsGame(material: THREE.Material): THREE.Material {
     const glow = new THREE.MeshBasicMaterial({
       name: material.name, map: material.map, side: material.side,
       transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, forceSinglePass: true,
-      // UNVERIFIED: the glows' strength against the arena lights, tuned by eye against retail.
+      vertexColors: material.vertexColors,
       color: new THREE.Color(...rgb(data.color ?? [1, 1, 1])),
     });
     glow.userData = material.userData;
     if (glow.map) glow.map.colorSpace = THREE.NoColorSpace;
-    glow.onBeforeCompile = (shader) => { shader.fragmentShader = shader.fragmentShader.replace('#include <colorspace_fragment>', ''); };
+    glow.onBeforeCompile = (shader) => {
+      // A piece fades out by its vertices' opacity. Their colour is a flat grey, or black on
+      // pieces the game does show, so it cannot be a tint.
+      shader.fragmentShader = shader.fragmentShader.replace('#include <colorspace_fragment>', '')
+        .replace('#include <color_fragment>', '#ifdef USE_COLOR_ALPHA\ndiffuseColor.a *= vColor.a;\n#endif');
+    };
     glow.customProgramCacheKey = () => 'shaft';
     // Additive blending scales by alpha, so the mask as alpha map lights only where both are bright.
     if (mask) {
@@ -831,6 +839,14 @@ function shadeAsGame(material: THREE.Material): THREE.Material {
     // it is scaled to keep its hue. UNVERIFIED: full brightness at the brightest channel.
     const glow = new THREE.Color(...rgb(data.emissive));
     material.emissive.copy(glow).multiplyScalar(1 / Math.max(1, glow.r, glow.g, glow.b));
+    if (data.shader === 'bguvscroll.shpk') {
+      // UNVERIFIED: a second layer scrolls over the mask (an hourglass's sand), which is not
+      // extracted: an even, see-through glow comes closest to retail.
+      material.emissiveMap = null;
+      material.emissive.multiplyScalar(0.16);
+      material.transparent = true;
+      material.opacity = 0.65;
+    }
   } else material.emissive.setRGB(0, 0, 0);
   return material;
 }
