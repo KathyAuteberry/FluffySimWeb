@@ -70,8 +70,22 @@ export class ModelLibrary {
     if (!gltf) return null;
     const object = cloneSkinned(gltf.scene);
     object.traverse((o) => { o.frustumCulled = false; });
+    shareSkeletons(object);
     return { object, clips: gltf.animations };
   }
+}
+
+// Cloning gives every mesh its own copy of the one skeleton, and each copy uploads its bones again
+// every frame.
+function shareSkeletons(object: THREE.Object3D): void {
+  const kept: THREE.Skeleton[] = [];
+  object.traverse((o) => {
+    const mesh = o as THREE.SkinnedMesh;
+    if (!mesh.isSkinnedMesh) return;
+    const s = mesh.skeleton;
+    const same = kept.find((k) => k.bones.length === s.bones.length && k.bones.every((b, i) => b === s.bones[i] && k.boneInverses[i].equals(s.boneInverses[i])));
+    if (same) mesh.skeleton = same; else kept.push(s);
+  });
 }
 
 // Face pieces whose shaders don't draw a surface of their own: face paint shows only when the
