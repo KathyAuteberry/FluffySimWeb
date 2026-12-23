@@ -354,6 +354,7 @@ class EffectDef {
         // An item may replace its particle's own lifetime; the particle's curves keep their frames.
         life: num(g, 'bOvr') !== 0 ? num(g, 'OvrV') : -1, lifeRandom: num(g, 'OvrR'),
       }));
+      const particles = items('ItPr');
       return {
         kind: num(e, 'EVT'),
         order: eulerOrder(num(e, 'ROT', 2)),
@@ -363,7 +364,8 @@ class EffectDef {
         count: Curve.of(get(e, 'CrC')), interval: Curve.of(get(e, 'CrI')),
         pos: new Vec3Curve(get(e, 'Pos'), 0), rot: new Vec3Curve(get(e, 'Rot'), 0), scl: new Vec3Curve(get(e, 'Scl'), 1),
         radius: Curve.of(get(data, 'Rads')) ?? Curve.of(get(data, 'Rad')), length: Curve.of(get(data, 'Len')), model: num(data, 'MdNo', -1),
-        particles: items('ItPr'), emitters: items('ItEm'), effector: num(e, 'EfNo', -1),
+        // The emitter items come after a repeat of the particle items.
+        particles, emitters: items('ItEm').slice(particles.length), effector: num(e, 'EfNo', -1),
       };
     });
     this.particles = all<Tree>(root, 'Ptcl').map((p) => {
