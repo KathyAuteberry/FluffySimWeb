@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { canJoin, farFirst, ParticleBatch, type Seen } from './batch';
 
 // The game's AVFX effects, from the chunk trees tools/Extract writes (assets/vfx/**.json).
 // A scheduler starts timelines; a timeline runs emitters over a frame window; an emitter spawns
@@ -184,6 +185,7 @@ interface DistortDef { texture: number; uvSet: number; wrap: [THREE.Wrapping, TH
 interface FresnelDef { power: number; begin: number[]; end: number[] }
 
 interface ParticleDef {
+  batches: ParticleBatch[]; // Made as needed, and kept.
   kind: number;
   disc: DiscDef | null;
   fresnel: FresnelDef | null;
@@ -374,7 +376,7 @@ class EffectDef {
         kind: num(p, 'PrVT'),
         disc: num(p, 'PrVT') === Kind.Disc ? discOf(data) : null,
         fresnel: num(p, 'PrVT') === Kind.Model && num(data, 'FrsT') !== 0 ? fresnelOf(data) : null,
-        additive: rmt !== 0,
+        batches: [], additive: rmt !== 0,
         drawMode: rmt,
         // Rotation bases: 5 screen, 6 camera, 7 move-direction and 9 tree billboards face the
         // camera; 4 and 8 turn only about Y (see draw); the rest follow the world.
@@ -541,7 +543,15 @@ interface Particle {
   scaled: boolean;
   soft: { value: number } | null;
   distort: { texture: THREE.Texture; power: { value: number } } | null;
+  joined: boolean; // Drawn this frame by a batch instead of its own mesh.
+  middle: THREE.Vector3; reach: number; // The sphere its sprites fill.
+  seen: Drawn | null;
 }
+
+interface Drawn extends Seen { particle: Particle; effect: Effect }
+const STRIPS = [Kind.Polyline, Kind.Laser, Kind.Line];
+// Glows add up the same in any order, and so do screens.
+function commutes(a: number, b: number): boolean { return a === b && (a === DrawMode.Add || a === DrawMode.Screen); }
 
 interface EmitterRun {
   def: EmitterDef;
@@ -826,7 +836,7 @@ export class Effect {
   }
 
   wantsDepth(): boolean {
-    return this.particles.some((p) => p.soft?.value && p.object.visible);
+    return this.particles.some((p) => p.soft?.value && (p.object.visible || p.joined));
   }
 
   // Adds this effect's camera shake to `out`: full inside the inner radius, gone past the outer.
@@ -893,7 +903,9 @@ export class Effect {
       for (const particle of this.def.particles) this.spawn(particle, run, 0, undefined, item);
     }
     this.group.userData.textures = this.particles.flatMap((p) => [...p.masks.map((m) => m.texture), ...(p.distort ? [p.distort.texture] : [])]);
-    return { group: this.group, dispose: () => { for (const p of this.particles) this.discard(p); } };
+    const batches = this.def.particles.filter((d) => !d.simple && !STRIPS.includes(d.kind)).map((d) => this.batch(d, 0).mesh).filter((m) => !m.parent);
+    for (const m of batches) this.group.add(m);
+    return { group: this.group, dispose: () => { for (const p of this.particles) this.discard(p); for (const m of batches) m.removeFromParent(); } };
   }
 
   // The image stays on the GPU for the next particle that samples it.
@@ -914,6 +926,34 @@ export class Effect {
       const v = this.def.modelVertices[run.def.model];
       if (v?.length) { const i = Math.floor(Math.random() * (v.length / 3)) * 3; origin.set(v[i], v[i + 1], v[i + 2]); }
     }
+    const { object, material, masks, distort, soft } = this.look(def);
+    object.matrixAutoUpdate = false;
+    const group = run.lens ? this.lens : this.group;
+    group.add(object);
+    const life = item.life >= 0 ? item.life + item.lifeRandom * Math.random() : def.life >= 0 ? def.life + def.lifeRandom * Math.random() : -1;
+    let spriteMesh: THREE.InstancedMesh | undefined;
+    if (def.simple) {
+      const geometry = (def.flat ? flat : quad).clone();
+      const alpha = new THREE.InstancedBufferAttribute(new Float32Array(def.simple.count), 1);
+      alpha.setUsage(THREE.DynamicDrawUsage);
+      geometry.setAttribute('spriteAlpha', alpha);
+      const cell = new THREE.InstancedBufferAttribute(new Float32Array(def.simple.count * 2), 2);
+      cell.setUsage(THREE.DynamicDrawUsage);
+      geometry.setAttribute('spriteCell', cell);
+      spriteMesh = new THREE.InstancedMesh(geometry, material, def.simple.count);
+      spriteMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      spriteMesh.setColorAt(0, col.setRGB(1, 1, 1));
+      spriteMesh.count = 0;
+      spriteMesh.frustumCulled = false;
+      spriteMesh.renderOrder = def.priority;
+      withSprites(material, def.simple.cells);
+      group.add(spriteMesh);
+    }
+    this.particles.push({ def, age: 0, life, origin, onPoint: point !== undefined, emitter: run, object, material, masks, sprites: def.simple ? [] : undefined, spriteMesh, nextSprite: 0, scaled: item.scaled, soft, distort, joined: false, middle: new THREE.Vector3(), reach: 0, seen: null });
+  }
+
+  // A particle's mesh and shader.
+  private look(def: ParticleDef) {
     const map = this.def.texture(def.texture);
     if (map) { map.wrapS = def.wrap[0]; map.wrapT = def.wrap[1]; }
     const masks = def.masks.map((m) => ({ def: m, texture: this.def.texture(m.texture) }))
@@ -937,28 +977,42 @@ export class Effect {
     const soft = def.soft && !def.simple && (PLANAR.includes(def.kind) || def.kind === Kind.Model || def.kind === Kind.LightModel) ? { value: 0 } : null;
     if (soft) withSoftFade(material, soft, this.def.softRange);
     object.renderOrder = def.priority; // Higher draw priority draws later, over the rest.
-    const group = run.lens ? this.lens : this.group;
-    group.add(object);
-    const life = item.life >= 0 ? item.life + item.lifeRandom * Math.random() : def.life >= 0 ? def.life + def.lifeRandom * Math.random() : -1;
-    let spriteMesh: THREE.InstancedMesh | undefined;
-    if (def.simple) {
-      const geometry = (def.flat ? flat : quad).clone();
-      const alpha = new THREE.InstancedBufferAttribute(new Float32Array(def.simple.count), 1);
-      alpha.setUsage(THREE.DynamicDrawUsage);
-      geometry.setAttribute('spriteAlpha', alpha);
-      const cell = new THREE.InstancedBufferAttribute(new Float32Array(def.simple.count * 2), 2);
-      cell.setUsage(THREE.DynamicDrawUsage);
-      geometry.setAttribute('spriteCell', cell);
-      spriteMesh = new THREE.InstancedMesh(geometry, material, def.simple.count);
-      spriteMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-      spriteMesh.setColorAt(0, col.setRGB(1, 1, 1));
-      spriteMesh.count = 0;
-      spriteMesh.frustumCulled = false;
-      spriteMesh.renderOrder = def.priority;
-      withSprites(material, def.simple.cells);
-      group.add(spriteMesh);
+    return { object, material, masks, distort, soft };
+  }
+
+  // The kind's nth batch: more than one when other particles have to be drawn in between.
+  batch(def: ParticleDef, n: number): ParticleBatch {
+    if (def.batches[n]) return def.batches[n];
+    const { object, material, masks, distort } = this.look(def);
+    material.userData.normals = !!def.fresnel;
+    return def.batches[n] = new ParticleBatch((object as THREE.Mesh).geometry, material,
+      [...(material.map ? ['vMapUv'] : []), ...masks.map((_, i) => `vMask${i}Uv`), ...(distort ? ['vBendUv'] : [])]);
+  }
+
+  // Lists the particles showing now, with where the camera sees each.
+  see(view: THREE.Matrix4, out: Drawn[]): void {
+    for (const pt of this.particles) {
+      pt.joined = false;
+      pt.object.matrixWorldAutoUpdate = true;
+      const o = (pt.spriteMesh ?? pt.object) as THREE.Mesh;
+      if (!o.visible) continue;
+      if (pt.sprites) v1.copy(pt.middle);
+      else {
+        const g = o.geometry;
+        if (!g.boundingSphere) g.computeBoundingSphere();
+        o.updateMatrix();
+        v1.copy(g.boundingSphere!.center).applyMatrix4(o.matrix);
+        pt.reach = g.boundingSphere!.radius * Math.max(Math.abs(o.scale.x), Math.abs(o.scale.y), Math.abs(o.scale.z));
+      }
+      if (!pt.emitter.lens) v1.applyMatrix4(view);
+      const seen = pt.seen ??= { order: pt.def.priority, depth: 0, x: 0, y: 0, reach: 0, mode: pt.def.drawMode, batch: -1, particle: pt, effect: this };
+      const depth = seen.depth = -v1.z, near = depth - pt.reach;
+      seen.batch = -1;
+      seen.x = v1.x / depth; seen.y = v1.y / depth;
+      // Wide of the sphere's true outline; one that reaches the camera covers everything.
+      seen.reach = near > 0.1 ? pt.reach / near * (1 + Math.hypot(seen.x, seen.y)) : Infinity;
+      out.push(seen);
     }
-    this.particles.push({ def, age: 0, life, origin, onPoint: point !== undefined, emitter: run, object, material, masks, sprites: def.simple ? [] : undefined, spriteMesh, nextSprite: 0, scaled: item.scaled, soft, distort });
   }
 
   private makeObject(def: ParticleDef, material: THREE.MeshBasicMaterial): THREE.Object3D {
@@ -1063,6 +1117,8 @@ export class Effect {
     const [across, down] = sd.cells;
     const facing = pt.def.flat ? q2 : pt.emitter.lens ? UPRIGHT : camera.quaternion;
     let n = 0;
+    pt.middle.copy(world);
+    pt.reach = 0;
     for (let i = 0; i < sprites.length; i++) {
       const sp = sprites[i];
       sp.age += step;
@@ -1082,6 +1138,7 @@ export class Effect {
       q3.copy(facing).multiply(q1.setFromAxisAngle(pt.def.flat ? UP : FORWARD, sp.roll));
       v10.set(sd.pivot[0] * sx, pt.def.flat ? 0 : sd.pivot[1] * sy, pt.def.flat ? -sd.pivot[1] * sy : 0).applyQuaternion(q3).add(sp.pos);
       m1.compose(v10, q3, v9);
+      pt.reach = Math.max(pt.reach, v10.distanceTo(pt.middle) + Math.max(Math.abs(sx), Math.abs(sy)));
       mesh.setMatrixAt(n, m1);
       mesh.setColorAt(n, col.setRGB(c.x, c.y, c.z));
       alpha.setX(n, c.w);
@@ -1486,6 +1543,56 @@ export class VfxSystem {
       const hold = this.oneShots.get(e);
       if (hold !== undefined && (e.idle || (e.age > hold && e.endless) || e.age > ONE_SHOT_LIMIT)) { e.stop(); this.oneShots.delete(e); }
       if (e.finished) { this.live.delete(e); this.group.remove(e.group); this.lens.remove(e.lens); }
+    }
+    this.join(camera);
+  }
+
+  private readonly drawn: Drawn[] = [];
+  private batches: ParticleBatch[] = [];
+
+  // Puts everything showing in drawing order, and draws particles of a kind together wherever that
+  // cannot show: a big hit has hundreds, mostly the same few on each of eight players.
+  private join(camera: THREE.Camera): void {
+    for (const b of this.batches) b.mesh.visible = false;
+    this.batches.length = 0;
+    camera.updateMatrixWorld();
+    const drawn = this.drawn;
+    drawn.length = 0;
+    for (const e of this.live) e.see(camera.matrixWorldInverse, drawn);
+    drawn.sort(farFirst);
+    const groups: { first: number; members: Drawn[] }[] = [], open = new Map<ParticleDef, number>();
+    drawn.forEach((d, i) => {
+      const pt = d.particle;
+      // Between whole numbers, so effects keep their place among everything else in the scene.
+      (pt.spriteMesh ?? pt.object).renderOrder = d.order + i * 1e-4;
+      if (pt.sprites || pt.emitter.lens || STRIPS.includes(pt.def.kind)) return;
+      const at = open.get(pt.def);
+      if (at !== undefined) {
+        d.batch = at;
+        if (canJoin(drawn, i, groups[at].first, commutes)) { groups[at].members.push(d); return; }
+      }
+      d.batch = groups.length;
+      open.set(pt.def, d.batch);
+      groups.push({ first: i, members: [d] });
+    });
+    const used = new Map<ParticleDef, number>();
+    for (const { first, members } of groups) {
+      if (members.length < 2) continue;
+      const { effect, particle: { def } } = members[0], n = used.get(def) ?? 0;
+      used.set(def, n + 1);
+      const batch = effect.batch(def, n);
+      if (batch.mesh.parent !== this.group) this.group.add(batch.mesh);
+      batch.begin(def.priority + first * 1e-4);
+      for (const { particle: pt } of members) {
+        const map = pt.material.map;
+        map?.updateMatrix();
+        const textures = [...(map ? [map] : []), ...pt.masks.map((m) => m.texture), ...(pt.distort ? [pt.distort.texture] : [])];
+        batch.add(pt.object.matrix, pt.material.color, pt.material.opacity, textures, pt.soft?.value ?? 0, pt.distort?.power.value ?? 0);
+        pt.object.visible = pt.object.matrixWorldAutoUpdate = false;
+        pt.joined = true;
+      }
+      batch.end();
+      this.batches.push(batch);
     }
   }
 }
