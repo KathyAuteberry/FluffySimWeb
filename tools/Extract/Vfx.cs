@@ -142,15 +142,18 @@ static class Vfx
     private static object Vertices(ReadOnlySpan<byte> s)
     {
         var n = s.Length / 36;
-        var pos = new float[n * 3]; var nrm = new float[n * 3]; var col = new float[n * 4]; var uv = new float[n * 4];
+        var pos = new float[n * 3]; var nrm = new float[n * 3]; var col = new float[n * 4]; var layouts = new float[n * 8];
         for (var i = 0; i < n; i++)
         {
             var v = s[(i * 36)..];
             for (var c = 0; c < 3; c++) pos[i * 3 + c] = R((float)BinaryPrimitives.ReadHalfLittleEndian(v[(c * 2)..]));
             for (var c = 0; c < 3; c++) nrm[i * 3 + c] = R(v[8 + c] / 127.5f - 1);
             for (var c = 0; c < 4; c++) col[i * 4 + c] = R(v[16 + c] / 255f);
-            for (var c = 0; c < 4; c++) uv[i * 4 + c] = R((float)BinaryPrimitives.ReadHalfLittleEndian(v[(20 + c * 2)..]));
+            for (var c = 0; c < 8; c++) layouts[i * 8 + c] = R((float)BinaryPrimitives.ReadHalfLittleEndian(v[(20 + c * 2)..]));
         }
+        // Four texture layouts, one per UV set. Most models repeat the first in all; then the last two go.
+        var plain = Enumerable.Range(0, n * 8).All(i => MathF.Abs(layouts[i] - layouts[i - i % 8 + i % 2]) < 0.01f);
+        var uv = plain ? layouts.Where((_, i) => i % 8 < 4).ToArray() : layouts;
         return new { pos, nrm, col, uv };
     }
 

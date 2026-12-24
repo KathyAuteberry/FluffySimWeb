@@ -264,6 +264,7 @@ interface EmitterDef {
   loop: [number, number];
   count: Curve | null; interval: Curve | null;
   pos: Vec3Curve; rot: Vec3Curve; scl: Vec3Curve;
+  color: ColorCurve | null;
   radius: Curve | null; length: Curve | null; model: number;
   particles: EmitterItem[];
   emitters: EmitterItem[];
@@ -363,6 +364,7 @@ class EffectDef {
         loop: [num(e, 'LpSt'), num(e, 'LpEd')] as [number, number],
         count: Curve.of(get(e, 'CrC')), interval: Curve.of(get(e, 'CrI')),
         pos: new Vec3Curve(get(e, 'Pos'), 0), rot: new Vec3Curve(get(e, 'Rot'), 0), scl: new Vec3Curve(get(e, 'Scl'), 1),
+        color: get(e, 'Col') ? new ColorCurve(get(e, 'Col')) : null,
         radius: Curve.of(get(data, 'Rads')) ?? Curve.of(get(data, 'Rad')), length: Curve.of(get(data, 'Len')), model: num(data, 'MdNo', -1),
         // The emitter items come after a repeat of the particle items.
         particles, emitters: items('ItEm').slice(particles.length), effector: num(e, 'EfNo', -1),
@@ -382,7 +384,8 @@ class EffectDef {
         drawMode: rmt,
         // Rotation bases: 5 screen, 6 camera, 7 move-direction and 9 tree billboards face the
         // camera; 4 and 8 turn only about Y (see draw); the rest follow the world.
-        billboard: [5, 6, 7, 9].includes(rbdt),
+        // A windmill with none faces it too: a Maelstrom's darkening glow surrounds its hourglass from every side.
+        billboard: [5, 6, 7, 9].includes(rbdt) || (rbdt === 10 && num(p, 'PrVT') === Kind.Windmill),
         axisY: rbdt === 4 || rbdt === 8,
         base: num(p, 'PrVT') === Kind.Quad ? QUAD_BASE[rbdt] ?? null : null,
         order: eulerOrder(num(p, 'RoOT', 2)),
@@ -461,10 +464,16 @@ class EffectDef {
       this.modelVertices.push(pos);
       // UNVERIFIED: model UVs are stored about 0 (most span -0.5..0.5); shifted, they map their
       // textures as a decal's unit square does, and clamped gradients stop reading only their edges.
-      const uv = new Float32Array(v.uv.length / 2);
-      for (let i = 0; i < uv.length / 2; i++) { uv[i * 2] = v.uv[i * 4] + 0.5; uv[i * 2 + 1] = 0.5 - v.uv[i * 4 + 1]; }
+      const count = pos.length / 3, stride = v.uv.length / count;
+      const layout = (n: number): Float32Array => {
+        const uv = new Float32Array(count * 2);
+        for (let i = 0; i < count; i++) { uv[i * 2] = v.uv[i * stride + n * 2] + 0.5; uv[i * 2 + 1] = 0.5 - v.uv[i * stride + n * 2 + 1]; }
+        return uv;
+      };
       g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-      g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+      g.setAttribute('uv', new THREE.BufferAttribute(layout(0), 2));
+      // A model whose texture layouts differ carries all four, one for each UV set.
+      if (stride === 8) for (const n of [1, 2, 3]) g.setAttribute(`layout${n}`, new THREE.BufferAttribute(layout(n), 2));
       g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(v.col), 4));
       if (v.nrm?.length) {
         const stride = v.nrm.length / (pos.length / 3), nrm = new Float32Array(pos.length);
@@ -515,6 +524,9 @@ const loader = new THREE.TextureLoader();
 // tools/Extract/Tmb.cs: per action, its cast effect and timeline keys; per timeline, its effects.
 export interface ActionFx { castVfx?: string; cast?: string; release?: string; hit?: string }
 export interface TimelineFx { time: number; duration: number; path: string; origin: number; bind: number; origin2: number; bind2: number; scale: number[]; rotation: number[]; position: number[] }
+// A timeline fading its actor: from `time`, over `frames`, between two visibilities.
+export interface Fade { time: number; frames: number; from: number; to: number }
+function timelinePath(key: string, skeleton: string | null): string { return `chara/action/${key.replace('[SKL_ID]', skeleton ?? '')}.tmb`; }
 const ONE_SHOT_LIMIT = 20;
 
 export interface Anchor {
@@ -974,7 +986,7 @@ export class Effect {
     });
     setBlend(material, def.drawMode);
     const object = this.makeObject(def, material);
-    patchMap(material, def, !!map, masks, distort);
+    patchMap(material, def, !!map, masks, distort, (object as THREE.Mesh).geometry);
     if (def.fresnel && (object as THREE.Mesh).geometry?.getAttribute('normal')) withFresnel(material, def.fresnel);
     const soft = def.soft && !def.simple && (PLANAR.includes(def.kind) || def.kind === Kind.Model || def.kind === Kind.LightModel) ? { value: 0 } : null;
     if (soft) withSoftFade(material, soft, this.def.softRange);
@@ -1037,6 +1049,8 @@ export class Effect {
     const def = pt.def;
     const f = loopFrame(pt.age, def.loop);
     const color = def.color.sample(f, c1);
+    // An emitter's colour runs over its particles as it ages: a moving wall fades out by it.
+    if (pt.emitter.def.color) color.multiply(pt.emitter.def.color.sample(loopFrame(pt.emitter.age, pt.emitter.def.loop), c3));
     pt.material.color.setRGB(color.x, color.y, color.z);
     pt.material.opacity = Math.max(0, color.w);
     const uv = def.uvSets[def.uvSet];
@@ -1294,25 +1308,30 @@ function placeTexture(map: THREE.Texture, uv: UvSet, f: number): void {
 const COLOR_JOIN = ['c.rgb *= m.rgb;', 'c.rgb += m.rgb;', 'c.rgb = max(c.rgb - m.rgb, 0.0);', 'c.rgb = max(c.rgb, m.rgb);', 'c.rgb = min(c.rgb, m.rgb);', ''];
 const ALPHA_JOIN = ['c.a *= m.a;', 'c.a = max(c.a, m.a);', 'c.a = min(c.a, m.a);', ''];
 
-function patchMap(material: THREE.MeshBasicMaterial, def: ParticleDef, map: boolean, masks: { def: MaskDef; texture: THREE.Texture }[], distort: Particle['distort']): void {
+function patchMap(material: THREE.MeshBasicMaterial, def: ParticleDef, map: boolean, masks: { def: MaskDef; texture: THREE.Texture }[], distort: Particle['distort'], geometry: THREE.BufferGeometry | undefined): void {
+  const layout = (set: number) => (geometry?.getAttribute(`layout${set}`) ? `layout${set}` : 'uv');
   const toAlpha = (v: string) => `${v} = vec4(vec3(1.0), max(max(${v}.r, ${v}.g), ${v}.b));`;
   const bent = (slot: number) => (distort && def.distort!.targets[slot] ? ' + bend' : '');
   const edges = [def.border[0] ? 'vMapUv.x < 0.0 || vMapUv.x > 1.0' : '', def.border[1] ? 'vMapUv.y < 0.0 || vMapUv.y > 1.0' : ''].filter(Boolean).join(' || ');
+  // From the first texture that does more than multiply, the joins come after the particle's own
+  // colours: the Maelstrom's core tints one texture black and still shows two glows added to it.
+  const first = masks.findIndex((k) => k.def.color >= 1 && k.def.color <= 4), late = first < 0 ? masks.length : first;
+  const after = masks.slice(late).map((k, i) => (COLOR_JOIN[k.def.color] ?? '').replaceAll('c.rgb', 'diffuseColor.rgb').replaceAll('m.rgb', `late${late + i}`)).join('\n');
   const body = [
     'vec4 c = vec4(1.0), m;',
     distort ? 'vec2 bend = (texture2D(bendMap, vBendUv).rg * 2.0 - 1.0) * bendPower;' : '',
     map ? `c = texture2D(map, vMapUv${bent(0)});` : '',
     map && def.colorToAlpha ? toAlpha('c') : '',
     map && edges ? `if (${edges}) c.a = 0.0;` : '',
-    ...masks.map((k, i) => `m = texture2D(mask${i}, vMask${i}Uv${bent(k.def.slot)}); ${k.def.colorToAlpha ? toAlpha('m') : ''} ${COLOR_JOIN[k.def.color] ?? ''} ${ALPHA_JOIN[k.def.alpha] ?? ''}`),
+    ...masks.map((k, i) => `m = texture2D(mask${i}, vMask${i}Uv${bent(k.def.slot)}); ${k.def.colorToAlpha ? toAlpha('m') : ''} ${i < late ? COLOR_JOIN[k.def.color] ?? '' : `vec3 late${i} = m.rgb;`} ${ALPHA_JOIN[k.def.alpha] ?? ''}`),
     'diffuseColor *= c;',
   ].filter(Boolean).join('\n');
-  const extra = [...masks.map((k, i) => ({ map: `mask${i}`, uv: `vMask${i}Uv`, texture: k.texture })), ...(distort ? [{ map: 'bendMap', uv: 'vBendUv', texture: distort.texture }] : [])];
+  const extra = [...masks.map((k, i) => ({ map: `mask${i}`, uv: `vMask${i}Uv`, texture: k.texture, layout: layout(k.def.uvSet) })), ...(distort ? [{ map: 'bendMap', uv: 'vBendUv', texture: distort.texture, layout: layout(def.distort!.uvSet) }] : [])];
   material.onBeforeCompile = (shader) => {
     shader.fragmentShader = `${distort ? 'uniform float bendPower;\n' : ''}${shader.fragmentShader}`
       .replace('#include <map_fragment>', body)
       // The game's targets hold no opacity past 1, and a blend by one would darken what is behind.
-      .replace('#include <opaque_fragment>', 'diffuseColor.a = clamp(diffuseColor.a, 0.0, 1.0);\n#include <opaque_fragment>')
+      .replace('#include <opaque_fragment>', `${after}\ndiffuseColor.a = clamp(diffuseColor.a, 0.0, 1.0);\n#include <opaque_fragment>`)
       .replace('#include <colorspace_fragment>', '');
     if (distort) shader.uniforms.bendPower = distort.power;
     shader.uniforms.depthOffset = { value: def.depthOffset };
@@ -1327,15 +1346,18 @@ across = mat3(modelMatrix) * instanceMatrix[0].xyz;
 vec4 nearer = projectionMatrix * vec4(mvPosition.xy, min(mvPosition.z + depthOffset + centerOffset * length(across), -0.11), 1.0);
 // Behind the camera a corner keeps its own depth, or a floor wider than the view is cut across.
 if (mvPosition.z < -0.11) gl_Position.z = nearer.z / nearer.w * gl_Position.w;`);
+    const own = layout(def.uvSet), used = [...new Set([map ? own : 'uv', ...extra.map((e) => e.layout)])].filter((l) => l !== 'uv');
+    if (map && own !== 'uv') shader.vertexShader = shader.vertexShader.replace('#include <uv_vertex>', `#include <uv_vertex>\nvMapUv = (mapTransform * vec3(${own}, 1.0)).xy;`);
+    shader.vertexShader = used.map((l) => `attribute vec2 ${l};\n`).join('') + shader.vertexShader;
     for (const e of extra) {
       shader.uniforms[e.map] = { value: e.texture };
       shader.uniforms[`${e.map}Transform`] = { value: e.texture.matrix };
       shader.fragmentShader = `uniform sampler2D ${e.map};\nvarying vec2 ${e.uv};\n${shader.fragmentShader}`;
       shader.vertexShader = `uniform mat3 ${e.map}Transform;\nvarying vec2 ${e.uv};\n${shader.vertexShader}`
-        .replace('#include <uv_vertex>', `#include <uv_vertex>\n${e.uv} = (${e.map}Transform * vec3(uv, 1.0)).xy;`);
+        .replace('#include <uv_vertex>', `#include <uv_vertex>\n${e.uv} = (${e.map}Transform * vec3(${e.layout}, 1.0)).xy;`);
     }
   };
-  material.customProgramCacheKey = () => body;
+  material.customProgramCacheKey = () => [body, after, layout(def.uvSet), ...extra.map((e) => e.layout)].join('\n');
 }
 
 function wraps(t: Tree | undefined, omen: boolean): [THREE.Wrapping, THREE.Wrapping] { return [wrapMode(num(t, 'TBUT'), omen), wrapMode(num(t, 'TBVT'), omen)]; }
@@ -1426,7 +1448,7 @@ const QUAD_BASE: (THREE.Quaternion | null)[] = [
   null,
 ];
 const q1 = new THREE.Quaternion(), q2 = new THREE.Quaternion(), e1 = new THREE.Euler(), c1 = new THREE.Vector4();
-const c2 = new THREE.Vector4(), col = new THREE.Color(), m1 = new THREE.Matrix4(), m2 = new THREE.Matrix4();
+const c2 = new THREE.Vector4(), c3 = new THREE.Vector4(), col = new THREE.Color(), m1 = new THREE.Matrix4(), m2 = new THREE.Matrix4();
 
 // Loads effect files once and runs every live effect each frame.
 export class VfxSystem {
@@ -1438,6 +1460,7 @@ export class VfxSystem {
   private readonly live = new Set<Effect>();
   private actions: Record<string, ActionFx> = {};
   private timelines: Record<string, TimelineFx[]> = {};
+  private played: { played: Record<string, string>; fades: Record<string, Fade[]> } = { played: {}, fades: {} };
   private readonly oneShots = new Map<Effect, number>();
   private index: { channeling: Record<string, { path: string }>; lockon: Record<string, string>; vfx: Record<string, string>; statusLoop: Record<string, string[]> } | null = null;
   private readonly base = `${import.meta.env.BASE_URL}assets/`;
@@ -1451,16 +1474,21 @@ export class VfxSystem {
     fetch(`${this.base}vfx/index.json`).then((r) => (r.ok ? r.json() : null)).then((j) => { this.index = j; }).catch(() => {}),
     fetch(`${this.base}vfx/actions.json`).then((r) => (r.ok ? r.json() : null)).then((j) => { if (j) this.actions = j; }).catch(() => {}),
     fetch(`${this.base}vfx/tmb.json`).then((r) => (r.ok ? r.json() : null)).then((j) => { if (j) this.timelines = j; }).catch(() => {}),
+    fetch(`${this.base}vfx/played.json`).then((r) => (r.ok ? r.json() : null)).then((j) => { if (j) this.played = j; }).catch(() => {}),
     ]);
   }
 
   action(id: number): ActionFx | null { return this.actions[id] ?? null; }
 
   // A timeline key's effect entries, its [SKL_ID] filled with the actor's skeleton.
+  // The timeline a scenario plays by number, and how it fades its actor in or out.
+  playedKey(id: number): string | undefined { return this.played.played[id]; }
+  fades(key: string, skeleton: string | null): Fade[] { return this.played.fades[timelinePath(key, skeleton)] ?? []; }
+
   timeline(key: string | undefined, skeleton: string | null): TimelineFx[] {
     if (!key) return [];
     if (key.includes('[SKL_ID]') && !skeleton) return [];
-    return this.timelines[`chara/action/${key.replace('[SKL_ID]', skeleton ?? '')}.tmb`] ?? [];
+    return this.timelines[timelinePath(key, skeleton)] ?? [];
   }
 
   // An effect that ends by itself: when every part has run out, or after `hold` seconds for one
