@@ -28,6 +28,9 @@ export class PacketClient {
   // Every action resolved since the scene last looked, for their timelines' effects.
   readonly fired: Fired[] = [];
 
+  // Animations a scenario played on an actor by number, for their effects and fades.
+  readonly played: { actor: number; timeline: number }[] = [];
+
   takeActions(actor: number): number[] {
     const list = this.actions.get(actor);
     if (!list) return [];
@@ -36,7 +39,7 @@ export class PacketClient {
   }
   clock = 0;
 
-  reset(): void { this.tethers.clear(); this.lockons.clear(); this.signs.clear(); this.mapEffects.clear(); this.actions.clear(); this.fired.length = 0; this.ground.length = 0; this.mapVersion++; this.talk = null; }
+  reset(): void { this.tethers.clear(); this.lockons.clear(); this.signs.clear(); this.mapEffects.clear(); this.actions.clear(); this.fired.length = 0; this.played.length = 0; this.ground.length = 0; this.mapVersion++; this.talk = null; }
 
   // FluffySim's PacketActor: 1-8 are party seats in PartyRole order, 9 the receiving player,
   // anything above a spawned object's own id.
@@ -92,6 +95,7 @@ export class PacketClient {
       case 0x2F: this.tethers.delete(actor); break;
       case 0x22: this.lockons.set(actor, { id: args[0] ?? 0, until: this.clock + 6 }); break;
       case 0xB7: this.ground.push({ id: args[0] ?? 0, x: dequantize(args[1]), y: dequantize(args[2]), z: dequantize(args[3]), key: ++this.groundKey }); break;
+      case 0x197: this.played.push({ actor, timeline: args[0] ?? 0 }); break;
       case 0x1F6: {
         const sign = args[0] ?? 0;
         if (!argActor || argActor === NO_TARGET) this.signs.delete(sign);

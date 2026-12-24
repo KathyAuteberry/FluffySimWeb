@@ -14,6 +14,9 @@ static class Tmb
 
     public sealed record ActionFx(string? CastVfx, string? Cast, string? Release, string? Hit);
 
+    // A C094 entry: from Time the actor fades over Frames from one visibility to another (0 gone, 1 shown).
+    public sealed record Fade(int Time, int Frames, float From, float To);
+
     public static List<Fx> Read(byte[] d) => Read(d, 0);
 
     // A PAP's animations each carry their own timeline (a TMLB after the Havok data), in the
@@ -54,6 +57,22 @@ static class Tmb
         return list;
     }
 
+    private static List<Fade> Fades(byte[] d)
+    {
+        var list = new List<Fade>();
+        var end = Math.Min(d.Length, BinaryPrimitives.ReadInt32LittleEndian(d.AsSpan(4)));
+        for (var at = 12; at + 8 <= end;)
+        {
+            var size = BinaryPrimitives.ReadInt32LittleEndian(d.AsSpan(at + 4));
+            if (size <= 0) break;
+            if (Encoding.ASCII.GetString(d, at, 4) == "C094" && size >= 0x1C)
+                list.Add(new Fade(BinaryPrimitives.ReadInt16LittleEndian(d.AsSpan(at + 10)), BinaryPrimitives.ReadInt32LittleEndian(d.AsSpan(at + 12)),
+                    BinaryPrimitives.ReadSingleLittleEndian(d.AsSpan(at + 20)), BinaryPrimitives.ReadSingleLittleEndian(d.AsSpan(at + 24))));
+            at += size;
+        }
+        return list;
+    }
+
     private static string Str(byte[] d, int at)
     {
         var e = at;
@@ -69,7 +88,7 @@ static class Tmb
         return Enumerable.Range(0, 3).Select(i => MathF.Round(BinaryPrimitives.ReadSingleLittleEndian(d.AsSpan(item + 8 + off + i * 4)), 4)).ToArray();
     }
 
-    public static IEnumerable<string> Run(GameData game, Options opts, IEnumerable<uint> actions, IEnumerable<string> skeletons)
+    public static IEnumerable<string> Run(GameData game, Options opts, IEnumerable<uint> actions, IEnumerable<uint> timelines, IEnumerable<string> skeletons)
     {
         var sheet = game.GetExcelSheet<Lumina.Excel.Sheets.Action>()!;
         var table = new SortedDictionary<string, ActionFx>();
@@ -85,6 +104,20 @@ static class Tmb
             table[id.ToString()] = fx;
             foreach (var k in new[] { fx.Cast, fx.Release, fx.Hit }) if (k is not null) keys.Add(k);
         }
+        // Timelines a scenario plays on an actor by number: bosses leaving and coming back.
+        var played = new SortedDictionary<string, string>();
+        var fades = new SortedDictionary<string, List<Fade>>();
+        var rows = game.GetExcelSheet<Lumina.Excel.Sheets.ActionTimeline>()!;
+        foreach (var id in timelines)
+        {
+            if (Blank(rows.GetRowOrDefault(id)?.Key.ToString()) is not { } key) continue;
+            foreach (var path in key.Contains("[SKL_ID]") ? skeletons.Select(s => TmbPath(key, s)) : [TmbPath(key, "")])
+            {
+                if (game.GetFile(path) is { } f && Fades(f.Data) is { Count: > 0 } list) fades[path] = list;
+            }
+            played[id.ToString()] = key;
+            keys.Add(key);
+        }
         var files = new SortedDictionary<string, List<Fx>>();
         foreach (var key in keys)
             foreach (var path in key.Contains("[SKL_ID]") ? skeletons.Select(s => TmbPath(key, s)) : [TmbPath(key, "")])
@@ -96,6 +129,7 @@ static class Tmb
         var json = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull };
         File.WriteAllText(Path.Combine(dir, "actions.json"), JsonSerializer.Serialize(table, json));
         File.WriteAllText(Path.Combine(dir, "tmb.json"), JsonSerializer.Serialize(files, json));
+        File.WriteAllText(Path.Combine(dir, "played.json"), JsonSerializer.Serialize(new { played, fades }, json));
         Console.WriteLine($"tmb: {table.Count} actions, {files.Count} timelines with effects");
         return table.Values.Select(v => v.CastVfx).OfType<string>().Concat(files.Values.SelectMany(l => l.Select(x => x.Path))).Where(p => p.EndsWith(".avfx")).Distinct();
     }

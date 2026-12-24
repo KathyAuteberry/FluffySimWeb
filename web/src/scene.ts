@@ -454,7 +454,7 @@ export class SceneView {
       // The player's job and seat are set when a run starts, after the actor first shows up.
       if (view && view.key !== actorKey(a)) { this.removeActor(a.id, view); view = undefined; }
       if (!view) { view = this.createActor(a); this.actors.set(a.id, view); }
-      view.root.visible = !a.hidden;
+      view.root.visible = !a.hidden && this.effects.visibility(a.id) > 0.5;
       const moved = Math.hypot(a.x - view.root.position.x, a.z - view.root.position.z);
       view.speed = dt > 0 ? view.speed * 0.7 + (moved / dt) * 0.3 : view.speed;
       view.root.position.set(a.x, a.y, a.z);
@@ -478,12 +478,13 @@ export class SceneView {
     this.updateLabels(snap, focus, client);
   }
 
-  // Half the height of what the actor shows, remeasured each second while its model loads.
+  // Half the height of what the actor shows, remeasured each second while its model loads. One that
+  // left keeps its last height, so the effects it left with stay up where its body was.
   private bodyHeight(id: number): number {
     const view = this.actors.get(id);
     if (!view) return 0;
     const now = performance.now();
-    if (!view.measured || now - view.measured.at > 1000) {
+    if (!view.measured || (view.root.visible && now - view.measured.at > 1000)) {
       const box = new THREE.Box3();
       view.root.updateWorldMatrix(true, true);
       view.root.traverseVisible((o) => { if ((o as THREE.Mesh).isMesh) box.expandByObject(o, false); });

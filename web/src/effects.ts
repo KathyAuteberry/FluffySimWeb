@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { PacketClient } from './client';
 import type { Actor, Snapshot, Waymark } from './types';
-import { VfxSystem, type Anchor, type Effect } from './vfx';
+import { VfxSystem, type Anchor, type Effect, type Fade } from './vfx';
 import type { AnimFx } from './models';
 
 const WAYMARK_FILES: Record<string, string> = { A: 'a', B: 'b', C: 'c', D: 'd', One: '1', Two: '2', Three: '3', Four: '4' };
@@ -24,10 +24,13 @@ export class SceneEffects {
   private readonly actors = new Map<number, Actor>();
   private frame = 0;
   private clock = 0;
+  private runTime = 0;
   // Actor → the action whose cast effects already started, and when.
   private readonly casting = new Map<number, { action: number; at: number }>();
   // Timeline effects waiting for their frame.
   private readonly queued: { at: number; path: string; anchor: Anchor; hold: number }[] = [];
+  // Actor → the fades of the last timeline a scenario played on it, and when that began.
+  private readonly fading = new Map<number, { fades: Fade[]; at: number }>();
   private readonly lastSeen = new Map<number, THREE.Vector3>();
   // EObj row → the effects its shared group places, relative to the object.
   private eobjEffects = new Map<number, PlacedEffect[]>();
@@ -40,9 +43,24 @@ export class SceneEffects {
       .catch(() => {});
   }
 
+  // How much of an actor its last played timeline leaves showing. What the last fade ends on
+  // stays: a boss that hid is gone until a timeline shows it again. UNVERIFIED: one without
+  // fades (the warp a boss returns with) shows its actor.
+  visibility(id: number): number {
+    const f = this.fading.get(id);
+    if (!f) return 1;
+    const frame = (this.clock - f.at) * 30;
+    let shown = f.fades.length ? f.fades[0].from : 1;
+    for (const k of f.fades) if (frame >= k.time) shown = k.from + (k.to - k.from) * Math.min(1, (frame - k.time) / Math.max(1, k.frames));
+    return shown;
+  }
+
   has(key: string): boolean { return !!this.live.get(key)?.effect; }
 
   update(snap: Snapshot, client: PacketClient | undefined, dt: number, camera: THREE.Camera, waymarks: Waymark[]): void {
+    // A run starting over shows everyone again.
+    if ((snap.t ?? 0) < this.runTime) { this.fading.clear(); this.queued.length = 0; }
+    this.runTime = snap.t ?? 0;
     this.actors.clear();
     for (const a of snap.actors ?? []) this.actors.set(a.id, a);
 
@@ -124,6 +142,12 @@ export class SceneEffects {
       this.queueTimeline(fx.release, f.actor, this.follow(f.actor), goal, f.target ?? f.actor);
       for (const t of f.targets) this.queueTimeline(fx.hit, t, this.follow(t), this.follow(f.actor), f.actor);
     }
+    while (client?.played.length) {
+      const p = client.played.shift()!, key = this.vfx.playedKey(p.timeline);
+      if (!key) continue;
+      this.queueTimeline(key, p.actor, this.follow(p.actor));
+      this.fading.set(p.actor, { fades: this.vfx.fades(key, this.skeleton(p.actor)), at: this.clock });
+    }
     for (let i = this.queued.length - 1; i >= 0; i--) {
       const q = this.queued[i];
       if (q.at > this.clock) continue;
@@ -199,6 +223,7 @@ export class SceneEffects {
   clear(): void {
     this.queued.length = 0;
     this.casting.clear();
+    this.fading.clear();
     for (const l of this.live.values()) if (l.effect) this.vfx.remove(l.effect);
     this.live.clear();
   }
