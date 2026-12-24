@@ -9,6 +9,7 @@ sealed class MdlReader
         public Vector3[] Positions = [];
         public Vector3[] Normals = [];
         public Vector2[] Uvs = [];
+        public Vector2[]? Uvs2;
         public Vector4[]? Colors;
         // Skeleton-wide bone indices (already mapped through the mesh's bone table) and weights.
         public ushort[][]? Joints;
@@ -65,7 +66,9 @@ sealed class MdlReader
                             var nv = e.Type == 8 ? new Vector3(n.X * 2 - 1, n.Y * 2 - 1, n.Z * 2 - 1) : new Vector3(n.X, n.Y, n.Z);
                             md.Normals[i] = nv.LengthSquared() > 1e-8f ? Vector3.Normalize(nv) : Vector3.UnitY;
                             break;
-                        case 4 when e.UsageIndex == 0: var uv = Read(data, at, e.Type); md.Uvs[i] = new(uv.X, uv.Y); break;
+                        case 4 when e.UsageIndex == 0: var uv = Read(data, at, e.Type); md.Uvs[i] = new(uv.X, uv.Y);
+                            if (e.Type is 3 or 14) (md.Uvs2 ??= new Vector2[count])[i] = new(uv.Z, uv.W);
+                            break;
                         case 7 when e.UsageIndex == 0: (md.Colors ??= new Vector4[count])[i] = Read(data, at, e.Type); break;
                         case 2:
                             md.Joints ??= new ushort[count][];

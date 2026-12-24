@@ -28,12 +28,14 @@ static class MeshExport
             if (!game.FileExists(materialPath)) materialPath = System.Text.RegularExpressions.Regex.Replace(materialPath, @"mt_c\d{4}", "mt_c0101");
             var baked = Materials.Bake(game, materialPath, maxTexture);
             var factor = tint?.Invoke(baked) ?? baked.Factor ?? (baked.Png is null ? new Vector4(0.55f, 0.58f, 0.65f, 1f) : null);
-            var material = glb.Material(baked.Key, baked.Png, baked.Cutout, factor, baked.Shader, baked.Constants, baked.Mask);
+            var material = glb.Material(baked.Key, baked.Png, baked.Cutout, factor, baked.Shader, baked.Constants, baked.Mask, baked.Second);
             var (joints, weights) = skeletonBones is null ? (null, null) : Skinning(mesh, model.BoneNames, skeletonBones);
             var (positions, normals) = deform is null ? (mesh.Positions, mesh.Normals) : Deform(mesh, model.BoneNames, deform);
             // A light shaft is painted by its vertices; elsewhere their colours steer the shader instead.
             var colors = baked.Shader == "lightshaft.shpk" ? mesh.Colors : null;
-            prims.Add(new(positions, normals, mesh.Uvs, colors, mesh.Indices, material, joints, weights));
+            // A layered material: a vertex's opacity says how much of the second layer shows.
+            var blend = baked.Constants?.ContainsKey("layers") == true && mesh.Uvs2 is not null ? mesh.Colors?.Select(c => c.W).ToArray() : null;
+            prims.Add(new(positions, normals, mesh.Uvs, colors, mesh.Indices, material, joints, weights, blend is null ? null : mesh.Uvs2, blend));
         }
         return prims.Count == 0 ? null : glb.Mesh(Path.GetFileName(path), prims);
     }

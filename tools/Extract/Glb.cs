@@ -34,7 +34,7 @@ sealed class Glb
     }
 
     public int Material(string key, byte[]? png, bool alphaMask, Vector4? factor = null, string? shader = null,
-        IReadOnlyDictionary<string, float[]>? constants = null, byte[]? mask = null)
+        IReadOnlyDictionary<string, float[]>? constants = null, byte[]? mask = null, byte[]? second = null)
     {
         if (materialIndex.TryGetValue(key, out var existing)) return existing;
         var pbr = new JsonObject { ["metallicFactor"] = 0.0, ["roughnessFactor"] = 0.9 };
@@ -57,6 +57,13 @@ sealed class Glb
             m["emissiveTexture"] = new JsonObject { ["index"] = textures.Count - 1 };
             m["emissiveFactor"] = new JsonArray(1.0, 1.0, 1.0);
         }
+        // A layered material's second texture, likewise in a slot the page does not otherwise use.
+        if (second is not null)
+        {
+            images.Add(new JsonObject { ["bufferView"] = View(second), ["mimeType"] = "image/png" });
+            textures.Add(new JsonObject { ["source"] = images.Count - 1 });
+            m["occlusionTexture"] = new JsonObject { ["index"] = textures.Count - 1 };
+        }
         if (shader is not null)
         {
             var extras = new JsonObject { ["shader"] = shader };
@@ -69,7 +76,7 @@ sealed class Glb
     }
 
     public sealed record Primitive(Vector3[] Positions, Vector3[] Normals, Vector2[] Uvs, Vector4[]? Colors, uint[] Indices, int Material,
-        ushort[]? Joints = null, float[]? Weights = null);
+        ushort[]? Joints = null, float[]? Weights = null, Vector2[]? Uvs2 = null, float[]? Blend = null);
 
     public int Mesh(string name, IReadOnlyList<Primitive> primitives)
     {
@@ -85,6 +92,11 @@ sealed class Glb
                 ["TEXCOORD_0"] = Accessor(View(Bytes(p.Uvs), 34962), 5126, p.Uvs.Length, "VEC2"),
             };
             if (p.Colors is { } colors) attributes["COLOR_0"] = Accessor(View(Bytes(colors), 34962), 5126, colors.Length, "VEC4");
+            if (p.Uvs2 is { } uvs2 && p.Blend is { } blend)
+            {
+                attributes["TEXCOORD_1"] = Accessor(View(Bytes(uvs2), 34962), 5126, uvs2.Length, "VEC2");
+                attributes["_BLEND"] = Accessor(View(Bytes(blend), 34962), 5126, blend.Length, "SCALAR");
+            }
             if (p.Joints is { } joints && p.Weights is { } weights)
             {
                 attributes["JOINTS_0"] = Accessor(View(Bytes(joints), 34962), 5123, joints.Length / 4, "VEC4");

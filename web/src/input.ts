@@ -37,6 +37,9 @@ export class Controls {
   // (the game's free-camera pose). The angles are derived so this orbit camera frames the scene
   // exactly like the game's; the focus is that point, minus the 1.4 m eye offset apply() adds.
   readonly pinnedFocus: THREE.Vector3 | null;
+  // ?up=x,y,z tilts a parked camera like the game's, whose free camera keeps the orbit camera's
+  // up direction: from the arena's side that rolls the picture.
+  private readonly up: THREE.Vector3 | null = null;
   movementType: MovementType;
   private readonly keys = new Set<string>();
   private buttons = 0;
@@ -76,6 +79,8 @@ export class Controls {
         }
       }
     }
+    const up = params.get('up')?.split(',').map(Number);
+    if (up?.length === 3 && up.every(Number.isFinite)) this.up = new THREE.Vector3(...(up as [number, number, number])).normalize();
     element.addEventListener('contextmenu', (e) => e.preventDefault());
     element.addEventListener('pointerdown', (e) => {
       this.buttons = e.buttons; this.lastX = e.clientX; this.lastY = e.clientY;
@@ -158,6 +163,7 @@ export class Controls {
     const back = new THREE.Vector3(-Math.sin(this.yaw) * Math.cos(this.pitch), Math.sin(this.pitch), -Math.cos(this.yaw) * Math.cos(this.pitch));
     const eye = target.clone().add(new THREE.Vector3(0, 1.4, 0));
     camera.position.copy(eye).addScaledVector(back, this.distance);
+    if (this.up) camera.up.copy(this.up);
     camera.lookAt(eye);
   }
 }

@@ -827,11 +827,30 @@ function tintSkies(t: number): void {
   for (const sky of skies) sky.color.setHSL(hue / 360, 1, 0.5).multiplyScalar(fade);
 }
 
+// A layered background material: two textures with a layout and colour each, blended by the
+// vertices. An arena floor's tiles stand diagonally in one and straight in the other.
+function drawLayers(material: THREE.MeshStandardMaterial, data: { diffuse?: number[]; multiDiffuse?: number[]; uvScale?: number[] }): void {
+  const second = material.aoMap ?? material.map!, scale = data.uvScale ?? [1, 1, 1, 1];
+  if (material.aoMap) { second.colorSpace = THREE.SRGBColorSpace; second.anisotropy = 8; material.aoMap = null; }
+  const tint = [new THREE.Color(...rgb(data.diffuse ?? [1])), new THREE.Color(...rgb(data.multiDiffuse ?? data.diffuse ?? [1]))];
+  const uniforms = { second: { value: second }, layerScale: { value: new THREE.Vector4(...scale) }, layerTint: { value: tint } };
+  material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, uniforms);
+    shader.vertexShader = `attribute vec2 uv1;\nattribute float _blend;\nvarying vec3 vSecond;\n${shader.vertexShader}`
+      .replace('#include <uv_vertex>', '#include <uv_vertex>\nvSecond = vec3(uv1, _blend);');
+    shader.fragmentShader = `uniform sampler2D second;\nuniform vec4 layerScale;\nuniform vec3 layerTint[2];\nvarying vec3 vSecond;\n${shader.fragmentShader}`
+      .replace('#include <map_fragment>', `vec4 layer0 = texture2D(map, vMapUv * layerScale.xy), layer1 = texture2D(second, vSecond.xy * layerScale.zw);
+layer0.rgb *= layerTint[0]; layer1.rgb *= layerTint[1];
+diffuseColor *= mix(layer0, layer1, vSecond.z);`);
+  };
+  material.customProgramCacheKey = () => 'layers';
+}
+
 function shadeAsGame(material: THREE.Material): THREE.Material {
   // Seen at a slant, the floor's fine lines blur into bands without it.
   if (material instanceof THREE.MeshStandardMaterial)
     for (const t of [material.map, material.emissiveMap, material.normalMap]) if (t) t.anisotropy = 8;
-  const data = material.userData as { shader?: string; diffuse?: number[]; emissive?: number[]; color?: number[]; scroll1?: number[] };
+  const data = material.userData as { shader?: string; diffuse?: number[]; emissive?: number[]; color?: number[]; scroll1?: number[]; layers?: number[]; multiDiffuse?: number[]; uvScale?: number[] };
   if (!(material instanceof THREE.MeshStandardMaterial) || !data.shader) return material;
   if (data.shader === 'lightshaft.shpk') {
     // Unlit: a lit material would add the arena lights' highlights on top of the glow.
@@ -878,7 +897,8 @@ function shadeAsGame(material: THREE.Material): THREE.Material {
   }
   // bg.shpk's emissive colour glows only through its mask (the extractor writes it as the
   // emissive map): unmasked, the floors came out far brighter and greener than retail.
-  if (data.diffuse) material.color.multiply(new THREE.Color(...rgb(data.diffuse)));
+  if (data.layers && material.map) drawLayers(material, data);
+  else if (data.diffuse) material.color.multiply(new THREE.Color(...rgb(data.diffuse)));
   if (material.emissiveMap && data.emissive) {
     material.emissiveMap.colorSpace = THREE.NoColorSpace;
     // The constant is HDR (an hourglass's is 36, 16, 64): clamped per channel it went white, so

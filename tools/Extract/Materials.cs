@@ -8,13 +8,15 @@ using Lumina.Data.Files;
 static class Materials
 {
     public sealed record Baked(byte[]? Png, bool Cutout, string Key, Vector4? Factor, string? Shader = null,
-        IReadOnlyDictionary<string, float[]>? Constants = null, byte[]? Mask = null);
+        IReadOnlyDictionary<string, float[]>? Constants = null, byte[]? Mask = null, byte[]? Second = null);
 
     // The shader constants the page applies, by name. IDs are CRC32s of the names.
     private static readonly Dictionary<uint, string> Named = new()
     {
         [0x2C2A34DD] = "diffuse", // g_DiffuseColor
         [0x38A64362] = "emissive", // g_EmissiveColor
+        [0x3F8AC211] = "multiDiffuse", // g_MultiDiffuseColor
+        [0xA5D02C52] = "uvScale", // g_ColorUVScale: the first layer's, then the second's
         [0xD27C58B9] = "color", // lightshaft.shpk's tint
         [0x5926A043] = "scroll0", // lightshaft.shpk: UNVERIFIED, read as its first texture's scroll
         [0xC02FF1F9] = "scroll1", // lightshaft.shpk: UNVERIFIED, read as its second texture's scroll
@@ -50,7 +52,11 @@ static class Materials
             for (var i = 0; i < grey.Length; i += 4) grey[i] = grey[i + 1] = grey[i + 2] = grey[i + 3] = s.Bgra[i + 3];
             mask = Png.FromBgra(grey, s.W, s.H);
         }
-        return BakeTextures(game, materialPath, mtrl, maxTexture) with { Shader = mtrl.Shader, Constants = constants, Mask = mask };
+        // A layered material's second colour texture; without one, both layers show the first.
+        byte[]? second = null;
+        if (constants?.ContainsKey("layers") == true && mtrl.Textures.Where(t => t.EndsWith("_d.tex")).Skip(1).FirstOrDefault() is { } d && Texture(game, d, maxTexture) is { } t2)
+            second = Png.FromBgra(t2.Bgra, t2.W, t2.H);
+        return BakeTextures(game, materialPath, mtrl, maxTexture) with { Shader = mtrl.Shader, Constants = constants, Mask = mask, Second = second };
     }
 
     private static float Coverage(byte[] bgra)
@@ -70,6 +76,10 @@ static class Materials
             foreach (var c in m.Constants)
                 if (Named.TryGetValue(c.ConstantId, out var name) && c.ValueOffset / 4 + c.ValueSize / 4 <= m.ShaderValues.Length)
                     found[name] = m.ShaderValues.Skip(c.ValueOffset / 4).Take(c.ValueSize / 4).ToArray();
+            // GetValues = GetMultiValues: two layers, each with its own texture layout and colour.
+            if (m.ShaderKeys.Any(k => k.Category == 0xB616DC5A && k.Value == 0x1DF2985C)) found["layers"] = [2];
+            else { found.Remove("multiDiffuse"); }
+            if (found.TryGetValue("uvScale", out var scale) && scale.All(v => v == 1)) found.Remove("uvScale");
             return found.Count > 0 ? found : null;
         }
         catch (Exception) { return null; } // Lumina misreads some newer character materials; they carry their colour in the table.
