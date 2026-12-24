@@ -528,6 +528,7 @@ export interface TimelineFx { time: number; duration: number; path: string; orig
 export interface Fade { time: number; frames: number; from: number; to: number }
 function timelinePath(key: string, skeleton: string | null): string { return `chara/action/${key.replace('[SKL_ID]', skeleton ?? '')}.tmb`; }
 const ONE_SHOT_LIMIT = 20;
+const OMEN_FADE = 7; // Frames, as the exaline's strips leave in the recording.
 
 export interface Anchor {
   position(out: THREE.Vector3): THREE.Vector3;
@@ -695,10 +696,13 @@ export class Effect {
   private readonly particles: Particle[] = [];
   private readonly started = new Set<string>();
   private stopped = false;
+  private stoppedAt = 0;
 
   constructor(private readonly def: EffectDef, private readonly anchor: Anchor) {}
 
-  stop(): void { this.stopped = true; }
+  stop(): void { if (!this.stopped) { this.stopped = true; this.stoppedAt = this.frame; } }
+  // A telegraph whose cast is over fades as a whole, arrows included; anything else lets its particles finish.
+  private get leaving(): number { return this.stopped && this.def.omen ? Math.max(0, 1 - (this.frame - this.stoppedAt) / OMEN_FADE) : 1; }
   get finished(): boolean { return this.stopped && this.particles.length === 0; }
   // Seconds played; a one-shot ends once every timeline has started and run out.
   get age(): number { return this.frame / FPS; }
@@ -777,7 +781,7 @@ export class Effect {
       pt.age += step;
       // UNVERIFIED: a particle without a lifetime outlives its emitter and ends with the effect;
       // the arena rim's chain is emitted in the first 60 frames and stays.
-      if ((pt.life >= 0 && pt.age > pt.life) || (pt.life < 0 && this.stopped)) {
+      if ((pt.life >= 0 && pt.age > pt.life) || (this.stopped && (this.def.omen ? this.leaving === 0 : pt.life < 0))) {
         this.discard(pt); this.particles.splice(i, 1);
         continue;
       }
@@ -1052,7 +1056,7 @@ export class Effect {
     // An emitter's colour runs over its particles as it ages: a moving wall fades out by it.
     if (pt.emitter.def.color) color.multiply(pt.emitter.def.color.sample(loopFrame(pt.emitter.age, pt.emitter.def.loop), c3));
     pt.material.color.setRGB(color.x, color.y, color.z);
-    pt.material.opacity = Math.max(0, color.w);
+    pt.material.opacity = Math.max(0, color.w) * this.leaving;
     const uv = def.uvSets[def.uvSet];
     if (pt.material.map && uv) placeTexture(pt.material.map, uv, f);
     for (const m of pt.masks) {
@@ -1297,7 +1301,7 @@ function placeTexture(map: THREE.Texture, uv: UvSet, f: number): void {
   map.center.set(0.5, 0.5);
   map.repeat.set(s.x || 1, s.y || 1);
   map.offset.set(o.x, -o.y);
-  map.rotation = -(uv.rot?.value(f) ?? 0);
+  map.rotation = uv.rot?.value(f) ?? 0;
 }
 
 // The first texture starts the colour, each further one joins it by its own colour and alpha types
