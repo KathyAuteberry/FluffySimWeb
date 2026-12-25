@@ -94,8 +94,8 @@ FANTASY XIV folder, and `tools/ExtractWeb` (the same extractor code, built for .
 reads the sqpack files through a read-only Emscripten file system backed by `FileReaderSync`
 slices, so no archive is loaded whole. Output goes to Cache Storage (`fluffysim-assets`) and
 `public/asset-sw.js` serves it as `/assets/…`; where no service worker runs, `web/src/assets.ts`
-reads the cache directly. A full CT extraction takes about 100 s and writes the same 5,104 files
-as the native extractor. Build it with `tools/sync-extract.sh`. The .NET runtime must be created
+reads the cache directly. A full CT extraction takes 100 to 190 s and writes the same 5,752 files
+as the native extractor; character models differ in rounding only. It needs a few GB of free memory. Build it with `tools/sync-extract.sh`. The .NET runtime must be created
 at the worker's top level: created inside a message handler it never finishes starting.
 Still served from the deployment: the sheets (`public/data/sheets`) and the dump; see step 5.
 

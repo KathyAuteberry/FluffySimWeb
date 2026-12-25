@@ -101,7 +101,8 @@ combine flags `TCCT`/`TCAT`, `Data`) reads `web/public/assets/vfx/**/<name>.json
     grey-lilac instead of deep blue, and the hourglass frame shows as a black shape in the bright core
   - the Maelstrom's closing flash (particle 18, t≈31.0) is as large as the game's but about 0.05 s late,
     so a single frame there can look far too white
-  - the Oracle's black ball (t≈24.3–25.3) is smaller than the game's and partly covered by that ring
+  - the Oracle's black ball (t≈24.3–25.3) is smaller than the game's, partly covered by that ring,
+    and white in the middle when seen from the side
   - the blasts at t≈12.3 and 17.3 are harder and whiter than the game's
   - the rim's stone is greyer than the game's deep blue-violet; its shapes match
   - the ice burst at t≈56.5 (`m0640_sp024_c0v` particle 6, 7–13 m smoke sprites under scales 2 × 2.2)
