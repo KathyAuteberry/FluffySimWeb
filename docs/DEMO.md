@@ -10,12 +10,8 @@ cd ~/Projekty/KathyAuteberry/FluffySimWeb/web
 npm run build
 ```
 
-Check that the game install did not end up in the build: the folder should be about 580 MB and
-have no `game-dev` inside.
-
-```bash
-du -sh dist && ls dist | grep game-dev || echo "ok, no game-dev"
-```
+The last line has to say `No game files in the build`. If the build finds any, it fails and deletes
+itself. It is about 116 MB, nearly all of it the .NET runtime and libraries.
 
 ## 2. Serve the build
 
@@ -26,7 +22,8 @@ cd ~/Projekty/KathyAuteberry/FluffySimWeb/web
 npx vite preview --host 127.0.0.1 --port 4173
 ```
 
-Open http://localhost:4173 here first and make sure a run starts.
+Open http://localhost:4173 here first. A browser that hasn't been there yet asks for your game files;
+after the extraction a run starts.
 
 ## 3. Start the tunnel
 
@@ -41,11 +38,18 @@ After a few seconds it prints a line like
 
 ## Things to know
 
-- **Share the link privately.** The page carries Square Enix's game assets (models, effects,
-  music) extracted from your install. Anyone with the link can download them while the tunnel
-  runs, so give it to friends only, never post it publicly.
-- **First load is heavy.** Each visitor downloads roughly 100–200 MB (the .NET runtime alone
-  is about 90 MB). Expect a minute on a slow connection; later loads come from their cache.
+- **Everyone needs their own game.** The page carries no Square Enix files. Each visitor picks their
+  own FINAL FANTASY XIV folder once, on a computer that has the game installed. The page reads the
+  models, effects, music and game text from it and keeps them in that browser. Nothing is uploaded.
+- **What it takes:** a few minutes, about 400 MB of disk and up to 3 GB of free memory, with the tab
+  kept in front. Later visits start straight away. After a new version of the extractor the page
+  asks for the folder again.
+- **Browsers:** current Chrome, Edge, Vivaldi and other Chromium browsers, Firefox and Safari on a
+  computer can all pick a folder. Only Chromium has been tried. Phones and tablets have no game folder to pick.
+  Chromium browsers ask whether to "upload" the files; that is their word for letting a page read them.
+- **First load:** about 116 MB for the .NET runtimes; later loads come from the browser's cache.
+- **The source has to be on offer.** FluffySim, Dalamud and this page are under the AGPL: whoever
+  uses the page over a network may ask for its source code. `licenses.txt` lists every part.
 - **The address changes** every time `cloudflared` starts. If you restart it, send the new link.
 - **Your upload speed is the limit.** Several friends loading at once will be slow.
 - **Code changes** need step 1 again; the preview server picks up the new build on reload.
@@ -56,7 +60,7 @@ After a few seconds it prints a line like
 
 Stop both terminals with Ctrl+C. The tunnel address stops working immediately.
 
-If you opened the firewall for the home network:
+If you opened the firewall for the home network earlier, close it again:
 
 ```bash
 sudo ufw delete allow from <other-computer> to any port 4173 proto tcp
@@ -64,13 +68,10 @@ sudo ufw delete allow from <other-computer> to any port 4173 proto tcp
 
 ## Home network instead
 
-For a computer on the same network, no tunnel is needed: serve with `--host` instead of
-`--host 127.0.0.1`, allow it through the firewall, and open http://<this-computer>.lan:4173 there.
+Over plain `http://<this-computer>.lan:4173` the page can't work: browsers only let a page store files over
+https or on `localhost`. It says so and keeps the button off. Use the tunnel above, or forward the port
+from the other computer (it needs SSH access to this one) and open http://localhost:4173 there:
 
 ```bash
-npx vite preview --host --port 4173
-```
-
-```bash
-sudo ufw allow from <other-computer> to any port 4173 proto tcp
+ssh -N -L 4173:localhost:4173 <user>@<this-computer>
 ```

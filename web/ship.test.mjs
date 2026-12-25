@@ -24,7 +24,7 @@ const wasm = (...parts) => Buffer.concat([Buffer.from('\0asm\x01\0\0\0', 'latin1
 test('the clean build passes', () => { assert.ok(check(dist, join(root, 'public')).files > 100); check(copy, nowhere); });
 
 test('folders and names outside the list', () => {
-  for (const file of ['assets/sheets/Action.csv', 'assets/territory/1238/arena.glb', 'data/sheets/Status.csv', 'data/devgame.json', 'data/mapstates-1238.json', 'game-dev/ffxiv/0a0000.win32.dat0',
+  for (const file of ['assets/sheets/Action.csv', 'assets/territory/1238/arena.glb', 'data/sheets/Status.csv', 'data/devgame.json', 'game-dev/ffxiv/0a0000.win32.dat0',
     'progress/shots/1.webp', 'newfolder/a.js', '_framework/FluffySim.Web.Sim.pdb', '_framework/dotnet.js.map', '_framework/x.wasm.gz']) refuses(file, 'x', /not on the list/);
   refuses('app/linked.js', (path) => symlinkSync(join(copy, 'index.html'), path), /a link/);
 });

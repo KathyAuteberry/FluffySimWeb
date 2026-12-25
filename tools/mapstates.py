@@ -3,7 +3,8 @@
 
 Reads a FluffySim capture (`/fluffysim record`) of a retail pull and writes
 web/public/data/mapstates-<territory>.json: {group: {state: [sub ids]}}, the most often seen
-set of active background parts per state. The page shows a managed group's pieces from it.
+set of active background parts per state. The page reads the same table from the game's files
+(tools/Extract/MapStates.cs); this one checks it.
 The table holds layout instance ids only, nothing from the player or the party.
 """
 import collections, gzip, json, pathlib, sys

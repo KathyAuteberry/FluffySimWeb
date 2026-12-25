@@ -54,8 +54,8 @@
   and the arena wall are still stand-ins.
 - **Tether colours** (133 purple, 134 yellow) are UNVERIFIED guesses.
 - **Donut inner radius** comes from the omen path and is UNVERIFIED.
-- **Map-effect pieces** come from `tools/mapstates.py` run over a retail `/fluffysim record`
-  capture into gitignored `web/public/data/`; without one, a visible group shows all its pieces.
+- **Map-effect pieces** come from the shared groups' own timelines. 154 of 156 states agree with a retail
+  capture (`tools/mapstates.py` reads one, for checking).
 - **Active layer sets** per phase (`web/src/arenas.ts`) match a retail capture for P4 only; the
   other phases' sets and the flower field rule stay UNVERIFIED.
 - **Materials.** Base colour only: no normal maps, specular, emissive or dye. Skin, hair and eyes
@@ -97,15 +97,21 @@ slices, so no archive is loaded whole. Output goes to Cache Storage (`fluffysim-
 reads the cache directly. A full CT extraction takes 100 to 190 s and writes the same 5,752 files
 as the native extractor; character models differ in rounding only. It needs a few GB of free memory. Build it with `tools/sync-extract.sh`. The .NET runtime must be created
 at the worker's top level: created inside a message handler it never finishes starting.
-Still served from the deployment: the sheets (`public/data/sheets`) and the dump; see step 5.
+The extractor writes the game sheets too (`Sheets.cs`, only the columns the sim and the page look up),
+in development and in the browser alike.
+
+A built page has no game files at all (`web/ship.mjs`) and never asks the server for any: `start.ts`
+starts the simulator only when this browser holds a whole extraction, stamped with the extractor's
+build. It still ships the dump (`data/dump`): ids, a start position and stand-in party looks, no game
+text. Which pieces each map effect shows also comes from the install (`MapStates.cs`): the state bit
+picks one of the shared group's timelines, whose C104 entries show and hide pieces.
 
 ## Next steps
 
 1. **Read a capture.** Parse `/fluffysim dump` and `record` files; replace `arenas.ts` with the
    active layers and instance states the arena snapshots show.
 2. **VFX.** Layout VFX (hourglasses) from the SGBs; check the runtime's guesses against the game
-   side by side. The web extractor in `public/extract` must be rebuilt (`tools/sync-extract.sh`) before
-   it writes bind points too.
+   side by side.
    **Fragment of Fate:** BNpcBase 9020 has no model (ModelChara 480 is type 0), so its crystal is an
    effect still to find; the figures inside are 17844, a human NPC (ModelChara 2720 type 1,
    BNpcCustomize 875, NpcEquip 1834), which needs the human builder of step 4.
@@ -113,9 +119,7 @@ Still served from the deployment: the sheets (`public/data/sheets`) and the dump
 4. **Appearance from packets.** NPC spawn packets already carry `NpcAppearance` (customize +
    equipment). Build humans in the page from per-part GLBs keyed by race/slot/model, so a real
    player's look can be drawn instead of the job stand-in.
-5. **Sheets from the install.** Let `tools/Extract` write the sheets the sim reads, dropping the
-   xivapi dependency.
-6. **Audio.** Sound effects (action and VFX SCDs) through Web Audio; BGM loop points.
+5. **Audio.** Sound effects (action and VFX SCDs) through Web Audio; BGM loop points.
 
 ## Web ↔ game multiplayer
 

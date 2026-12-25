@@ -57,10 +57,6 @@ dotnet workload install wasm-tools
 ```
 
 ```bash
-tools/sync-sheets.sh
-```
-
-```bash
 tools/sync-sim.sh
 ```
 
@@ -76,20 +72,24 @@ Open http://localhost:5173. `?autostart=1&autopilot=1&seed=7` starts straight in
 bot in your seat; `&perf=1` opens the frame-rate readout and `&movement=legacy` picks the
 movement type (also in the menu, remembered). Space pause, Enter restart, Esc menu, F3 frame rate.
 
-- `sync-sheets.sh` copies the game sheets the sim reads from FluffySim's pinned test download
-  (run FluffySim's Debug tests once first).
 - `sync-sim.sh` builds the WebAssembly sim into `web/public/_framework`: a Debug configuration
   (never Release), optimized and with the wasm debugger off, which makes it about 7× faster.
 - `extract.sh [filter]` dumps the scenarios matching the filter (FRU Crystallize Time by default,
-  `""` for all) and extracts what they use into `web/public/assets`. The FRU arena alone is ~80 MB.
+  `""` for all) and extracts what they use, game sheets included, into `web/public/assets`. The FRU arena alone is ~80 MB.
 
 Paths: `FFXIV_SQPACK` overrides the game folder, `FLUFFYSIM_DIR` the FluffySim checkout.
 
 ## Game data
 
 Everything `tools/Extract` writes is Square Enix's property. It's gitignored and must never be
-committed, published or bundled. A public build would ask each user to run the extractor
-against their own install, or point the page at their game folder.
+committed, published or bundled.
+
+- **Development** (`npm run dev`) serves those files straight from `web/public`, to this computer
+  only: it refuses to start with `--host`.
+- **A build** (`npm run build`) has none of them. `web/ship.mjs` names what may go in, checks every
+  file by content, and deletes the build if it finds game data; `vite preview` checks again before it
+  serves. `npm test` checks the check. The page then asks each visitor for their own game folder,
+  extracts in their browser and keeps the result there. See [docs/DEMO.md](docs/DEMO.md).
 
 See [docs/ROADMAP.md](docs/ROADMAP.md) for status, known gaps and next steps.
 

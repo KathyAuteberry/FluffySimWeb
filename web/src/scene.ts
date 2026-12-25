@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { OWN_FILES_ONLY } from './assets';
 import type { Actor, Snapshot, Waymark } from './types';
 import { buildOmen, disposeGroup, shapeForAction, shapeForVfx } from './omen';
 import { ROLE_SHORT, roleColor } from './roles';
@@ -258,9 +257,7 @@ export class SceneView {
             this.mapEffectGroups = new Map(Object.entries((await r.json()).slots as Record<string, number>).map(([k, v]) => [Number(k), v]));
         } catch { this.mapEffectGroups.clear(); }
         try {
-          // Read off a retail capture, so a built copy goes without.
-          if (OWN_FILES_ONLY) throw new Error();
-          const r = await fetch(`${import.meta.env.BASE_URL}data/mapstates-${territory}.json`);
+          const r = await fetch(`${import.meta.env.BASE_URL}assets/territory/${territory}/mapstates.json`);
           if (!r.ok) throw new Error();
           const table = await r.json() as Record<string, Record<string, number[]>>;
           this.mapStates = new Map(Object.entries(table).map(([g, states]) =>
@@ -319,12 +316,12 @@ export class SceneView {
   get arenaLook(): string { return this.arenaState; }
   private shownState: ArenaState = { phase: undefined, layers: new Map(), mapEffects: new Map() };
   private layerSets = new Map<number, number[]>();
-  // Shared group → slot state → the pieces retail draws in it (tools/mapstates.py).
+  // Shared group → slot state → the pieces shown in it (tools/Extract/MapStates.cs).
   private mapStates = new Map<number, Map<number, Set<number>>>();
   private arenaTerritory = 0;
 
   // What retail decides per frame: layers a phase holds on or off, and shared groups the
-  // content director's map effects switch piece by piece, as a retail capture recorded them.
+  // content director's map effects switch piece by piece.
   setArenaState(phase: string | undefined, layers: [number, boolean][], mapEffects: ArenaState['mapEffects'], version: number): void {
     const key = `${phase}|${JSON.stringify(layers)}|${version}`;
     // UNVERIFIED: Crystallize Time's floor sits in a teal gloom; read off one recording.

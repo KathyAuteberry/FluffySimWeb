@@ -11,6 +11,7 @@ using static Lumina.Data.Parsing.Layer.LayerCommon;
 //
 //   extract [--game <sqpack>] [--out <dir>] icons
 //   extract [--game <sqpack>] [--out <dir>] arena <territoryId> [--center x,z] [--radius r] [--layers a,b] [--list]
+//   extract [--game <sqpack>] [--out <dir>] mapstates <territoryId>   only which pieces its map effects show
 //   extract [--game <sqpack>] [--out <dir>] bnpc <BNpcBase id,...>
 //   extract eobj <EObj id,...>   effects of event objects' shared groups
 //   extract [--game <sqpack>] [--out <dir>] human <ClassJob id,...>
@@ -42,6 +43,7 @@ switch (opts.Command)
     case "sheets": Sheets.Run(game, opts.Out); break;
     case "icons": Icons.Run(game, opts); break;
     case "arena": Arena.Run(game, opts); break;
+    case "mapstates": Arena.Run(game, opts, statesOnly: true); break;
     case "bnpc": Vfx.Run(game, opts.With(string.Join(',', Bnpc.Run(game, opts)))); break;
     case "human": Human.Run(game, opts, new Dictionary<uint, Human.Preset>()); break;
     case "vfx": Vfx.Run(game, opts); break;

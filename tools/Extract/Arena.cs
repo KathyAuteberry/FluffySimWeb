@@ -16,7 +16,7 @@ static class Arena
     private sealed record LightInfo(string Type, float[] Color, float Intensity, float Cone, float Range, float Attenuation);
 
     // Returns the layout's effects, for the VFX extraction.
-    public static IReadOnlyList<string> Run(GameData game, Options opts)
+    public static IReadOnlyList<string> Run(GameData game, Options opts, bool statesOnly = false)
     {
         var territory = uint.Parse(opts.Positional[0]);
         var row = game.GetExcelSheet<Lumina.Excel.Sheets.TerritoryType>()!.GetRow(territory);
@@ -35,6 +35,7 @@ static class Arena
         }
 
         var layerSets = new SortedDictionary<string, uint[]>();
+        var groups = new Dictionary<uint, string>();
         foreach (var lgbName in new[] { "bg", "planmap", "planevent", "planlive", "vfx" })
         {
             var lgb = game.GetFile<LgbFile>($"{bgRoot}/level/{lgbName}.lgb");
@@ -43,12 +44,17 @@ static class Arena
             {
                 var key = $"{lgbName}:{layer.LayerId}:{layer.Name}";
                 if (layer.LayerSetReferences.Length > 0) layerSets[layer.LayerId.ToString()] = layer.LayerSetReferences.Select(r => r.LayerSetId).ToArray();
+                foreach (var obj in layer.InstanceObjects) if (obj.Object is SharedGroupInstanceObject sg) groups[obj.InstanceId] = sg.AssetPath;
                 var before = placed.Count;
                 foreach (var obj in layer.InstanceObjects) Collect(game, obj, Matrix4x4.Identity, key, placed, 0, obj.InstanceId, 0);
                 if (opts.List && placed.Count > before)
                     Console.WriteLine($"  layer {key} festival={layer.FestivalID}/{layer.FestivalPhaseID} temporary={layer.IsTemporary} housing={layer.IsHousing} bush={layer.IsBushLayer} sets={string.Join(',', layer.LayerSetReferences.Select(r => r.LayerSetId))}: {placed.Count - before} models");
             }
         }
+
+        var dir = Path.Combine(opts.Out, "territory", territory.ToString());
+        if (!opts.List) { Directory.CreateDirectory(dir); WriteMapEffects(game, groups, dir); }
+        if (statesOnly) return [];
 
         var center = opts.Center ?? Vector2.Zero;
         var selected = placed.Where(p =>
@@ -75,9 +81,6 @@ static class Arena
             }
             if (mesh is { } m) { glb.Node($"{p.Layer}|{Path.GetFileNameWithoutExtension(p.Mdl)}|{p.Group}|{p.Sub}", m, p.World); n++; }
         }
-        var dir = Path.Combine(opts.Out, "territory", territory.ToString());
-        Directory.CreateDirectory(dir);
-        WriteMapEffects(game, placed, dir);
         // A layer that names layer sets is active only while one of them is; the rest always are.
         File.WriteAllText(Path.Combine(dir, "layersets.json"), System.Text.Json.JsonSerializer.Serialize(layerSets));
         // Scenery effects (crystals, spinning blades, glows) placed like the models, under the same
@@ -146,16 +149,17 @@ static class Arena
 
     // The content director's map-effect slots are ContentDirectorManagedSG subrows, each naming a
     // shared group of the layout; the row is the one whose groups this territory holds.
-    private static void WriteMapEffects(GameData game, List<Placed> placed, string dir)
+    private static void WriteMapEffects(GameData game, Dictionary<uint, string> groups, string dir)
     {
-        var groups = placed.Select(p => p.Group).Where(g => g != 0).ToHashSet();
         var best = game.GetSubrowExcelSheet<Lumina.Excel.Sheets.ContentDirectorManagedSG>()!
             .Select(row => (Row: row.RowId, Slots: row.Select(s => (Slot: (int)s.SubrowId, LayoutId: (uint)s.LayoutId)).ToList()))
-            .Select(r => (r.Row, r.Slots, Hits: r.Slots.Count(s => groups.Contains(s.LayoutId))))
+            .Select(r => (r.Row, r.Slots, Hits: r.Slots.Count(s => groups.ContainsKey(s.LayoutId))))
             .MaxBy(r => r.Hits);
         if (best.Hits == 0) { Console.WriteLine("map effects: no ContentDirectorManagedSG row matches"); return; }
         var slots = best.Slots.Where(s => s.LayoutId != 0).ToDictionary(s => s.Slot.ToString(), s => s.LayoutId);
         File.WriteAllText(Path.Combine(dir, "mapeffects.json"), System.Text.Json.JsonSerializer.Serialize(new { row = best.Row, slots }));
+        var states = slots.Values.Where(groups.ContainsKey).Distinct().ToDictionary(g => g.ToString(), g => MapStates.Of(game, groups[g]));
+        File.WriteAllText(Path.Combine(dir, "mapstates.json"), System.Text.Json.JsonSerializer.Serialize(states));
         Console.WriteLine($"map effects: ContentDirectorManagedSG row {best.Row}, {best.Hits}/{slots.Count} slots found in the layout");
     }
 
