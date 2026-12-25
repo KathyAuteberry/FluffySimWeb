@@ -67,6 +67,18 @@ combine flags `TCCT`/`TCAT`, `Data`) reads `web/public/assets/vfx/**/<name>.json
   fitted display-space mixing better than linear. The target is half-float, so overlapping glows pass
   white and bloom from there.
 - Particles spawn in file order: base layers first, glows over them.
+- Draw priority (`DwPr`) orders particles within one effect. Effects draw one after another, the one
+  with the nearest particle last. By priority across effects, the Maelstrom's ring covered the
+  Oracle's black ball; by distance alone, the black holes lost their blue eye.
+- A disc's width counts to both sides of its radius: radius 1 and width 1 span 0 to 2.
+- An item without an end creates particles until a step key ends it: the telegraph's arrows have
+  their trails from that.
+- The arena floor glows with its own texture (`LAYER_GLOW` in `scene.ts`). Without it the floor
+  outside the light was black, the game's is teal.
+- `look` in `screenfx.ts` (saturation 1.25, contrast 1.2) is fitted to the recording by eye and by
+  blurred error, not read from the game's files.
+- The first play is prepared while the page loads (`warm.ts`): shaders, textures and geometry a
+  rehearsal of the fight uses are built then.
 - A model's V runs down the texture (`0.5 − v`). Upside down, the release's inverting sphere, the
   Maelstrom's ring and the ice storms all came out wrong.
 - A particle bound to the camera (binder type `lens`) lives in camera space and moves with a quake.
@@ -97,24 +109,25 @@ combine flags `TCCT`/`TCAT`, `Data`) reads `web/public/assets/vfx/**/<name>.json
 
 **Known gaps:**
 - Against the recording, by how much a player notices:
-  - the Maelstrom's burst: its ring stays brighter and longer than the game's, the darkness is
-    grey-lilac instead of deep blue, and the hourglass frame shows as a black shape in the bright core
+  - the Maelstrom's burst: its first moment (t≈24.3) is whiter than the game's, and the darkness is
+    grey-lilac instead of deep blue. The grey is additive particle 4 of `n4gc_b_g14c0k1`
   - the Maelstrom's closing flash (particle 18, t≈31.0) is as large as the game's but about 0.05 s late,
     so a single frame there can look far too white
-  - the Oracle's black ball (t≈24.3–25.3) is smaller than the game's, partly covered by that ring,
-    and white in the middle when seen from the side
   - the blasts at t≈12.3 and 17.3 are harder and whiter than the game's
-  - the rim's stone is greyer than the game's deep blue-violet; its shapes match
+  - the rim's stone has too much red in its middle tones; its shapes match. It is particle 2 of
+    `n4gw01dmg2_y1` and unlit, so the arena's lights don't change it
   - the ice burst at t≈56.5 (`m0640_sp024_c0v` particle 6, 7–13 m smoke sprites under scales 2 × 2.2)
     is a solid white cloud, the game's a faint haze; the shards also last longer than the game's
-  - the moving walls: the gold sheet matches, its white front edge is brighter than the game's, it
-    fades about 0.2 s sooner, and the telegraph's chevrons lack the repeated trails behind each one
+  - the moving walls: the gold sheet matches, its white front edge glows slightly wider than the
+    game's, and it fades about 0.2 s sooner
   - the coloured glow below the arena disappears after t≈63.5; the game keeps it
   - the rings and clock faces round the arena don't turn or change; the sky lacks its faint grid
   - Spell-in-Waiting markers are red-orange, the game's gold
   - hourglass glass is an even teal (UNVERIFIED stand-in); the game's has moving highlights
   - the release's white-out (t≈11.7) is a flat grey-lilac at the screen's edges, the game's brighter;
-    its white centre is a round ball, the game's throws spiky rays
+    its white centre is a round ball, the game's throws spiky rays. Several glows of `d1049sp08c0k1`
+    (particles 7, 8, 11, 17) add up to solid white. Capping each layer's colour changes nothing;
+    capping its opacity before the texture helps a little but breaks up the Oracle's black ball
 - Unread or guessed fields, each marked UNVERIFIED in `vfx.ts`:
   - texture combine types: a plain model's colour texture with `TCCT` 1 adds (the Quicken
     clock's white hands); on quads and light models it still multiplies, since adding there lit

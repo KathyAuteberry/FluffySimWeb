@@ -571,6 +571,8 @@ interface Particle {
 }
 
 interface Drawn extends Seen { particle: Particle; effect: Effect }
+// Effects draw after characters, floor markers and the target ring.
+const EFFECT_ORDER = 6;
 const STRIPS = [Kind.Polyline, Kind.Laser, Kind.Line];
 // Glows add up the same in any order, and so do screens.
 function commutes(a: number, b: number): boolean { return a === b && (a === DrawMode.Add || a === DrawMode.Screen); }
@@ -620,7 +622,8 @@ function discOf(data: Tree | undefined): DiscDef {
 // its angle, shaded from its inner edge's colour and alpha to its outer one's. U runs outward and
 // V around: every disc in the game data has few points along U (2–7) and many along V (24–60),
 // and the Maelstrom's ramp then draws the thin white ring the game shows rather than a broad arc.
-// UNVERIFIED: U's direction (inner edge 0), and the band's width counting from its radius inward.
+// The width counts to both sides of the radius: the Maelstrom's ring and the Oracle's black ball
+// then have the recorded size. UNVERIFIED: U's direction (inner edge 0).
 // Its radius, width and edge heights are read at their first keys.
 const discCache = new Map<string, THREE.BufferGeometry>();
 function discGeometry(d: DiscDef): THREE.BufferGeometry {
@@ -628,11 +631,11 @@ function discGeometry(d: DiscDef): THREE.BufferGeometry {
   const cached = discCache.get(key);
   if (cached) return cached;
   const segments = Math.max(4, Math.ceil(64 * Math.min(1, Math.abs(d.angle) / (Math.PI * 2))));
-  const inner = Math.max(0, d.radius - d.width);
+  const inner = Math.max(0, d.radius - d.width), outer = d.radius + d.width;
   const pos: number[] = [], uv: number[] = [], color: number[] = [], index: number[] = [];
   for (let s = 0; s <= segments; s++) {
     const a = (s / segments) * d.angle - d.angle / 2;
-    for (const [r, c, v] of [[inner, d.inner, 0], [d.radius, d.outer, 1]] as [number, number[], number][]) {
+    for (const [r, c, v] of [[inner, d.inner, 0], [outer, d.outer, 1]] as [number, number[], number][]) {
       pos.push(Math.sin(a) * r, d.rise[v], Math.cos(a) * r);
       uv.push(v, s / segments);
       color.push(c[0], c[1], c[2], c[3]);
@@ -1614,12 +1617,16 @@ export class VfxSystem {
     const drawn = this.drawn;
     drawn.length = 0;
     for (const e of this.live) e.see(camera.matrixWorldInverse, drawn);
-    drawn.sort(farFirst);
+    // Effect by effect, the one with the nearest particle last: priorities hold within an effect only.
+    // Across effects, the Maelstrom's ring would cover the black ball that swallows the Oracle.
+    const nearest = new Map<Effect, number>();
+    for (const d of drawn) nearest.set(d.effect, Math.min(nearest.get(d.effect) ?? Infinity, d.depth));
+    const rank = new Map([...nearest].sort((a, b) => b[1] - a[1]).map(([e], i) => [e, i]));
+    drawn.sort((a, b) => rank.get(a.effect)! - rank.get(b.effect)! || farFirst(a, b));
     const groups: { first: number; members: Drawn[] }[] = [], open = new Map<ParticleDef, number>();
     drawn.forEach((d, i) => {
       const pt = d.particle;
-      // Between whole numbers, so effects keep their place among everything else in the scene.
-      (pt.spriteMesh ?? pt.object).renderOrder = d.order + i * 1e-4;
+      (pt.spriteMesh ?? pt.object).renderOrder = EFFECT_ORDER + i * 1e-4;
       if (pt.emitter.lens || !d.effect.batches(pt.def)) return;
       const at = open.get(pt.def);
       if (at !== undefined) {
@@ -1637,7 +1644,7 @@ export class VfxSystem {
       used.set(def, n + 1);
       const batch = effect.batch(def, n);
       if (batch.mesh.parent !== this.group) this.group.add(batch.mesh);
-      batch.begin(def.priority + first * 1e-4);
+      batch.begin(EFFECT_ORDER + first * 1e-4);
       for (const { particle: pt } of members) {
         const map = pt.material.map;
         map?.updateMatrix();
