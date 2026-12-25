@@ -86,7 +86,7 @@ export class Sim {
   // omens the run showed; `arena` hears of every state the arena takes; `progress` ends it early by
   // returning false. Only before the page's own frames begin: there is one sim.
   async rehearse(id: string, strat: number, role: number, began: (snapshot: Snapshot) => void,
-    arena: (phase: string | undefined, layers: [number, boolean][], mapEffects: Map<number, number>) => void, progress: (seconds: number) => boolean): Promise<Set<string>> {
+    arena: (phase: string | undefined, layers: [number, boolean][], mapEffects: Map<number, number>, plays: PacketClient['mapPlays']) => void, progress: (seconds: number) => boolean): Promise<Set<string>> {
     const effects = new Set<string>(), client = new PacketClient();
     let layout = '';
     try {
@@ -101,7 +101,7 @@ export class Sim {
           layout = now;
           client.apply(snapshot.packets ?? [], snapshot.clock);
           if (n === 0) began(snapshot);
-          if (snapshot.territory) arena(snapshot.phase, snapshot.layers ?? [], client.mapEffects);
+          if (snapshot.territory) arena(snapshot.phase, snapshot.layers ?? [], client.mapEffects, client.mapPlays.splice(0));
         }
         if (n > 10 && !json.includes('"status":"Running"')) break;
         if (n % 4 === 3) { if (!progress(n * REHEARSAL_STEP)) break; await new Promise((r) => { setTimeout(r); }); }

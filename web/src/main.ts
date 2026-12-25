@@ -129,7 +129,7 @@ async function rehearse(loaded: Sim): Promise<void> {
   let opening: Snapshot | undefined;
   const effects = await loaded.rehearse(id, 0, Number(new URLSearchParams(location.search).get('role') ?? 4),
     (s) => { opening = s; if (s.territory && s.origin) view.setArena(s.territory, new THREE.Vector3(...s.origin), 20); },
-    (phase, layers, mapEffects) => { view.expectArena(phase, layers, mapEffects); },
+    (phase, layers, mapEffects, plays) => { view.expectArena(phase, layers, mapEffects); view.expectPlays(plays); },
     (seconds) => { status.textContent = `Rehearsing the fight… ${seconds.toFixed(0)} s${early ? SKIP : ''}`; return !hurry; }).catch((e) => { console.warn('rehearsal failed', e); return new Set<string>(); });
   view.warmEffects(effects);
   status.textContent = LOADING + (early ? SKIP : '');
@@ -217,6 +217,7 @@ function togglePause(): void {
 
 const perf = new PerfOverlay(view.renderer);
 const client = new PacketClient();
+client.fadeSeconds = (slot, timeline) => view.fadeSeconds(slot, timeline);
 const packetLog: Packet[] = [];
 (window as unknown as { __fsw: unknown }).__fsw = { perf, client, packetLog, view, controls, focus, get sim() { return sim; }, get last() { return last; } };
 
@@ -233,6 +234,7 @@ function loop(now: number): void {
     const t0 = performance.now();
     if (last.actors) client.setParty(last.actors);
     if (last.packets) { client.apply(last.packets, last.clock); packetLog.push(...last.packets); if (packetLog.length > 2000) packetLog.splice(0, packetLog.length - 2000); }
+    client.turn(last.clock);
     if (last.territory && last.origin) {
       view.setArena(last.territory, new THREE.Vector3(...last.origin), 20);
       // Between fights the sim holds no layers or map effects; the arena keeps its last look then.

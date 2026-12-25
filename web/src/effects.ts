@@ -214,12 +214,12 @@ export class SceneEffects {
 
   // A layout effect, played for as long as its piece of the arena shows.
   scenery(key: string, path: string, position: number[], rotation: number[], scale: number[]): void {
-    const [x, y, z] = position;
-    this.keep(`scenery:${key}`, path, {
-      position: (out: THREE.Vector3) => out.set(x, y, z), rotation: () => 0,
-      orientation: new THREE.Quaternion(rotation[0], rotation[1], rotation[2], rotation[3]),
-      scale: new THREE.Vector3(scale[0], scale[1], scale[2]),
-    });
+    this.keep(`scenery:${key}`, path, placed(position, rotation, scale));
+  }
+
+  // A layout effect that a timeline of its group starts, once; both times in seconds.
+  sceneryOnce(path: string, position: number[], rotation: number[], scale: number[], delay: number, hold: number): void {
+    this.queued.push({ at: this.clock + delay, path, anchor: placed(position, rotation, scale), hold });
   }
 
   clear(): void {
@@ -254,6 +254,14 @@ export class SceneEffects {
 }
 
 const UP = new THREE.Vector3(0, 1, 0);
+
+function placed([x, y, z]: number[], rotation: number[], scale: number[]): Anchor {
+  return {
+    position: (out: THREE.Vector3) => out.set(x, y, z), rotation: () => 0,
+    orientation: new THREE.Quaternion(rotation[0], rotation[1], rotation[2], rotation[3]),
+    scale: new THREE.Vector3(scale[0], scale[1], scale[2]),
+  };
+}
 
 function fixed(x: number, y: number, z: number, rot: number, scale?: THREE.Vector3) {
   return { position: (out: THREE.Vector3) => out.set(x, y, z), rotation: () => rot, scale };

@@ -952,10 +952,15 @@ export class Effect {
       // and blended over the scene as colour they make dark slabs. Added, the same texture only
       // lights up (a numbered waymark's stacked squares). UNVERIFIED.
       if (!def.additive && /\/dist_[^/]*$/.test(this.def.textures[def.texture] ?? '')) continue;
-      // UNVERIFIED: a model emitter with emit points sends its count from every point.
       const points = run.def.kind === 5 && run.def.model >= 0 ? this.def.emitPoints[run.def.model]?.length / 6 || 0 : 0;
       for (let n = allowed(item); n > 0; n--) {
-        if (points) for (let i = 0; i < points; i++) run.pending.push({ def, at: run.age + item.delay, point: i, item });
+        // UNVERIFIED: a model emitter sends each particle from its next emit point: the arena's change
+        // makes 2 rings a frame for 12 frames on a model with 24 points. One whose particles are numbered
+        // (as many as it has points, on a count of 1) sends them from every point at once.
+        if (points && item.limit === Infinity) {
+          const next = run.created.get(item)! - n;
+          run.pending.push({ def, at: run.age + item.delay, point: next % points, item });
+        } else if (points) for (let i = 0; i < points; i++) run.pending.push({ def, at: run.age + item.delay, point: i, item });
         else run.pending.push({ def, at: run.age + item.delay, item });
       }
     }

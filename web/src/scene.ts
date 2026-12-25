@@ -102,6 +102,7 @@ class ActorAnimation {
   }
 }
 
+type MapPlay = PacketClient['mapPlays'][number];
 interface ArenaState { phase: string | undefined; layers: Map<number, boolean>; mapEffects: Map<number, number> | 'any'; }
 
 interface KeyedView { key: string; group: THREE.Group; }
@@ -207,6 +208,7 @@ export class SceneView {
     const group = new THREE.Group();
     this.arena = group;
     this.scenery = [];
+    this.groupEffects.clear();
     this.arenaScene.add(group);
     try {
       const url = `${import.meta.env.BASE_URL}assets/territory/${territory}/arena.glb`;
@@ -232,8 +234,9 @@ export class SceneView {
           if (r.ok && (r.headers.get('content-type') ?? '').includes('json'))
             for (const e of await r.json() as SceneryEffect[]) {
               // An effect inside a shared group plays when the group's own timeline starts it (a
-              // phase change, a gimmick); the page runs none, so only the loose ones play.
-              if (e.name.split('|')[2] !== '0') continue;
+              // phase change, a gimmick); the loose ones play all along.
+              const [, , group, sub] = e.name.split('|');
+              if (group !== '0') { this.groupEffects.set(`${group}|${sub}`, e); continue; }
               // A placeholder named like the models, so the layer filter shows or hides it with them.
               const node = new THREE.Object3D();
               node.name = THREE.PropertyBinding.sanitizeNodeName(e.name);
@@ -256,6 +259,11 @@ export class SceneView {
           if (r.ok && (r.headers.get('content-type') ?? '').includes('json'))
             this.mapEffectGroups = new Map(Object.entries((await r.json()).slots as Record<string, number>).map(([k, v]) => [Number(k), v]));
         } catch { this.mapEffectGroups.clear(); }
+        try {
+          const r = await fetch(`${import.meta.env.BASE_URL}assets/territory/${territory}/mapplays.json`);
+          this.groupPlays = r.ok && (r.headers.get('content-type') ?? '').includes('json') ? await r.json() : {};
+        } catch { this.groupPlays = {}; }
+        this.warmEffects(new Set(this.expectedPlays.flatMap((p) => this.playsOf(p).map(([e]) => e.path))));
         try {
           const r = await fetch(`${import.meta.env.BASE_URL}assets/territory/${territory}/mapstates.json`);
           if (!r.ok) throw new Error();
@@ -319,6 +327,31 @@ export class SceneView {
   // Shared group → slot state → the pieces shown in it (tools/Extract/MapStates.cs).
   private mapStates = new Map<number, Map<number, Set<number>>>();
   private arenaTerritory = 0;
+  // The effects inside shared groups, by group and place, and which of them each group's timelines start:
+  // group → bit → the frame its fades end, and [place, frame it starts, frame it stops or 0].
+  private readonly groupEffects = new Map<string, SceneryEffect>();
+  private groupPlays: Record<string, Record<string, { Faded: number; Effects: [number, number, number][] }>> = {};
+  private readonly expectedPlays: MapPlay[] = [];
+
+  private playsOf(p: MapPlay): [SceneryEffect, number, number][] {
+    const group = this.mapEffectGroups.get(p.slot);
+    return Object.entries(this.groupPlays[String(group)] ?? {}).filter(([bit]) => p.timeline & Number(bit))
+      .flatMap(([, play]) => play.Effects.flatMap(([sub, from, to]) => {
+        const e = this.groupEffects.get(`${group}|${sub}`);
+        return e ? [[e, from, to] as [SceneryEffect, number, number]] : [];
+      }));
+  }
+
+  // How long a map effect's timeline takes to fade from one look to the next.
+  fadeSeconds(slot: number, timeline: number): number {
+    return Math.max(0, ...Object.entries(this.groupPlays[String(this.mapEffectGroups.get(slot))] ?? {}).filter(([bit]) => timeline & Number(bit)).map(([, p]) => p.Faded)) / 30;
+  }
+
+  // Timelines a fight is known to play: their effects are read ahead.
+  expectPlays(plays: MapPlay[]): void {
+    this.expectedPlays.push(...plays);
+    this.warmEffects(new Set(plays.flatMap((p) => this.playsOf(p).map(([e]) => e.path))));
+  }
 
   // What retail decides per frame: layers a phase holds on or off, and shared groups the
   // content director's map effects switch piece by piece.
@@ -556,6 +589,8 @@ export class SceneView {
     }
     this.updateVfx(snap);
     this.updateScenery();
+    for (const p of client?.mapPlays.splice(0) ?? [])
+      for (const [e, from, to] of this.playsOf(p)) this.effects.sceneryOnce(e.path, e.position, e.rotation, e.scale, from / 30, (to ? to - from : 300) / 30);
     this.effects.update(snap, client, dt, this.camera, this.marks);
     // The game's own ground markers replace the icon stand-ins once they load.
     this.waymarks.visible = !this.marks.some((m) => this.effects.has(`waymark:${m.slot}:${m.x}:${m.z}`));

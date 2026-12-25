@@ -14,9 +14,14 @@ static class MapStates
     // Where the scene chunk's offsets count from.
     private const int Scene = 20;
 
-    // What a timeline does to the pieces: shows or hides them, starts a timeline of a nested group, or moves them.
-    private sealed record Timeline(int Id, Dictionary<uint, bool> Shows, Dictionary<uint, int> Starts, Dictionary<uint, int> Moves);
-    private static readonly Timeline Still = new(0, [], [], []);
+    // What a timeline does to the pieces: shows or hides them, starts a timeline of a nested
+    // group, moves them, or starts (C058) and stops (C019) an effect. Times are frames at 30 a second.
+    private sealed record Timeline(int Id, Dictionary<uint, bool> Shows, Dictionary<uint, (int Id, int Time)> Starts, Dictionary<uint, int> Moves, List<(uint Piece, int Time, bool On)> Effects)
+    {
+        // The frame its last fade ends. A C104 entry holds its fade's length, 1 for none.
+        public int Faded { get; set; }
+    }
+    private static readonly Timeline Still = new(0, [], [], [], []);
 
     public static SortedDictionary<string, uint[]> Of(GameData game, string sgb)
     {
@@ -32,6 +37,42 @@ static class MapStates
             states[(1u << bit).ToString()] = [.. shown];
         }
         return states;
+    }
+
+    public sealed record Play(int Faded, List<long[]> Effects);
+
+    // What each state bit's timeline does over time: the frame its fades between pieces end, and the effects it
+    // starts, each as its place in the group (numbered as Collect does), the frame it starts and the frame it is
+    // stopped (0: it ends by itself). A map effect names two bits: this
+    // timeline, played once, and the state it leaves behind.
+    public static SortedDictionary<string, Play> Plays(GameData game, string sgb)
+    {
+        var plays = new SortedDictionary<string, Play>(StringComparer.Ordinal);
+        if (game.GetFile(sgb) is not { } file) return plays;
+        var timelines = Timelines(file.Data).ToDictionary(t => t.Id);
+        var bits = file.Data.AsSpan(Scene + BinaryPrimitives.ReadInt32LittleEndian(file.Data.AsSpan(Scene + 20)) + 5, 16).ToArray();
+        for (var bit = 0; bit < bits.Length; bit++)
+        {
+            if (!timelines.TryGetValue(bits[bit], out var timeline)) continue;
+            var started = new List<long[]>();
+            Started(game, sgb, timeline, started, 0, 0, 0);
+            if (started.Count > 0 || timeline.Faded > 0) plays[(1u << bit).ToString()] = new(timeline.Faded, started);
+        }
+        return plays;
+    }
+
+    private static void Started(GameData game, string path, Timeline playing, List<long[]> started, int depth, uint sub, int time)
+    {
+        if (depth > 3 || game.GetFile<SgbFile>(path) is not { } sgb) return;
+        foreach (var o in sgb.LayerGroups.SelectMany(g => g.Layers).SelectMany(l => l.InstanceObjects))
+        {
+            var id = sub | (o.InstanceId & 0xFF) << (8 * (3 - depth));
+            if (o.Object is VFXInstanceObject)
+                foreach (var e in playing.Effects.Where(e => e.On && e.Piece == o.InstanceId))
+                    started.Add([id, time + e.Time, playing.Effects.Where(s => !s.On && s.Piece == o.InstanceId && s.Time > e.Time).Select(s => time + s.Time).DefaultIfEmpty(0).Min()]);
+            else if (o.Object is SharedGroupInstanceObject child && playing.Starts.TryGetValue(o.InstanceId, out var start))
+                Started(game, child.AssetPath, Nested(game, child.AssetPath, start.Id), started, depth + 1, id, time + start.Time);
+        }
     }
 
     // Where a group's timelines put its pieces, for those they all put in one place: the glow under the
@@ -76,7 +117,7 @@ static class MapStates
             if (playing.Shows.TryGetValue(o.InstanceId, out var on) && !on) continue;
             var id = depth < 4 ? sub | (o.InstanceId & 0xFF) << (8 * (3 - depth)) : sub;
             if (o.Object is BGInstanceObject) shown.Add(id);
-            else if (o.Object is SharedGroupInstanceObject child) Collect(game, child.AssetPath, Nested(game, child.AssetPath, playing.Starts.GetValueOrDefault(o.InstanceId)), shown, depth + 1, id);
+            else if (o.Object is SharedGroupInstanceObject child) Collect(game, child.AssetPath, Nested(game, child.AssetPath, playing.Starts.GetValueOrDefault(o.InstanceId).Id), shown, depth + 1, id);
         }
     }
 
@@ -101,7 +142,7 @@ static class MapStates
     {
         int I(int at) => BinaryPrimitives.ReadInt32LittleEndian(d.AsSpan(at));
         ushort H(int at) => BinaryPrimitives.ReadUInt16LittleEndian(d.AsSpan(at));
-        var timeline = new Timeline(id, [], [], []);
+        var timeline = new Timeline(id, [], [], [], []);
         if (Encoding.ASCII.GetString(d, start, 4) != "TMLB") return timeline;
         var items = new Dictionary<int, (string Kind, int At)>();
         for (int n = 0, at = start + 12; n < I(start + 8); n++, at += I(at + 4)) items[H(at + 8)] = (Encoding.ASCII.GetString(d, at, 4), at);
@@ -110,8 +151,13 @@ static class MapStates
             foreach (var entry in List(actor.At, 20).SelectMany(track => List(track.At, 12)).OrderBy(e => H(e.At + 10)))
             {
                 if (!instances.TryGetValue(H(actor.At + 10), out var piece)) continue;
-                if (entry.Kind == "C104") timeline.Shows[piece] = d[entry.At + 20] != 0;
-                else if (entry.Kind == "C082") timeline.Starts[piece] = d[entry.At + 20];
+                if (entry.Kind == "C104")
+                {
+                    timeline.Shows[piece] = d[entry.At + 20] != 0;
+                    if (I(entry.At + 12) > 1) timeline.Faded = Math.Max(timeline.Faded, H(entry.At + 10) + I(entry.At + 12));
+                }
+                else if (entry.Kind == "C082") timeline.Starts[piece] = (d[entry.At + 20], H(entry.At + 10));
+                else if (entry.Kind is "C058" or "C019") timeline.Effects.Add((piece, H(entry.At + 10), entry.Kind == "C058"));
                 else if (entry.Kind == "C013" && items.TryGetValue(I(entry.At + 20), out var curves) && curves.Kind == "TMFC") timeline.Moves[piece] = curves.At;
             }
         return timeline;

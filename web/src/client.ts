@@ -23,6 +23,12 @@ export class PacketClient {
   // Map-effect slot → its state bits (FluffySim's MapEffect: 4 hidden, anything else shown).
   readonly mapEffects = new Map<number, number>();
   mapVersion = 0;
+  // Half-way through a map effect's fade between two looks of the arena, which the page makes in one step.
+  fadeSeconds: (slot: number, timeline: number) => number = () => 0;
+  private readonly turning = new Map<number, { state: number; at: number }>();
+  // The timelines map effects asked for since the scene last looked: a packet's upper half names one bit
+  // to play once, its lower half the state that stays.
+  readonly mapPlays: { slot: number; timeline: number }[] = [];
   // Actions each actor resolved since the scene last looked, for their release animations.
   private readonly actions = new Map<number, number[]>();
   // Every action resolved since the scene last looked, for their timelines' effects.
@@ -39,7 +45,7 @@ export class PacketClient {
   }
   clock = 0;
 
-  reset(): void { this.tethers.clear(); this.lockons.clear(); this.signs.clear(); this.mapEffects.clear(); this.actions.clear(); this.fired.length = 0; this.played.length = 0; this.ground.length = 0; this.mapVersion++; this.talk = null; }
+  reset(): void { this.tethers.clear(); this.lockons.clear(); this.signs.clear(); this.mapEffects.clear(); this.mapPlays.length = 0; this.turning.clear(); this.actions.clear(); this.fired.length = 0; this.played.length = 0; this.ground.length = 0; this.mapVersion++; this.talk = null; }
 
   // FluffySim's PacketActor: 1-8 are party seats in PartyRole order, 9 the receiving player,
   // anything above a spawned object's own id.
@@ -77,16 +83,31 @@ export class PacketClient {
         }
         case 'mapSnapshot':
           this.mapEffects.clear();
+          this.turning.clear();
           (p.States as number[]).forEach((state, slot) => this.mapEffects.set(slot, state));
           this.mapVersion++;
           break;
-        case 'mapEffect': this.mapEffects.set(p.Index as number, (p.PacketFlags as number) & 0xFFFF); this.mapVersion++; break;
+        case 'mapEffect':
+          this.mapPlays.push({ slot: p.Index as number, timeline: (p.PacketFlags as number) >>> 16 });
+          this.turning.set(p.Index as number, { state: (p.PacketFlags as number) & 0xFFFF, at: clock + this.fadeSeconds(p.Index as number, (p.PacketFlags as number) >>> 16) / 2 });
+          this.turn(clock);
+          break;
         case 'battleTalk': this.talk = { text: `Battle talk #${p.TextId}`, until: clock + (p.DurationMs as number) / 1000 }; break;
         case 'npcYell': this.talk = { text: `Yell #${p.YellId}`, until: clock + 4 }; break;
       }
     }
     for (const [actor, l] of this.lockons) if (l.until < clock) this.lockons.delete(actor);
     if (this.talk && this.talk.until < clock) this.talk = null;
+  }
+
+  // Gives each piece of the arena its new state once its time has come.
+  turn(clock: number): void {
+    for (const [slot, t] of this.turning) {
+      if (t.at > clock) continue;
+      this.turning.delete(slot);
+      this.mapEffects.set(slot, t.state);
+      this.mapVersion++;
+    }
   }
 
   private control(actor: number, category: number, args: number[], argActor: number): void {
