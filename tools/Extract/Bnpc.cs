@@ -41,7 +41,7 @@ static class Bnpc
             if (skeleton is not null && skin is { } sk) { AddAnimations(game, glb, mc.Type, mc.Model, skeleton, sk.Item2, castFx); AddActionAnimations(game, glb, mc.Type, mc.Model, skeleton, sk.Item2, opts.Actions, casts); }
             if (meshes == 0) { Console.WriteLine($"bnpc {id}: no model at {paths[0]}"); manifest[id.ToString()] = new(null, bnpc.Scale, mc.Type, Skeleton: skl); continue; }
             var file = $"{id}.glb";
-            File.WriteAllBytes(Path.Combine(dir, file), glb.Build());
+            glb.Save(Path.Combine(dir, file));
             manifest[id.ToString()] = new(file, bnpc.Scale, mc.Type, Casts: casts.Count > 0 ? casts : null, Skeleton: skl, CastFx: castFx.Count > 0 ? castFx : null);
             foreach (var fx in castFx.Values.SelectMany(l => l)) effects.Add(fx.Path);
             Console.WriteLine($"bnpc {id}: {paths[0]} v{mc.Variant} scale {bnpc.Scale} → {file}");

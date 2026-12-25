@@ -108,10 +108,9 @@ static class Arena
             };
         })));
         Console.WriteLine($"arena: {lights.Count} lights");
-        var bytes = glb.Build();
-        File.WriteAllBytes(Path.Combine(dir, "arena.glb"), bytes);
+        var size = glb.Save(Path.Combine(dir, "arena.glb"));
         Console.WriteLine($"arena: {effects.Count} effects");
-        Console.WriteLine($"arena: {n} nodes, {meshCache.Count(c => c.Value != null)} meshes, {bytes.Length / 1024 / 1024} MiB → {dir}/arena.glb");
+        Console.WriteLine($"arena: {n} nodes, {meshCache.Count(c => c.Value != null)} meshes, {size / 1024 / 1024} MiB → {dir}/arena.glb");
         return effects.Select(p => p.Mdl).Distinct().ToList();
     }
 

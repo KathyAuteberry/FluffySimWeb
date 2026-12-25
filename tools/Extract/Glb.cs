@@ -6,17 +6,23 @@ using System.Text.Json.Nodes;
 // vertex colour, PNG base-colour textures, and a flat list of instanced nodes.
 sealed class Glb
 {
-    private readonly MemoryStream bin = new();
+    // Kept in pieces and written straight to the file: an arena is 180 MB, and the browser's extractor
+    // ran out of memory holding whole copies of it.
+    private readonly List<byte[]> bin = [];
+    private int binLength;
     private readonly JsonArray bufferViews = [], accessors = [], meshes = [], nodes = [], materials = [], textures = [], images = [];
     private readonly JsonArray skins = [], animations = [];
     private readonly Dictionary<string, int> materialIndex = new();
     private readonly HashSet<int> childNodes = new();
 
+    private void Append(ReadOnlySpan<byte> data) { bin.Add(data.ToArray()); binLength += data.Length; }
+    private void Pad() { if (binLength % 4 != 0) Append(new byte[4 - binLength % 4]); }
+
     private int View(ReadOnlySpan<byte> data, int? target = null)
     {
-        while (bin.Length % 4 != 0) bin.WriteByte(0);
-        var offset = (int)bin.Length;
-        bin.Write(data);
+        Pad();
+        var offset = binLength;
+        Append(data);
         var view = new JsonObject { ["buffer"] = 0, ["byteOffset"] = offset, ["byteLength"] = data.Length };
         if (target is { } t) view["target"] = t;
         bufferViews.Add(view);
@@ -194,7 +200,8 @@ sealed class Glb
         if (channels.Count > 0) animations.Add(new JsonObject { ["name"] = a.Name, ["samplers"] = samplers, ["channels"] = channels });
     }
 
-    public byte[] Build()
+    // Writes the file and returns its size.
+    public long Save(string path)
     {
         var root = new JsonObject
         {
@@ -202,20 +209,20 @@ sealed class Glb
             ["scene"] = 0,
             ["scenes"] = new JsonArray(new JsonObject { ["nodes"] = new JsonArray(Enumerable.Range(0, nodes.Count).Where(i => !childNodes.Contains(i)).Select(i => (JsonNode)i).ToArray()) }),
             ["nodes"] = nodes, ["meshes"] = meshes, ["materials"] = materials, ["accessors"] = accessors,
-            ["bufferViews"] = bufferViews, ["buffers"] = new JsonArray(new JsonObject { ["byteLength"] = bin.Length }),
+            ["bufferViews"] = bufferViews, ["buffers"] = new JsonArray(new JsonObject { ["byteLength"] = binLength }),
         };
         if (skins.Count > 0) root["skins"] = skins;
         if (animations.Count > 0) root["animations"] = animations;
         if (textures.Count > 0) { root["textures"] = textures; root["images"] = images; root["samplers"] = new JsonArray(new JsonObject { ["wrapS"] = 10497, ["wrapT"] = 10497 }); foreach (var t in textures) t!["sampler"] = 0; }
         var json = Encoding.UTF8.GetBytes(root.ToJsonString());
         var jsonPad = (4 - json.Length % 4) % 4;
-        while (bin.Length % 4 != 0) bin.WriteByte(0);
-        using var o = new MemoryStream();
+        Pad();
+        using var o = File.Create(path);
         using var w = new BinaryWriter(o);
-        w.Write(0x46546C67u); w.Write(2u); w.Write((uint)(12 + 8 + json.Length + jsonPad + 8 + bin.Length));
+        w.Write(0x46546C67u); w.Write(2u); w.Write((uint)(12 + 8 + json.Length + jsonPad + 8 + binLength));
         w.Write((uint)(json.Length + jsonPad)); w.Write(0x4E4F534Au); w.Write(json); for (var i = 0; i < jsonPad; i++) w.Write((byte)' ');
-        w.Write((uint)bin.Length); w.Write(0x004E4942u); w.Write(bin.ToArray());
-        return o.ToArray();
+        w.Write((uint)binLength); w.Write(0x004E4942u); foreach (var piece in bin) w.Write(piece);
+        return o.Position;
     }
 
     private static byte[] Bytes<T>(T[] data) where T : unmanaged => System.Runtime.InteropServices.MemoryMarshal.AsBytes(data.AsSpan()).ToArray();

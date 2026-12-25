@@ -80,7 +80,7 @@ static class Human
                 }
             }
             var name = $"job_{jobId}.glb";
-            File.WriteAllBytes(Path.Combine(dir, name), glb.Build());
+            glb.Save(Path.Combine(dir, name));
             manifest[jobId.ToString()] = name;
         }
         File.WriteAllText(manifestPath, JsonSerializer.Serialize(manifest, new JsonSerializerOptions { WriteIndented = true }));
