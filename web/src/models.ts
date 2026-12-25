@@ -8,10 +8,13 @@ export interface ModelInstance { object: THREE.Object3D; clips: THREE.AnimationC
 export interface AnimFx { Time: number; Duration: number; Path: string }
 interface BnpcEntry { File: string | null; Scale: number; Type: number; Invisible?: boolean; Casts?: Record<string, string>; Skeleton?: string; CastFx?: Record<string, AnimFx[]> }
 
+const PLAYER_SKELETON = 'c0801';
+
 // Battle NPC models tools/Extract wrote (assets/bnpc), keyed by BNpcBase id.
 export class ModelLibrary {
   private manifest: Record<string, BnpcEntry> = {};
   private humans: Record<string, string> = {};
+  private binds: Record<string, Record<number, [bone: string, x: number, y: number, z: number]>> = {};
   private readonly loading = new Map<string, Promise<GLTF | null>>();
   private readonly loader = new GLTFLoader();
 
@@ -24,6 +27,10 @@ export class ModelLibrary {
       const r = await fetch(`${import.meta.env.BASE_URL}assets/humans/manifest.json`);
       if (r.ok && (r.headers.get('content-type') ?? '').includes('json')) this.humans = await r.json();
     } catch { /* no humans extracted */ }
+    try {
+      const r = await fetch(`${import.meta.env.BASE_URL}assets/bindpoints.json`);
+      if (r.ok && (r.headers.get('content-type') ?? '').includes('json')) this.binds = await r.json();
+    } catch { /* extracted before bind points were */ }
   }
 
   hasHuman(job: number): boolean { return !!this.humans[job]; }
@@ -44,6 +51,12 @@ export class ModelLibrary {
 
   // The skeleton id ([SKL_ID]) the actor's action timelines resolve with.
   skeleton(bnpcBase: number): string | null { return this.manifest[bnpcBase]?.Skeleton ?? null; }
+
+  // The bone a bind point sits on, and where from it. Every player model is extracted on one race's skeleton.
+  bindPoint(bnpcBase: number | undefined, point: number): { bone: string; offset: THREE.Vector3 } | null {
+    const found = this.binds[bnpcBase ? this.skeleton(bnpcBase) ?? '' : PLAYER_SKELETON]?.[point];
+    return found ? { bone: found[0], offset: new THREE.Vector3(found[1], found[2], found[3]) } : null;
+  }
 
   scale(bnpcBase: number): number { return this.manifest[bnpcBase]?.Scale || 1; }
 

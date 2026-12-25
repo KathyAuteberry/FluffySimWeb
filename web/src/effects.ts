@@ -36,7 +36,8 @@ export class SceneEffects {
   private eobjEffects = new Map<number, PlacedEffect[]>();
 
   constructor(private readonly bodyHeight: (id: number) => number, private readonly skeleton: (id: number) => string | null,
-    private readonly castFx: (id: number, action: number) => AnimFx[], private readonly modelScale: (id: number) => number) {
+    private readonly castFx: (id: number, action: number) => AnimFx[], private readonly modelScale: (id: number) => number,
+    private readonly bindPoint: (id: number, point: number, out: THREE.Vector3) => boolean) {
     void fetch(`${import.meta.env.BASE_URL}assets/eobj.json`)
       .then((r) => (r.ok && (r.headers.get('content-type') ?? '').includes('json') ? r.json() : {}))
       .then((j: Record<string, PlacedEffect[]>) => { this.eobjEffects = new Map(Object.entries(j).map(([k, v]) => [Number(k), v])); })
@@ -168,6 +169,7 @@ export class SceneEffects {
         target: target ? (out) => target(out) : undefined,
         bodyHeight: (onTarget) => this.bodyHeight(onTarget && targetId !== undefined ? targetId : owner),
         bodyScale: (onTarget) => this.modelScale(onTarget && targetId !== undefined ? targetId : owner),
+        bindPoint: (point, onTarget, out) => this.bindPoint(onTarget && targetId !== undefined ? targetId : owner, point, out),
       };
       this.queued.push({ at: this.clock + e.time / 30, path: e.path, anchor, hold: Math.max(e.duration, 1) / 30 });
     }
@@ -246,6 +248,7 @@ export class SceneEffects {
       target: target === undefined ? undefined : (out: THREE.Vector3) => { const b = this.actors.get(target); return b ? out.set(b.x, b.y, b.z) : null; },
       bodyHeight: (onTarget: boolean) => this.bodyHeight(onTarget && target !== undefined ? target : id),
       bodyScale: (onTarget: boolean) => this.modelScale(onTarget && target !== undefined ? target : id),
+      bindPoint: (point: number, onTarget: boolean, out: THREE.Vector3) => this.bindPoint(onTarget && target !== undefined ? target : id, point, out),
     };
   }
 }

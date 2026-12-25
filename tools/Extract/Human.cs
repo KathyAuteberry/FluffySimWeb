@@ -30,6 +30,7 @@ static class Human
             var job = jobs.GetRow(jobId);
             var abbreviation = job.Abbreviation.ToString();
             const string race = "0801";
+            Eid.Add(game, opts.Out, $"c{race}");
             var preset = presets.GetValueOrDefault(jobId);
             var gear = preset is null ? PickGear(items, abbreviation) : PresetGear(items, preset);
             // Keepers of the Moon wear the race's second set of faces.

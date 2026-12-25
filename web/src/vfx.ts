@@ -321,12 +321,11 @@ interface TimelineItem { enabled: boolean; start: number; end: number; emitter: 
 interface TimelineDef { loop: [number, number]; binder: number; items: TimelineItem[] }
 // `body`: how high up the actor's body the point sits, as a share of its height; 0 is its feet.
 // BPT 0 caster, 1 target; BPTP 0 origin, 1 fit to ground, 2 damage circle, 3 a bind point by id
-// (BPID). The page has no bones, so each bind point is a height (BIND_POINT_HEIGHT).
-interface BinderPoint { target: boolean; body: number; offset: Vec3Curve }
+// (BPID): a place on a bone (bindpoints.json), or a height for a figure without one.
+interface BinderPoint { target: boolean; point: number | null; body: number; offset: Vec3Curve }
 
-// Bind point ids (VFXEditor's list) as a share of the body's height. UNVERIFIED: 29 (n_root,
-// "centre of character") is tuned so a Relativity clock floats where retail shows it, above the
-// head; the rest follow the bone each names.
+// Bind point ids (VFXEditor's list) as a share of the body's height, for figures whose bones are not
+// known: stand-ins, and those not extracted with their bind points.
 const BIND_POINT_HEIGHT: Record<number, number> = {
   0: 0, 71: 0, 34: 0.03, 35: 0.03, 10: 0.2, 11: 0.2, 31: 0.55, 32: 0.5, 33: 0.5, 77: 0.5, 78: 0.5, 8: 0.6, 9: 0.6,
   30: 0.6, 16: 0.6, 28: 0.75, 29: 0.75, 6: 0.82, 7: 0.82, 1: 0.92, 27: 0.93, 43: 0.93, 44: 0.93, 26: 0.95, 25: 1, 42: 1.1,
@@ -474,7 +473,7 @@ class EffectDef {
         const prp = get<Tree>(b, name);
         const type = num(prp, 'BPTP');
         const body = type === 3 ? BIND_POINT_HEIGHT[num(prp, 'BPID', 3)] ?? 0.5 : type === 2 ? 0.5 : 0;
-        return { target: num(prp, 'BPT') === 1, body, offset: new Vec3Curve(get(prp, 'Pos'), 0) };
+        return { target: num(prp, 'BPT') === 1, point: type === 3 ? num(prp, 'BPID', 3) : null, body, offset: new Vec3Curve(get(prp, 'Pos'), 0) };
       };
       return { start: point('PrpS'), goal: point('PrpG'), carry: num(b, 'BnVr') === 1 ? Curve.of(get(get<Tree>(b, 'Data'), 'COF')) ?? null : null,
         grows: num(b, 'bTSc') !== 0,
@@ -574,6 +573,8 @@ export interface Anchor {
   target?(out: THREE.Vector3): THREE.Vector3 | null;
   // Height of the owner's or the target's body centre above its feet.
   bodyHeight?(target: boolean): number;
+  // From the owner's or the target's feet to one of its bind points; false when it is not known.
+  bindPoint?(point: number, target: boolean, out: THREE.Vector3): boolean;
   bodyScale?(target: boolean): number;
 }
 
@@ -1250,7 +1251,8 @@ export class Effect {
     const onTarget = (point ? point.target : fallbackTarget) && !!this.anchor.target;
     if (onTarget) { if (!this.anchor.target!(out)) return null; } else out.copy(ownerPos);
     if (!point) return out;
-    if (point.body) out.y += 2 * point.body * (this.anchor.bodyHeight?.(onTarget) ?? 0);
+    if (point.point !== null && this.anchor.bindPoint?.(point.point, onTarget, v6)) out.add(v6);
+    else if (point.body) out.y += 2 * point.body * (this.anchor.bodyHeight?.(onTarget) ?? 0);
     return out.add(point.offset.sample(f, v6));
   }
 

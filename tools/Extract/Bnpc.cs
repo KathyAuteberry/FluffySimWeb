@@ -26,6 +26,7 @@ static class Bnpc
             var skl = mc.Type is 2 or 3 ? Prefix(mc.Type, mc.Model) : null;
             // The generic helper body: retail never draws it, the encounter's VFX stand in.
             if (mc.Type == 3 && mc.Model == 9994) { manifest[id.ToString()] = new(null, bnpc.Scale, mc.Type, true, Skeleton: skl); Console.WriteLine($"bnpc {id}: invisible helper"); continue; }
+            if (skl is not null) Eid.Add(game, opts.Out, skl);
             var paths = ModelPaths(mc.Type, mc.Model, mc.Base);
             if (paths.Count == 0) { Console.WriteLine($"bnpc {id}: ModelChara {bnpc.ModelChara.RowId} type {mc.Type} not supported"); manifest[id.ToString()] = new(null, bnpc.Scale, mc.Type, Skeleton: skl); continue; }
             var glb = new Glb();

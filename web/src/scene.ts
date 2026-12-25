@@ -23,11 +23,15 @@ interface ActorView {
   anim: ActorAnimation | null;
   speed: number;
   measured?: { height: number; at: number };
+  bones?: { mesh: THREE.SkinnedMesh; byName: Map<string, THREE.Bone> };
 }
 
 // Plays an actor's battle animations: idle, run and death from the resident set, the cast loop
 // a cast bar names, and an action's release once it resolves.
 const BLEND = 0.2;
+// A bind point's bone "n_hara_noanim_trans": where n_hara rests, whatever the animation does (UNVERIFIED).
+const STILL = '_noanim_trans';
+const bindMatrix = new THREE.Matrix4();
 
 class ActorAnimation {
   private readonly mixer: THREE.AnimationMixer;
@@ -128,7 +132,7 @@ export class SceneView {
   }, (id) => {
     const b = this.lastActors.get(id)?.bnpcBase;
     return b ? this.models.scale(b) : 1;
-  });
+  }, (id, point, out) => this.bindPoint(id, point, out));
   private marks: Waymark[] = [];
   private arena: THREE.Object3D | null = null;
   private scenery: THREE.Object3D[] = [];
@@ -557,6 +561,34 @@ export class SceneView {
     this.waymarks.visible = !this.marks.some((m) => this.effects.has(`waymark:${m.slot}:${m.x}:${m.z}`));
     this.updateTethers(snap, client);
     this.updateLabels(snap, focus, client);
+  }
+
+  // From an actor's feet to a bind point, in the pose it stands in now.
+  private bindPoint(id: number, point: number, out: THREE.Vector3): boolean {
+    const view = this.actors.get(id), a = this.lastActors.get(id);
+    const place = a && this.models.bindPoint(a.bnpcBase, point);
+    if (!view || !place) return false;
+    const standing = (v: THREE.Vector3): boolean => { v.multiplyScalar(a.bnpcBase ? this.models.scale(a.bnpcBase) : 1).applyQuaternion(view.root.quaternion); return true; };
+    if (!view.bones) {
+      let mesh: THREE.SkinnedMesh | undefined;
+      view.root.traverse((o) => { if (!mesh && (o as THREE.SkinnedMesh).isSkinnedMesh) mesh = o as THREE.SkinnedMesh; });
+      if (!mesh) {
+        // The helpers a fight casts from have no body, but the root is where they stand.
+        if (place.bone !== 'n_root') return false;
+        return standing(out.copy(place.offset));
+      }
+      view.bones = { mesh, byName: new Map(mesh.skeleton.bones.map((b) => [b.name, b])) };
+    }
+    const { mesh, byName } = view.bones, still = place.bone.endsWith(STILL), bone = byName.get(still ? place.bone.slice(0, -STILL.length) : place.bone);
+    if (!bone) return false;
+    if (still) {
+      const { bones, boneInverses } = mesh.skeleton;
+      out.setFromMatrixPosition(bindMatrix.copy(boneInverses[bones.indexOf(bone)]).invert()).add(place.offset);
+      return standing(out);
+    }
+    bone.updateWorldMatrix(true, false);
+    out.copy(place.offset).applyMatrix4(bone.matrixWorld).sub(view.root.position);
+    return true;
   }
 
   // Half the height of what the actor shows, remeasured each second while its model loads. One that
