@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { canJoin, farFirst, ParticleBatch, type Seen } from './batch';
+import { canJoin, farFirst, ParticleBatch, fitsBatch, type Seen } from './batch';
 
 // The game's AVFX effects, from the chunk trees tools/Extract writes (assets/vfx/**.json).
 // A scheduler starts timelines; a timeline runs emitters over a frame window; an emitter spawns
@@ -80,13 +80,14 @@ class Curve {
     return (2 * t3 - 3 * t2 + 1) * a[c] + (t3 - 2 * t2 + t) * m0 + (3 * t2 - 2 * t3) * b[c] + (t3 - t2) * m1;
   }
   value(frame: number): number { return this.sample(frame, tmp3)[2]; }
-  // A create count's step key holds its value from just after the key before it, unlike other
-  // curves (UNVERIFIED beyond the cases at emit).
+  // A create count's step key leaves the count before it standing until its own frame ("8 until
+  // frame 8, then none"), unless that was 0: then its value counts from just after the key before.
+  // UNVERIFIED beyond the cases at emit.
   count(frame: number): number {
     const k = this.keys;
     if (frame <= k[0][0] || k.length === 1) return k[0][4];
     for (let i = 1; i < k.length; i++) {
-      if (frame <= k[i][0]) return k[i][1] === KeyType.Step ? k[i][4] : k[i - 1][4] + (k[i][4] - k[i - 1][4]) * (frame - k[i - 1][0]) / Math.max(1e-6, k[i][0] - k[i - 1][0]);
+      if (frame <= k[i][0]) return k[i][1] === KeyType.Step ? k[i - 1][4] || k[i][4] : k[i - 1][4] + (k[i][4] - k[i - 1][4]) * (frame - k[i - 1][0]) / Math.max(1e-6, k[i][0] - k[i - 1][0]);
     }
     return k[k.length - 1][4];
   }
@@ -189,6 +190,7 @@ interface ParticleDef {
   kind: number;
   disc: DiscDef | null;
   fresnel: FresnelDef | null;
+  joins?: boolean;
   additive: boolean;
   drawMode: number;
   billboard: boolean;
@@ -329,7 +331,6 @@ class EffectDef {
   // rings count fiftieths of the radius, a waymark is drawn at 0.8.
   readonly revised: THREE.Matrix4;
   readonly softRange: number;
-  private readonly loaded = new Map<number, { source: THREE.Texture; copies: THREE.Texture[]; ready: boolean; arrived: Promise<void> }>();
 
   constructor(tree: Tree, private readonly base: string, readonly omen = false) {
     const root = get<Tree>(tree, 'AVFX')!;
@@ -486,19 +487,22 @@ class EffectDef {
   }
 
   loadTextures(): Promise<unknown> {
-    return Promise.all(this.textures.map((_, i) => { this.texture(i); return this.loaded.get(i)?.arrived; }));
+    return Promise.all(this.textures.map((_, i) => { this.texture(i); return pictures.get(this.url(i))?.arrived; }));
   }
 
   // A copy per particle, each with its own UV scroll; copies made before the image arrives are
   // refreshed when it does.
+  private url(index: number): string { return `${this.base}${this.textures[index].replace(/\.atex$/, '.png')}`; }
+
   texture(index: number): THREE.Texture | null {
     if (index < 0 || index >= this.textures.length) return null;
-    let entry = this.loaded.get(index);
+    const url = this.url(index);
+    let entry = pictures.get(url);
     if (!entry) {
       const copies: THREE.Texture[] = [];
       let arrive = (): void => {};
       const arrived = new Promise<void>((resolve) => { arrive = resolve; });
-      const source = loader.load(`${this.base}${this.textures[index].replace(/\.atex$/, '.png')}`, () => {
+      const source = loader.load(url, () => {
         entry!.ready = true;
         for (const c of copies) c.version++;
         copies.length = 0;
@@ -507,18 +511,21 @@ class EffectDef {
       source.colorSpace = THREE.NoColorSpace;
       source.anisotropy = 4;
       entry = { source, copies, ready: false, arrived };
-      this.loaded.set(index, entry);
+      pictures.set(url, entry);
     }
-    // Copies share the image: bumping only the copy's own version sets its sampler without
-    // uploading the image again, which needsUpdate would do for every particle spawned.
+    // Copies share the image, but three.js marks it changed with each copy, and would upload it
+    // again for every particle spawned.
+    const image = entry.source.source, version = image.version;
     const copy = entry.source.clone();
-    if (entry.ready) copy.version++;
-    else { copy.version = 0; entry.copies.push(copy); }
+    image.version = version;
+    if (!entry.ready) { copy.version = 0; entry.copies.push(copy); }
     return copy;
   }
 }
 
 const loader = new THREE.TextureLoader();
+// Every effect file's pictures by address: many files show the same ones.
+const pictures = new Map<string, { source: THREE.Texture; copies: THREE.Texture[]; ready: boolean; arrived: Promise<void> }>();
 
 // Where an effect sits: its owner (a world spot or an actor) and, for binders, the target.
 // tools/Extract/Tmb.cs: per action, its cast effect and timeline keys; per timeline, its effects.
@@ -921,7 +928,7 @@ export class Effect {
       for (const particle of this.def.particles) this.spawn(particle, run, 0, undefined, item);
     }
     this.group.userData.textures = this.particles.flatMap((p) => [...p.masks.map((m) => m.texture), ...(p.distort ? [p.distort.texture] : [])]);
-    const batches = this.def.particles.filter((d) => !d.simple && !STRIPS.includes(d.kind)).map((d) => this.batch(d, 0).mesh).filter((m) => !m.parent);
+    const batches = this.def.particles.filter((d) => this.batches(d)).map((d) => this.batch(d, 0).mesh).filter((m) => !m.parent);
     for (const m of batches) this.group.add(m);
     return { group: this.group, dispose: () => { for (const p of this.particles) this.discard(p); for (const m of batches) m.removeFromParent(); } };
   }
@@ -998,13 +1005,20 @@ export class Effect {
     return { object, material, masks, distort, soft };
   }
 
+  // Whether particles of a kind can be drawn as one batch.
+  batches(def: ParticleDef): boolean {
+    return def.joins ??= !def.simple && !STRIPS.includes(def.kind)
+      && fitsBatch((def.texture >= 0 ? 1 : 0) + def.masks.length + (def.distort ? 1 : 0), layoutsOf(def, this.def.models[def.model]).filter((l) => l !== 'uv').length + (def.fresnel ? 1 : 0));
+  }
+
   // The kind's nth batch: more than one when other particles have to be drawn in between.
   batch(def: ParticleDef, n: number): ParticleBatch {
     if (def.batches[n]) return def.batches[n];
     const { object, material, masks, distort } = this.look(def);
     material.userData.normals = !!def.fresnel;
     return def.batches[n] = new ParticleBatch((object as THREE.Mesh).geometry, material,
-      [...(material.map ? ['vMapUv'] : []), ...masks.map((_, i) => `vMask${i}Uv`), ...(distort ? ['vBendUv'] : [])]);
+      [...(material.map ? [['vMapUv', def.uvSet] as const] : []), ...masks.map((m, i) => [`vMask${i}Uv`, m.def.uvSet] as const), ...(distort ? [['vBendUv', def.distort!.uvSet] as const] : [])]
+        .map(([name, set]) => ({ name, layout: layoutOf(set, (object as THREE.Mesh).geometry) })));
   }
 
   // Lists the particles showing now, with where the camera sees each.
@@ -1312,8 +1326,15 @@ function placeTexture(map: THREE.Texture, uv: UvSet, f: number): void {
 const COLOR_JOIN = ['c.rgb *= m.rgb;', 'c.rgb += m.rgb;', 'c.rgb = max(c.rgb - m.rgb, 0.0);', 'c.rgb = max(c.rgb, m.rgb);', 'c.rgb = min(c.rgb, m.rgb);', ''];
 const ALPHA_JOIN = ['c.a *= m.a;', 'c.a = max(c.a, m.a);', 'c.a = min(c.a, m.a);', ''];
 
+// The model attribute holding a UV set's coordinates.
+function layoutOf(set: number, geometry: THREE.BufferGeometry | undefined): string { return geometry?.getAttribute(`layout${set}`) ? `layout${set}` : 'uv'; }
+function layoutsOf(def: ParticleDef, model: THREE.BufferGeometry | undefined): string[] {
+  const geometry = def.kind === Kind.Model || def.kind === Kind.LightModel ? model : undefined;
+  return [...new Set([...(def.texture >= 0 ? [def.uvSet] : []), ...def.masks.map((m) => m.uvSet), ...(def.distort ? [def.distort.uvSet] : [])].map((set) => layoutOf(set, geometry)))];
+}
+
 function patchMap(material: THREE.MeshBasicMaterial, def: ParticleDef, map: boolean, masks: { def: MaskDef; texture: THREE.Texture }[], distort: Particle['distort'], geometry: THREE.BufferGeometry | undefined): void {
-  const layout = (set: number) => (geometry?.getAttribute(`layout${set}`) ? `layout${set}` : 'uv');
+  const layout = (set: number) => layoutOf(set, geometry);
   const toAlpha = (v: string) => `${v} = vec4(vec3(1.0), max(max(${v}.r, ${v}.g), ${v}.b));`;
   const bent = (slot: number) => (distort && def.distort!.targets[slot] ? ' + bend' : '');
   const edges = [def.border[0] ? 'vMapUv.x < 0.0 || vMapUv.x > 1.0' : '', def.border[1] ? 'vMapUv.y < 0.0 || vMapUv.y > 1.0' : ''].filter(Boolean).join(' || ');
@@ -1599,7 +1620,7 @@ export class VfxSystem {
       const pt = d.particle;
       // Between whole numbers, so effects keep their place among everything else in the scene.
       (pt.spriteMesh ?? pt.object).renderOrder = d.order + i * 1e-4;
-      if (pt.sprites || pt.emitter.lens || STRIPS.includes(pt.def.kind)) return;
+      if (pt.emitter.lens || !d.effect.batches(pt.def)) return;
       const at = open.get(pt.def);
       if (at !== undefined) {
         d.batch = at;

@@ -2,6 +2,15 @@ import * as THREE from 'three';
 
 const PLACE = 12 + 4; // Three rows of the matrix, then the colour.
 
+export interface BatchUv { name: string; layout: string }
+
+// Each texture's place takes six numbers; the soft fade and the distortion's strength one each.
+function strideOf(textures: number): number { return PLACE + Math.ceil((textures * 6 + 2) / 4) * 4; }
+
+// Whether a kind's shader stays within the 16 attributes WebGL promises: position, uv and colour,
+// `more` of the model's own, and the batch's.
+export function fitsBatch(textures: number, more: number): boolean { return 3 + more + strideOf(textures) / 4 <= 16; }
+
 // Many particles of one kind in one draw, in the order they were added.
 export class ParticleBatch {
   readonly mesh: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.Material>;
@@ -9,10 +18,10 @@ export class ParticleBatch {
   private buffer!: THREE.InstancedInterleavedBuffer;
   private count = 0;
 
-  // `uvs` names what places each texture in the shader: vMapUv first when there is a map.
-  constructor(base: THREE.BufferGeometry, material: THREE.Material, private readonly uvs: string[]) {
-    // Each texture's place takes six numbers; the soft fade and the distortion's strength one each.
-    this.stride = PLACE + Math.ceil((uvs.length * 6 + 2) / 4) * 4;
+  // `uvs` names what places each texture in the shader, and the attribute it reads: vMapUv first
+  // when there is a map.
+  constructor(base: THREE.BufferGeometry, material: THREE.Material, private readonly uvs: BatchUv[]) {
+    this.stride = strideOf(uvs.length);
     const geometry = new THREE.InstancedBufferGeometry();
     geometry.index = base.index;
     for (const [name, attribute] of Object.entries(base.attributes)) if (name !== 'normal' || material.userData.normals) geometry.setAttribute(name, attribute);
@@ -62,14 +71,14 @@ export class ParticleBatch {
 }
 
 // Turns what a particle's shader reads per draw into what it reads per instance.
-function readBatch(material: THREE.Material, uvs: string[], stride: number): void {
+function readBatch(material: THREE.Material, uvs: BatchUv[], stride: number): void {
   const before = material.onBeforeCompile.bind(material);
   const key = material.customProgramCacheKey.bind(material);
   const cell = (n: number) => `batch${(PLACE + n) >> 2}[${(PLACE + n) & 3}]`;
-  const row = (n: number) => `dot(vec3(${cell(n)}, ${cell(n + 1)}, ${cell(n + 2)}), vec3(uv, 1.0))`;
+  const row = (n: number, layout: string) => `dot(vec3(${cell(n)}, ${cell(n + 1)}, ${cell(n + 2)}), vec3(${layout}, 1.0))`;
   material.onBeforeCompile = (shader, renderer) => {
     before(shader, renderer);
-    const places = uvs.map((name, i) => `${name} = vec2(${row(i * 6)}, ${row(i * 6 + 3)});`).join('\n');
+    const places = uvs.map(({ name, layout }, i) => `${name} = vec2(${row(i * 6, layout)}, ${row(i * 6 + 3, layout)});`).join('\n');
     shader.vertexShader = `${Array.from({ length: stride / 4 }, (_, i) => `attribute vec4 batch${i};`).join('\n')}
 flat varying vec4 vBatchColor;\nflat varying vec2 vBatchMore;\n${shader.vertexShader}`
       .replace('#include <project_vertex>', `${places}
