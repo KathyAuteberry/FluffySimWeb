@@ -858,21 +858,28 @@ function tintSkies(t: number): void {
   for (const sky of skies) sky.color.setHSL(hue / 360, 1, 0.5).multiplyScalar(fade);
 }
 
+// UNVERIFIED: a layered material glows with its own picture, by its emissive colour. The strength is
+// fitted, with the spotlights', to the floor in game footage of one arena.
+const LAYER_GLOW = 0.5;
+
 // A layered background material: two textures with a layout and colour each, blended by the
 // vertices. An arena floor's tiles stand diagonally in one and straight in the other.
-function drawLayers(material: THREE.MeshStandardMaterial, data: { diffuse?: number[]; multiDiffuse?: number[]; uvScale?: number[] }): void {
+function drawLayers(material: THREE.MeshStandardMaterial, data: { diffuse?: number[]; multiDiffuse?: number[]; uvScale?: number[]; emissive?: number[] }): void {
   const second = material.aoMap ?? material.map!, scale = data.uvScale ?? [1, 1, 1, 1];
   if (material.aoMap) { second.colorSpace = THREE.SRGBColorSpace; second.anisotropy = 8; material.aoMap = null; }
   const tint = [new THREE.Color(...rgb(data.diffuse ?? [1])), new THREE.Color(...rgb(data.multiDiffuse ?? data.diffuse ?? [1]))];
-  const uniforms = { second: { value: second }, layerScale: { value: new THREE.Vector4(...scale) }, layerTint: { value: tint } };
+  const glow = new THREE.Vector3(...rgb(data.emissive ?? [0])).multiplyScalar(LAYER_GLOW);
+  const uniforms = { second: { value: second }, layerGlow: { value: glow }, layerScale: { value: new THREE.Vector4(...scale) }, layerTint: { value: tint } };
+  material.userData.layerUniforms = uniforms;
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = `attribute vec2 uv1;\nattribute float _blend;\nvarying vec3 vSecond;\n${shader.vertexShader}`
       .replace('#include <uv_vertex>', '#include <uv_vertex>\nvSecond = vec3(uv1, _blend);');
-    shader.fragmentShader = `uniform sampler2D second;\nuniform vec4 layerScale;\nuniform vec3 layerTint[2];\nvarying vec3 vSecond;\n${shader.fragmentShader}`
+    shader.fragmentShader = `uniform sampler2D second;\nuniform vec4 layerScale;\nuniform vec3 layerTint[2], layerGlow;\nvarying vec3 vSecond;\n${shader.fragmentShader}`
       .replace('#include <map_fragment>', `vec4 layer0 = texture2D(map, vMapUv * layerScale.xy), layer1 = texture2D(second, vSecond.xy * layerScale.zw);
 layer0.rgb *= layerTint[0]; layer1.rgb *= layerTint[1];
-diffuseColor *= mix(layer0, layer1, vSecond.z);`);
+diffuseColor *= mix(layer0, layer1, vSecond.z);`)
+      .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\ntotalEmissiveRadiance += layerGlow * diffuseColor.rgb;');
   };
   material.customProgramCacheKey = () => 'layers';
 }
@@ -957,7 +964,7 @@ function layoutLight(l: LayoutLight, origin: THREE.Vector3): THREE.Object3D | nu
   if (Math.hypot(l.position[0] - origin.x, l.position[2] - origin.z) > 30) return null;
   const color = new THREE.Color().setRGB(l.color[0] / 255, l.color[1] / 255, l.color[2] / 255, THREE.SRGBColorSpace);
   // UNVERIFIED: the game's intensity scale and cone, matched by eye to retail's floor colour.
-  const spot = new THREE.SpotLight(color, l.intensity * 0.4, 0, THREE.MathUtils.degToRad(l.cone), 0.3, 0);
+  const spot = new THREE.SpotLight(color, l.intensity * 0.14, 0, THREE.MathUtils.degToRad(l.cone), 0.3, 0);
   spot.name = THREE.PropertyBinding.sanitizeNodeName(l.name);
   spot.userData.light = true;
   spot.position.fromArray(l.position);

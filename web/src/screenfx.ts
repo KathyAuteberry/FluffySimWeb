@@ -24,7 +24,7 @@ THREE.ShaderChunk.colorspace_fragment = `{
 export class ScreenPipeline {
   // UNVERIFIED: all matched to game footage of one arena. Saturation, contrast and gain stand in for
   // the game's own colour grading, which is not extracted.
-  readonly look = { threshold: 1, knee: 0.3, bloom: 0.4, saturation: 1.05, contrast: 1.1, gain: 0.95 };
+  readonly look = { threshold: 1, knee: 0.3, bloom: 0.4, saturation: 1.25, contrast: 1.2, gain: 0.95 };
   private readonly scene = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
   private blurred: THREE.WebGLRenderTarget | null = null;
   private readonly mips = Array.from({ length: LEVELS }, () => new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false }));
