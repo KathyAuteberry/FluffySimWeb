@@ -108,6 +108,14 @@ combine flags `TCCT`/`TCAT`, `Data`) reads `web/public/assets/vfx/**/<name>.json
   (the release's black ball). `clearNegatives` lifts it back to black.
 - A shared group's timelines also place pieces (C013, `MapStates.Places`). The glow below the arena is stored 75 m
   too low for t≥62.5 and was lost from view; extract the arena again to get it.
+- A map effect's packet names two bits: the lower half is the state that stays, the upper half the timeline that
+  leads there. Its C058 and C019 entries start and stop effects, and C104 entries hold their fade's length
+  (`MapStates.Plays`, written to `mapplays.json`). The clouds are `b2169swit1_o`, started by bits 32 and 64 of slot 40.
+- A model emitter sends each particle from its next emit point, not every particle from every point, unless its
+  particles are numbered (UNVERIFIED for the numbered ones).
+- What makes the release's sky pale is its inverting sphere (`d1049sp08c0k1` particle 3), not the glows drawn over
+  it: at t=12.3 the error against the recording is 76, without the three glows 64, with the inversion at half
+  strength 53. Its texture is plain white there and its colour is as the file says, so why the game's is darker is open.
 - A `CnOf` of 0.5 brings a powder half its size nearer the camera, so floors don't cut it.
 - Simple-animation sprites read their sheet cells, drag, random size, roll and pivot.
 - The depth offset is not applied behind the camera, where it cut floor-wide planes across.
@@ -136,6 +144,7 @@ combine flags `TCCT`/`TCAT`, `Data`) reads `web/public/assets/vfx/**/<name>.json
   - the Maelstrom's darkness is grey-lilac, the game's deep blue. The lilac is additive particle 4 of
     `n4gc_b_g14c0k1`, whose colour runs from blue to lilac in 25 frames. Held at its first key it
     matches the game exactly, but nothing in the file was found that says so
+    (border type, hue, and leaving the grey texture's own brightness in were tried: the last only turns it black)
   - the upper Maelstrom's eye is red, the game's blue
   - the Maelstrom's closing flash (particle 18, t≈31.0) is as large as the game's but about 0.05 s late,
     so a single frame there can look far too white
@@ -144,8 +153,10 @@ combine flags `TCCT`/`TCAT`, `Data`) reads `web/public/assets/vfx/**/<name>.json
     (particle 2 of `n4gw01dmg2_y1`, unlit) matches
   - the moving walls' telegraph matches across its edge, but leaves about 0.3 s after the game's; only
     its brightest line is softer in the game
-  - at t≈62.5–64 white and pink clouds sweep the sky in the game (probably effects the arena's own timeline
-    starts, C019 entries, not read); the page has none. After it the game's sky is dark blue with stars, ours black
+  - the clouds of the arena's change (t≈1–2.5 and 62.5–64) match in timing and shape, but the gaps between them
+    are black where the game's are blue and purple, and the game's clouds also pale the floor. The page swaps the
+    arena in one step half-way; the game fades over 15 to 30 frames. After it the game's sky is dark blue with
+    stars, ours black
   - the rings and clock faces round the arena don't turn or change; the sky lacks its faint grid
   - Spell-in-Waiting markers are red-orange, the game's gold
   - hourglass glass is an even teal (UNVERIFIED stand-in); the game's has moving highlights

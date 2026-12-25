@@ -104,7 +104,8 @@ A built page has no game files at all (`web/ship.mjs`) and never asks the server
 starts the simulator only when this browser holds a whole extraction, stamped with the extractor's
 build. It still ships the dump (`data/dump`): ids, a start position and stand-in party looks, no game
 text. Which pieces each map effect shows also comes from the install (`MapStates.cs`): the state bit
-picks one of the shared group's timelines, whose C104 entries show and hide pieces.
+picks one of the shared group's timelines, whose C104 entries show and hide pieces. The effects a
+change starts, and how long it fades, come from the same timelines (`mapplays.json`).
 
 ## Next steps
 
