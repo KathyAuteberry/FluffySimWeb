@@ -3,6 +3,7 @@ using System.Text;
 using Lumina;
 using Lumina.Data.Files;
 using static Lumina.Data.Parsing.Layer.LayerCommon;
+using static Lumina.Data.Parsing.Common;
 
 // Which pieces of a shared group each map-effect state shows. A state is a bit, the group's settings
 // name the timeline each bit plays ("circle_on1", "circle_off"), and that timeline's C104 entries show
@@ -13,9 +14,9 @@ static class MapStates
     // Where the scene chunk's offsets count from.
     private const int Scene = 20;
 
-    // What a timeline does to the pieces: shows or hides them, or starts a timeline of a nested group.
-    private sealed record Timeline(int Id, Dictionary<uint, bool> Shows, Dictionary<uint, int> Starts);
-    private static readonly Timeline Still = new(0, [], []);
+    // What a timeline does to the pieces: shows or hides them, starts a timeline of a nested group, or moves them.
+    private sealed record Timeline(int Id, Dictionary<uint, bool> Shows, Dictionary<uint, int> Starts, Dictionary<uint, int> Moves);
+    private static readonly Timeline Still = new(0, [], [], []);
 
     public static SortedDictionary<string, uint[]> Of(GameData game, string sgb)
     {
@@ -32,6 +33,39 @@ static class MapStates
         }
         return states;
     }
+
+    // Where a group's timelines put its pieces, for those they all put in one place: the glow under the
+    // Futures Rewritten arena is stored 75 m too low and every state lifts it. A C013 entry names the
+    // curves (TMFC): position (0x40 to 0x42), rotation in degrees (0x43 to 0x45) and scale (0x47 to 0x49),
+    // each with the offset and the count of its keys. A piece that moves, or that some
+    // state shows without placing it, keeps its stored place.
+    public static Dictionary<uint, Transformation> Places(byte[] d)
+    {
+        int I(int at) => BinaryPrimitives.ReadInt32LittleEndian(d.AsSpan(at));
+        var places = new Dictionary<uint, Transformation>();
+        var moving = new HashSet<uint>();
+        var timelines = Timelines(d);
+        foreach (var (piece, curves) in timelines.SelectMany(t => t.Moves))
+        {
+            var v = new Dictionary<int, float>();
+            for (int n = 0, track = curves + 8 + I(curves + 12) + 8; n < I(curves + 16); n++, track += 16)
+                if (I(track + 8) == 1) v[d[track]] = BinaryPrimitives.ReadSingleLittleEndian(d.AsSpan(track + I(track + 4) + 8));
+            Vector3? Of(int first) => v.TryGetValue(first, out var x) && v.TryGetValue(first + 1, out var y) && v.TryGetValue(first + 2, out var z) ? new Vector3 { X = x, Y = y, Z = z } : null;
+            if (Of(0x40) is not { } at || Of(0x43) is not { } turn || Of(0x47) is not { } size) { moving.Add(piece); continue; }
+            const float Degree = MathF.PI / 180;
+            var place = new Transformation { Translation = at, Rotation = new Vector3 { X = turn.X * Degree, Y = turn.Y * Degree, Z = turn.Z * Degree }, Scale = size };
+            if (places.TryGetValue(piece, out var other) && !(Same(other.Translation, place.Translation) && Same(other.Rotation, place.Rotation) && Same(other.Scale, place.Scale))) moving.Add(piece);
+            places[piece] = place;
+        }
+        foreach (var piece in places.Keys.ToList())
+        {
+            var shown = timelines.Where(t => t.Shows.GetValueOrDefault(piece)).ToList();
+            if (moving.Contains(piece) || shown.Count == 0 || !shown.All(t => t.Moves.ContainsKey(piece))) places.Remove(piece);
+        }
+        return places;
+    }
+
+    private static bool Same(Vector3 a, Vector3 b) => a.X == b.X && a.Y == b.Y && a.Z == b.Z;
 
     // Numbers the pieces as Arena.Collect does: a byte of instance id for each level, outermost first.
     private static void Collect(GameData game, string path, Timeline playing, SortedSet<uint> shown, int depth, uint sub)
@@ -67,7 +101,7 @@ static class MapStates
     {
         int I(int at) => BinaryPrimitives.ReadInt32LittleEndian(d.AsSpan(at));
         ushort H(int at) => BinaryPrimitives.ReadUInt16LittleEndian(d.AsSpan(at));
-        var timeline = new Timeline(id, [], []);
+        var timeline = new Timeline(id, [], [], []);
         if (Encoding.ASCII.GetString(d, start, 4) != "TMLB") return timeline;
         var items = new Dictionary<int, (string Kind, int At)>();
         for (int n = 0, at = start + 12; n < I(start + 8); n++, at += I(at + 4)) items[H(at + 8)] = (Encoding.ASCII.GetString(d, at, 4), at);
@@ -78,6 +112,7 @@ static class MapStates
                 if (!instances.TryGetValue(H(actor.At + 10), out var piece)) continue;
                 if (entry.Kind == "C104") timeline.Shows[piece] = d[entry.At + 20] != 0;
                 else if (entry.Kind == "C082") timeline.Starts[piece] = d[entry.At + 20];
+                else if (entry.Kind == "C013" && items.TryGetValue(I(entry.At + 20), out var curves) && curves.Kind == "TMFC") timeline.Moves[piece] = curves.At;
             }
         return timeline;
     }

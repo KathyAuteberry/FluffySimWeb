@@ -101,7 +101,13 @@ combine flags `TCCT`/`TCAT`, `Data`) reads `web/public/assets/vfx/**/<name>.json
   <skeleton,...>` writes just that file.
 - A particle bound to the camera (binder type `lens`) lives in camera space and moves with a quake.
 - Draw mode 5 (Reverse) inverts what is behind it: the orange floor and violet sky at t≈12.3.
-- `bC2A` makes a texture white with its brightness as opacity.
+- `bC2A` turns a texture's brightness into opacity and keeps its hue at full strength. Against the recording
+  that is closer than plain white at 8 of 17 moments, most of all at the release, equal at 4, and worse by at
+  most 0.2 of 255 at 5.
+- Reverse on a glow brighter than white gives less than nothing, which then swallows every glow drawn over it
+  (the release's black ball). `clearNegatives` lifts it back to black.
+- A shared group's timelines also place pieces (C013, `MapStates.Places`). The glow below the arena is stored 75 m
+  too low for t≥62.5 and was lost from view; extract the arena again to get it.
 - A `CnOf` of 0.5 brings a powder half its size nearer the camera, so floors don't cut it.
 - Simple-animation sprites read their sheet cells, drag, random size, roll and pivot.
 - The depth offset is not applied behind the camera, where it cut floor-wide planes across.
@@ -138,12 +144,14 @@ combine flags `TCCT`/`TCAT`, `Data`) reads `web/public/assets/vfx/**/<name>.json
     (particle 2 of `n4gw01dmg2_y1`, unlit) matches
   - the moving walls' telegraph matches across its edge, but leaves about 0.3 s after the game's; only
     its brightest line is softer in the game
-  - the coloured glow below the arena disappears after t≈63.5; the game keeps it
+  - at t≈62.5–64 white and pink clouds sweep the sky in the game (probably effects the arena's own timeline
+    starts, C019 entries, not read); the page has none. After it the game's sky is dark blue with stars, ours black
   - the rings and clock faces round the arena don't turn or change; the sky lacks its faint grid
   - Spell-in-Waiting markers are red-orange, the game's gold
   - hourglass glass is an even teal (UNVERIFIED stand-in); the game's has moving highlights
-  - the release (t≈11.7–13): the sky after it is lavender, the game's dark blue; its centre shows a black
-    ball with red rings, the game's is pink; the closing white-out comes about 0.3 s early
+  - the release (t≈11.7–13): the sky after it is a lighter, greyer blue than the game's, so the vignette over it
+    (`d1049sp08c0k1` particle 0) may be too weak (its distance is not the cause); the closing white-out comes
+    about 0.3 s early
 - Unread or guessed fields, each marked UNVERIFIED in `vfx.ts`:
   - texture combine types: a plain model's colour texture with `TCCT` 1 adds (the Quicken
     clock's white hands); on quads and light models it still multiplies, since adding there lit

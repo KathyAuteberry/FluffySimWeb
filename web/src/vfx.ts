@@ -193,6 +193,14 @@ function setBlend(m: THREE.MeshBasicMaterial, mode: number): void {
   m.blending = THREE.AdditiveBlending;
 }
 
+// A glow brighter than white leaves less than nothing when it is inverted, and that swallowed every
+// glow drawn after it: a release had a black ball at its centre. This lifts it back to black.
+const LIFT = new THREE.MeshBasicMaterial({ color: 0, transparent: true, depthTest: false, depthWrite: false, side: THREE.DoubleSide,
+  blending: THREE.CustomBlending, blendEquation: THREE.MaxEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor });
+const clearNegatives: THREE.Object3D['onAfterRender'] = function (this: THREE.Object3D, renderer, _scene, camera, geometry) {
+  renderer.renderBufferDirect(camera, null as unknown as THREE.Scene, geometry, LIFT, this, null as never);
+};
+
 const enum Kind { Powder = 1, Windmill = 2, Line = 3, Model = 5, Polyline = 6, Quad = 8, Decal = 10, DecalRing = 11, Disc = 12, LightModel = 13, Laser = 14 }
 
 interface DiscDef { angle: number; radius: number; width: number; rise: number[]; inner: number[]; outer: number[] }
@@ -1048,13 +1056,14 @@ export class Effect {
     if (def.fresnel && (object as THREE.Mesh).geometry?.getAttribute('normal')) withFresnel(material, def.fresnel);
     const soft = def.soft && !def.simple && (PLANAR.includes(def.kind) || def.kind === Kind.Model || def.kind === Kind.LightModel) ? { value: 0 } : null;
     if (soft) withSoftFade(material, soft, this.def.softRange);
+    if (def.drawMode === DrawMode.Reverse) object.onAfterRender = clearNegatives;
     object.renderOrder = def.priority; // Higher draw priority draws later, over the rest.
     return { object, material, masks, distort, soft };
   }
 
   // Whether particles of a kind can be drawn as one batch.
   batches(def: ParticleDef): boolean {
-    return def.joins ??= !def.simple && !STRIPS.includes(def.kind)
+    return def.joins ??= !def.simple && def.drawMode !== DrawMode.Reverse && !STRIPS.includes(def.kind)
       && fitsBatch((def.texture >= 0 ? 1 : 0) + def.masks.length + (def.distort ? 1 : 0), layoutsOf(def, this.def.models[def.model]).filter((l) => l !== 'uv').length + (def.fresnel ? 1 : 0));
   }
 
@@ -1392,7 +1401,9 @@ function layoutsOf(def: ParticleDef, model: THREE.BufferGeometry | undefined): s
 
 function patchMap(material: THREE.MeshBasicMaterial, def: ParticleDef, map: boolean, masks: { def: MaskDef; texture: THREE.Texture }[], distort: Particle['distort'], geometry: THREE.BufferGeometry | undefined): void {
   const layout = (set: number) => layoutOf(set, geometry);
-  const toAlpha = (v: string) => `${v} = vec4(vec3(1.0), max(max(${v}.r, ${v}.g), ${v}.b));`;
+  // The brightest channel becomes the opacity, and the colour keeps its hue at full strength: a blue
+  // gradient lights the release's sky blue, where plain white washed it out.
+  const toAlpha = (v: string) => `${v}.a = max(max(${v}.r, ${v}.g), ${v}.b); ${v}.rgb /= max(${v}.a, 0.001);`;
   const bent = (set: number) => (distort && def.distort!.targets[set] ? ' + bend' : '');
   const edges = [def.border[0] ? 'vMapUv.x < 0.0 || vMapUv.x > 1.0' : '', def.border[1] ? 'vMapUv.y < 0.0 || vMapUv.y > 1.0' : ''].filter(Boolean).join(' || ');
   // From the first texture that does more than multiply, the joins come after the particle's own

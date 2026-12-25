@@ -117,6 +117,12 @@ static class Arena
         return effects.Select(p => p.Mdl).Distinct().ToList();
     }
 
+    private static InstanceObject Moved(InstanceObject o, Lumina.Data.Parsing.Common.Transformation place)
+    {
+        o.Transform = place;
+        return o;
+    }
+
     // sub: the object's place inside its top-level shared group as the client numbers it (an arena
     // snapshot's SubId), one byte of SGB instance id per nesting level, outermost first.
     private static void Collect(GameData game, InstanceObject obj, Matrix4x4 parent, string layer, List<Placed> placed, int depth, uint group, uint sub)
@@ -139,10 +145,11 @@ static class Arena
             case SharedGroupInstanceObject sg when depth < 6:
                 var sgb = game.GetFile<SgbFile>(sg.AssetPath);
                 if (sgb is null) break;
+                var places = MapStates.Places(sgb.Data);
                 foreach (var layerGroup in sgb.LayerGroups)
                 foreach (var l in layerGroup.Layers)
                 foreach (var child in l.InstanceObjects)
-                    Collect(game, child, world, layer, placed, depth + 1, group, depth < 4 ? sub | (child.InstanceId & 0xFF) << (8 * (3 - depth)) : sub);
+                    Collect(game, places.TryGetValue(child.InstanceId, out var place) ? Moved(child, place) : child, world, layer, placed, depth + 1, group, depth < 4 ? sub | (child.InstanceId & 0xFF) << (8 * (3 - depth)) : sub);
                 break;
         }
     }
