@@ -6,7 +6,7 @@
 |---|---|
 | Simulation | FluffySim's own `Game`/`ScenarioSession` in WebAssembly; Mana strat clears with autopilot (seed 7, Succeeded at t≈80.6) |
 | Player | Any seat, drawn with that seat's job model; Standard or Legacy movement at 6 y/s; autopilot, pause, restart, seeds from an on-screen bar; anti-knockback (Arm's Length/Surecast), Rampart and the tank 40% cooldown on 1–3, resolved as FluffySim's UserActions does |
-| Frame rate | Crystallize Time's heaviest 33 s at 2580×1080 on the dev machine: 8.3 ms a frame typically, 1% above 15.1 ms (34 and 55 ms before the December 2026 work); with FFXIV running too, 10 and 18 ms. The first play after loading still hitches while things load. About 350 draw calls; the graphics card needs 3 ms. `tools/bench` measures it |
+| Frame rate | Crystallize Time's heaviest 33 s at 2580×1080 on the dev machine: 8.3 ms a frame typically, 1% above 15.1 ms (34 and 55 ms before the December 2026 work); with FFXIV running too, 9 and 17 ms, 1.3% of frames over the 16.6 ms that 60 fps allows. The first play after loading still hitches while things load. About 350 draw calls; the graphics card needs 3 ms. `tools/bench` measures it |
 | Asset dump | `tools/Dump` runs all 134 catalog scenarios headless (every strat clears) and lists the assets each one uses |
 | Arena | Real FRU geometry and textures from the territory's LGB/SGB layout. Shared groups follow the content director's map-effect slots (`ContentDirectorManagedSG` maps slot → layout instance), and each slot state shows the pieces a retail capture recorded for it (the P4 floor variant, one model per hourglass state); layers follow the sim's layer holds and their layer sets; a stand-in edge glow at the sim's boundary |
 | Bosses and NPCs | Usurper, Oracle, Gaia, drachen and the rest as skinned models with idle/death animations, the cast loop each cast bar names and each action's release animation |
@@ -17,6 +17,7 @@
 | Music | The phase's BGM, converted by FluffySim's own `ScdOgg`, following the sim's BGM calls; volume in the menu |
 | Waymarks | Placed by the scenario, drawn with the game's waymark effects (letters face the camera, rising squares) |
 | Action effects | Each action's cast glow (ActionCastVFX) and the VFX entries of its cast, release and hit timelines (TMB C012), read by `tools/Extract/Tmb.cs` for the bosses' skeletons |
+| Started animations | Timelines a scenario starts by itself (actor control 0x197) play their effects, and their fades hide and show the actor (`vfx/played.json`, from the dump's timeline ids) |
 | Event objects | `tools/Extract/EObjs.cs` writes the effects each event object's shared group places (`eobj.json`); objects without a shared group, such as the entrance barrier, draw nothing |
 
 ## Known gaps and UNVERIFIED choices

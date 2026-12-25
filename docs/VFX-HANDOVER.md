@@ -18,6 +18,18 @@ a field of view of 44.7°. Sim time = video time − 8.45 s. The page shows the 
 `?autostart&autopilot&seed=1&pose=100,35.4,135.4,100,0,103`. Both bosses vanish at Akh Morn in it:
 that came from the replay's parked camera and is fixed in FluffySim, so it is not something to copy. The game's waymark letters come from a font mod.
 
+Three later recordings, same size, seed and field of view, each show one thing from a camera that
+sees it well (sim time = video time − offset):
+
+| Recording | Shows | Page option | Offset (s) |
+|---|---|---|---|
+| `2026-12-24 10-36-33.mp4` | the Maelstrom from above | `pose=100,45,101,100,0,100` | 6.29 |
+| `2026-12-24 10-38-46.mp4` | rim and floor | `pose=100,10,130,100,0,117` | 2.69 |
+| `2026-12-24 10-40-56.mp4` | the moving walls | `pose=135,25,100,100,0,100&up=0,0.80,-0.60` | 5.83 |
+
+FluffySim's free camera kept an old up direction in the last one; `up=x,y,z` rolls the page's camera
+to match (the value is fitted by eye).
+
 Compare moment by moment: `node tools/bench/bench.mjs --runs 0 --shots 5,12.3 --size 2580x1080
 --query pose=… --label new --out <dir>` saves the page's frames, and `node tools/bench/pair.mjs
 --video <file> --offset 8.45 --at 5,12.3 --out pairs.png <dir>/new` lays them beside the game's.
@@ -69,24 +81,39 @@ combine flags `TCCT`/`TCAT`, `Data`) reads `web/public/assets/vfx/**/<name>.json
 - Particles of a kind are drawn together (`batch.ts`) only where nothing drawn between them overlaps
   them on screen, or both add or both screen, so the picture stays that of drawing each in turn.
 - Light shafts fade by their vertices' opacity (`COLOR_0`, exported for `lightshaft.shpk` only).
+- An arena material can have two layers, each on its own texture layout, mixed by the vertices
+  (`TEXCOORD_1`, `_BLEND`; `blendLayouts` in `scene.ts`). The floor's grid is on the second.
+- An effect model has four texture layouts and each texture names one (`UvSN`). The extractor writes
+  all four (8 numbers a vertex) when they differ, otherwise one pair (stride 4).
+- Colour joined by Add, Subtract, Max or Min comes after the particle's own colour, and so does every
+  texture after it. Multiplied in earlier, the Maelstrom's glow turned into a white column.
+- A texture's rotation (`UvSt` `Rot`) turns it the other way from three.js's `rotation` on a flipped V.
+  Turned backwards, the wall telegraph's bright line lay down its middle instead of along both edges.
+- A telegraph whose cast is over fades as a whole in a quarter of a second, arrows included.
+- An emitter's colour and opacity multiply those of its particles.
+- A scenario can start an animation by itself (actor control 0x197). `vfx/played.json` maps those
+  timelines to their files; the page plays their effects and hides or shows the actor by their C094
+  fades. This is how the Oracle is swallowed by a black ball at t≈24.3 and the Usurper returns at 25.8.
 
 **Known gaps:**
 - Against the recording, by how much a player notices:
-  - the rim's stone is grey between its lightning, the game's is deep blue; what tints it is unknown
-  - the floor's line grid runs straight in the game and diagonally in ours, probably a second
-    texture-coordinate set blended in by vertex colour, which the extractor drops
-  - the Maelstrom's burst at t≈25.5 is a white column over the north half; the game shows two small
-    white balls
+  - the Maelstrom's burst: its ring stays brighter and longer than the game's, the darkness is
+    grey-lilac instead of deep blue, and the hourglass frame shows as a black shape in the bright core
+  - the Maelstrom's closing flash (particle 18, t≈31.0) is as large as the game's but about 0.05 s late,
+    so a single frame there can look far too white
+  - the Oracle's black ball (t≈24.3–25.3) is smaller than the game's and partly covered by that ring
+  - the blasts at t≈12.3 and 17.3 are harder and whiter than the game's
+  - the rim's stone is greyer than the game's deep blue-violet; its shapes match
   - the ice burst at t≈56.5 (`m0640_sp024_c0v` particle 6, 7–13 m smoke sprites under scales 2 × 2.2)
     is a solid white cloud, the game's a faint haze; the shards also last longer than the game's
-  - the exaline walls: at t≈38 ours shows a gold wall mid-arena the game doesn't, at t≈45 the wall
-    at the arena's near edge is much fainter than the game's
+  - the moving walls: the gold sheet matches, its white front edge is brighter than the game's, it
+    fades about 0.2 s sooner, and the telegraph's chevrons lack the repeated trails behind each one
   - the coloured glow below the arena disappears after t≈63.5; the game keeps it
   - the rings and clock faces round the arena don't turn or change; the sky lacks its faint grid
   - Spell-in-Waiting markers are red-orange, the game's gold
-  - line telegraphs lack the game's bright red-orange edges
   - hourglass glass is an even teal (UNVERIFIED stand-in); the game's has moving highlights
-  - the release's white-out (t≈11.7) is a flat grey-lilac at the screen's edges, the game's brighter
+  - the release's white-out (t≈11.7) is a flat grey-lilac at the screen's edges, the game's brighter;
+    its white centre is a round ball, the game's throws spiky rays
 - Unread or guessed fields, each marked UNVERIFIED in `vfx.ts`:
   - texture combine types: a plain model's colour texture with `TCCT` 1 adds (the Quicken
     clock's white hands); on quads and light models it still multiplies, since adding there lit
@@ -94,7 +121,7 @@ combine flags `TCCT`/`TCAT`, `Data`) reads `web/public/assets/vfx/**/<name>.json
     tints the colour instead (the Spell-in-Waiting marker's rings had vanished under it). Other
     combine types multiply; a "max" reading turns the status clocks into squares
   - distortion textures (`TD`): the Crystallize Time release ring (`d1049sp08c0k1` particle
-    20) is a broad faint band where the game shows a thin white line; its TD runs on UV set 1
+    20) is a broad faint band where the game shows a thin white line
   - fresnel `FrC` read as an exponent
   - a powder's simple-animation sprites ignore the particle scale, which spreads their area
   - binder carry-over (`COF`)
@@ -130,8 +157,7 @@ combine flags `TCCT`/`TCAT`, `Data`) reads `web/public/assets/vfx/**/<name>.json
   What drives the colour (the weather's
   environment set) is not extracted: the territory has no `.envb` beside its level.
 - Exalines: the omen's chevrons come from a child emitter on a model's emit points, which the
-  page now runs. Ours sit nearer one edge of the strip than the game's centre row, and the
-  game's red-orange edge lines are missing. The Tidal Light wall's `dist_*` texture bends rather
+  page now runs. The Tidal Light wall's `dist_*` texture bends rather
   than masks, so it is no longer read as a mask; the wall still reads brighter than in game.
 - Jitter: frame-to-frame flicker measured over the floor and sky follows the camera, which is
   aliasing of fine texture detail; the game hides it with its anti-aliasing.
@@ -161,8 +187,8 @@ combine flags `TCCT`/`TCAT`, `Data`) reads `web/public/assets/vfx/**/<name>.json
   band was particle 19, a ring disc (`PrVT` 12) on the `tone028dc` ramp: a disc's U now runs
   across the band and V around it (every disc in the data has 2–7 points on U and 24–60 on V),
   so it draws a thin bright ring like the game's at t≈25.95; the other discs in the fight
-  barely change. The game's ring is wispy from its distortion texture (`TD`, UV set 1), which is
-  still unread. The hard-edged rectangles at t≈25–26 had two sources. The dark one was the
+  barely change. The game's ring is wispy from its distortion texture (`TD`, UV set 1).
+  The hard-edged rectangles at t≈25–26 had two sources. The dark one was the
   Maelstrom's particle 5, a windmill (`PrVT` 2) drawn as one quad: a windmill is now four blades
   meeting at its centre, the quarter-glow texture's bright corner on the pivot, so it shows as
   the game's soft dark ball (UNVERIFIED layout). The white one was the dragon head catch
@@ -178,14 +204,6 @@ combine flags `TCCT`/`TCAT`, `Data`) reads `web/public/assets/vfx/**/<name>.json
   donut after a dragon head's pop (helpers on the pop spots, t≈25.9, `n4gc_b_g12t0k1`) binds to
   the player who hugged the head and had followed them; in game it stays on the ground. Hit
   timelines still follow their target, with no evidence either way.
-- The Maelstrom burst's pale column is particle 7: a screen-facing model (model 1, an ellipsoid
-  shell) scaled 15 × 15 × 30 with its 40° X tilt applied after it turns to the camera, so its
-  long depth axis stands up on screen. Negating the tilt or turning the model about Y before
-  the tilt changes the column but gives no round burst either; the game's own burst is mostly
-  hidden by its radial blur, with only a thin bright streak rising from the core at t≈24.4.
-  A camera-facing model's rotation order needs a view of it without the blur, or a top-down
-  recording of the Maelstrom, before it can be changed: about 90 camera-facing particles in the
-  fight's effects carry X or Y rotations.
 - The light shaft at t≈28.9 is not the Rewind drop: it is `n4g2_b0_g02t0c`, a beam from the sky
   onto the stacked group. In the game it lands as a narrow bright magenta pillar with a white core,
   turning deep blue by t≈29.25. Its timeline starts emitters 9 and 10 only (the 32 m polyline, on
@@ -200,8 +218,8 @@ combine flags `TCCT`/`TCAT`, `Data`) reads `web/public/assets/vfx/**/<name>.json
   - Over the bright arena floor a Screen blend adds almost nothing, while drawn additively the same
     meshes show a white line down to the floor. Screen was tuned against the dragon heads' glow
     (trxssq), so it was left alone.
-- Next, by size of the gap: the Maelstrom burst's look (see above); the stack beam at t≈28.9 (see above); the white band at t≈45 where the game has a
-  yellow wall; the clock tether's brightness; the Spell-in-Waiting marker's orange.
+- Next, by size of the gap: the Maelstrom's ring and darkness; the stack beam
+  at t≈28.9 (see above); the clock tether's brightness; the Spell-in-Waiting marker's orange.
 - Joyless Dragonsong has no extracted effect; the fragment of fate needs a human model builder.
 
 **Rules:**
