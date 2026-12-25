@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { OWN_FILES_ONLY } from './assets';
 import type { Actor, Snapshot, Waymark } from './types';
 import { buildOmen, disposeGroup, shapeForAction, shapeForVfx } from './omen';
 import { ROLE_SHORT, roleColor } from './roles';
@@ -257,6 +258,8 @@ export class SceneView {
             this.mapEffectGroups = new Map(Object.entries((await r.json()).slots as Record<string, number>).map(([k, v]) => [Number(k), v]));
         } catch { this.mapEffectGroups.clear(); }
         try {
+          // Read off a retail capture, so a built copy goes without.
+          if (OWN_FILES_ONLY) throw new Error();
           const r = await fetch(`${import.meta.env.BASE_URL}data/mapstates-${territory}.json`);
           if (!r.ok) throw new Error();
           const table = await r.json() as Record<string, Record<string, number[]>>;

@@ -1,0 +1,66 @@
+// Plants each kind of file a build must not have in a copy of a clean build, and expects a refusal.
+//   npm run build && node --test ship.test.mjs
+import assert from 'node:assert/strict';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { after, before, test } from 'node:test';
+import { check } from './ship.mjs';
+
+const root = import.meta.dirname, dist = join(root, 'dist'), box = mkdtempSync(join(tmpdir(), 'ship-')), copy = join(box, 'dist');
+before(() => { for (const part of ['index.html', 'asset-sw.js', 'licenses.txt', 'app', 'data']) cpSync(join(dist, part), join(copy, part), { recursive: true }); });
+after(() => { rmSync(box, { recursive: true, force: true }); });
+
+const nowhere = join(box, 'none');
+function refuses(file, content, why, publicDir = nowhere) {
+  const path = join(copy, file);
+  mkdirSync(dirname(path), { recursive: true });
+  const old = existsSync(path) ? readFileSync(path) : null;
+  if (typeof content === 'function') content(path); else writeFileSync(path, content);
+  try { assert.throws(() => check(copy, publicDir), why); } finally { rmSync(path); if (old) writeFileSync(path, old); }
+}
+const wasm = (...parts) => Buffer.concat([Buffer.from('\0asm\x01\0\0\0', 'latin1'), Buffer.alloc(5000, 7), ...parts.map((p) => Buffer.from(p, 'latin1')), Buffer.alloc(99, 7)]);
+
+test('the clean build passes', () => { assert.ok(check(dist, join(root, 'public')).files > 100); check(copy, nowhere); });
+
+test('folders and names outside the list', () => {
+  for (const file of ['assets/sheets/Action.csv', 'assets/territory/1238/arena.glb', 'data/sheets/Status.csv', 'data/devgame.json', 'data/mapstates-1238.json', 'game-dev/ffxiv/0a0000.win32.dat0',
+    'progress/shots/1.webp', 'newfolder/a.js', '_framework/FluffySim.Web.Sim.pdb', '_framework/dotnet.js.map', '_framework/x.wasm.gz']) refuses(file, 'x', /not on the list/);
+  refuses('app/linked.js', (path) => symlinkSync(join(copy, 'index.html'), path), /a link/);
+});
+
+test('game formats and media under an allowed name', () => {
+  const kinds = {
+    'sqpack archive': 'SqPack\0\0\0\0\0\0\0\x04\0\0', sound: 'SEDBSSCF\x03\0\0\0\0\x04\x30\0', effect: 'XFVA\x10\x20\0\0reV\0', sheet: 'EXDF\0\x02\0\0',
+    model: 'glTF\x02\0\0\0', music: 'OggS\0\x02\0\0\0\0\0\0\0\0', 'PNG picture': '\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0', 'WebP picture': 'RIFF\x01\x02\x03\0WEBPVP8 ',
+    'JPEG picture': '\xff\xd8\xff\xe0\0\x10JFIF\0', 'packed file': 'PK\x03\x04\x14\0\0\0',
+  };
+  for (const [name, bytes] of Object.entries(kinds)) refuses('_framework/Inside.wasm', wasm(bytes), new RegExp(`holds a ${name}`));
+  refuses('app/picture.wasm', 'plain', /not WebAssembly/);
+  refuses('app/bytes.js', Buffer.from([1, 2, 255, 254]), /not text/);
+  refuses('app/packed.js', `const a = "${'QUJD'.repeat(2000)}"`, /packed into it/);
+});
+
+test('game text in the data files', () => {
+  refuses('data/dump/extra.json', JSON.stringify({ id: 'x', assets: { status: [{ name: 'Some status' }] } }), /has text at .assets.status.name/);
+  refuses('data/dump/extra.json', JSON.stringify({ id: 'x', assets: { vfx: ['Some status'] } }), /has text at .assets.vfx/);
+});
+
+test('pieces of an extraction on this computer, wherever they are', () => {
+  const game = join(box, 'public'), secret = Buffer.from(Array.from({ length: 4000 }, (_, i) => (i * 7919 + (i >> 3) * 31) & 255));
+  mkdirSync(join(game, 'assets/vfx'), { recursive: true }); mkdirSync(join(game, 'data/sheets'), { recursive: true });
+  writeFileSync(join(game, 'assets/vfx/a.bin'), secret);
+  const line = 'A made-up description that is long enough to be told apart';
+  writeFileSync(join(game, 'data/sheets/Status.csv'), `#,Description\n1,${line}\n`);
+  refuses('_framework/Inside.wasm', wasm(secret.subarray(1000, 3000).toString('latin1')), /holds part of assets\/vfx\/a\.bin/, game);
+  refuses('_framework/Inside.wasm', wasm(Buffer.from(line, 'utf16le').toString('latin1')), /holds part of data\/sheets\/Status\.csv/, game);
+  refuses('app/text.js', `const a = "${line}"`, /holds part of data\/sheets\/Status\.csv/, game);
+});
+
+// With real files, where this computer has any.
+test('real extracted files', { skip: !existsSync(join(root, 'public/assets')) }, () => {
+  const found = {};
+  const walk = (dir) => { for (const e of readdirSync(dir, { withFileTypes: true })) { const p = join(dir, e.name); if (e.isDirectory()) walk(p); else if (e.isFile()) (found[e.name.split('.').pop()] ??= p); } };
+  walk(join(root, 'public/assets'));
+  for (const [ext, path] of Object.entries(found)) if (ext !== 'txt' && readFileSync(path).length > 400) refuses('_framework/Inside.wasm', wasm(readFileSync(path).toString('latin1')), /holds/, join(root, 'public'));
+});

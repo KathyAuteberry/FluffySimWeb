@@ -40,6 +40,7 @@ static class FromDump
         }
         Console.WriteLine($"dump: {arenas.Count} arenas, {bnpcs.Count} battle NPCs, {jobs.Count} jobs");
 
+        Sheets.Run(game, opts.Out);
         Icons.Run(game, opts);
         foreach (var (territory, center) in arenas)
             foreach (var path in Arena.Run(game, opts.With(territory.ToString(), center: new(center.X, center.Z), radius: ArenaRadius)))

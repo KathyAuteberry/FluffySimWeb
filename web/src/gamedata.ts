@@ -8,7 +8,7 @@ const statuses = new Map<number, StatusInfo>();
 let iconsAvailable = false;
 
 export async function loadGameData(): Promise<void> {
-  const text = await (await fetch(`${import.meta.env.BASE_URL}data/sheets/Status.csv`)).text();
+  const text = await (await fetch(`${import.meta.env.BASE_URL}assets/sheets/Status.csv`)).text();
   const rows = parseCsv(text);
   const header = rows.find((r) => r.includes('Name') && r.includes('Icon')) ?? rows[0];
   const col = (name: string) => header.indexOf(name);

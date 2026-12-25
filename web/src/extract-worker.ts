@@ -40,7 +40,11 @@ async function run(): Promise<void> {
   const exports = await rt.getAssemblyExports('FluffySim.Web.Extract');
   const error: string = exports.ExtractWeb.Run('/game/sqpack', '/dump', '/out', filter);
 
+  if (error) { post({ kind: 'done', error, stored: 0 }); return; }
+
+  // Without its stamp an extraction counts as unfinished, so that one cut short isn't played from.
   const cache = await caches.open(ASSET_CACHE);
+  await cache.delete(`${origin}${EXTRACT_STAMP}`);
   let stored = 0;
   const walk = async (dir: string, rel: string): Promise<void> => {
     for (const name of FS.readdir(dir) as string[]) {
@@ -54,14 +58,20 @@ async function run(): Promise<void> {
     }
   };
   await walk('/out', '');
+  const missing: string[] = [];
+  for (const need of NEEDED) if (!(await cache.match(`${origin}assets/${need}`))) missing.push(need);
+  if (missing.length) { post({ kind: 'done', error: `The game folder seems incomplete: ${missing.join(', ')} could not be made from it.`, stored }); return; }
   const build = await extractorBuild(origin);
-  if (build && !error) await cache.put(`${origin}${EXTRACT_STAMP}`, new Response(build, { headers: { 'content-type': 'text/plain' } }));
-  post({ kind: 'done', error, stored });
+  if (build) await cache.put(`${origin}${EXTRACT_STAMP}`, new Response(build, { headers: { 'content-type': 'text/plain' } }));
+  post({ kind: 'done', error: '', stored });
 }
+
+// What the page cannot start without.
+const NEEDED = ['sheets/Action.csv', 'sheets/Status.csv', 'icons/manifest.json', 'bnpc/manifest.json', 'humans/manifest.json', 'territory/1238/arena.glb'];
 
 function contentType(name: string): string {
   const ext = name.slice(name.lastIndexOf('.') + 1).toLowerCase();
-  return ({ json: 'application/json', png: 'image/png', glb: 'model/gltf-binary', ogg: 'audio/ogg', bin: 'application/octet-stream' } as Record<string, string>)[ext]
+  return ({ json: 'application/json', csv: 'text/csv; charset=utf-8', png: 'image/png', glb: 'model/gltf-binary', ogg: 'audio/ogg', bin: 'application/octet-stream' } as Record<string, string>)[ext]
     ?? 'application/octet-stream';
 }
 

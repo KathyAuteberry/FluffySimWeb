@@ -15,6 +15,7 @@ using static Lumina.Data.Parsing.Layer.LayerCommon;
 //   extract eobj <EObj id,...>   effects of event objects' shared groups
 //   extract [--game <sqpack>] [--out <dir>] human <ClassJob id,...>
 //   extract [--game <sqpack>] [--out <dir>] binds <skeleton,...>   only their bind points, as m0640 or c0801
+//   extract [--game <sqpack>] [--out <dir>] sheets   the game sheets the simulator reads
 //   extract [--game <sqpack>] [--out <dir>] music <BGM id,...>
 //   extract [--game <sqpack>] [--out <dir>] dump <FluffySim.Dump output dir> [--filter text]
 //   extract [--list] debug <game path>...
@@ -38,6 +39,7 @@ var game = new GameData(opts.Game, new LuminaOptions { PanicOnSheetChecksumMisma
 Directory.CreateDirectory(opts.Out);
 switch (opts.Command)
 {
+    case "sheets": Sheets.Run(game, opts.Out); break;
     case "icons": Icons.Run(game, opts); break;
     case "arena": Arena.Run(game, opts); break;
     case "bnpc": Vfx.Run(game, opts.With(string.Join(',', Bnpc.Run(game, opts)))); break;

@@ -12,6 +12,7 @@
     <JsonSerializerIsReflectionEnabledByDefault>true</JsonSerializerIsReflectionEnabledByDefault>
     <Optimize>true</Optimize>
     <WasmDebugLevel>0</WasmDebugLevel>
+    <PathMap>$(HOME)=/_</PathMap>
     <NoWarn>$(NoWarn);CA1416;WASM0001;IL2026;IL3050</NoWarn>
   </PropertyGroup>
   <ItemGroup>

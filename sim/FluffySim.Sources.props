@@ -10,6 +10,8 @@
     <!-- Where the FluffySim checkout and Dalamud's managed assemblies live. -->
     <FluffySimDir Condition="'$(FluffySimDir)'==''">$(MSBuildThisFileDirectory)../../FluffySim/</FluffySimDir>
     <DalamudLibPath Condition="'$(DalamudLibPath)'==''">$(HOME)/.local/share/dev.goats.xivlauncher/dalamud/Hooks/dev/</DalamudLibPath>
+    <!-- Built files are served: without this they name the folders of the computer that built them. -->
+    <PathMap>$(HOME)=/_</PathMap>
     <Src>$(FluffySimDir)AnoMech/</Src>
     <Tests>$(FluffySimDir)tests/AnoMech.Tests/</Tests>
   </PropertyGroup>

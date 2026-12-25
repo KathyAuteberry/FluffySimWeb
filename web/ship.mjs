@@ -1,0 +1,201 @@
+// What a built copy may contain. Square Enix files must never be in it, so nothing is copied from
+// public/ unless it is named here, and every file that ends up in dist is then checked by content.
+import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { dirname, join, relative, resolve, sep } from 'node:path';
+import { createHash } from 'node:crypto';
+import { homedir } from 'node:os';
+
+// Vite puts our own code here; "assets" is the address of the visitor's extracted files.
+export const CODE_DIR = "app";
+
+const ALLOWED = [
+  /^index\.html$/, /^asset-sw\.js$/, /^licenses\.txt$/,
+  new RegExp(`^${CODE_DIR}/[\\w.-]+\\.(js|css|wasm)$`),
+  /^(extract\/)?_framework\/[\w.-]+\.(js|wasm)$/,
+  /^data\/dump\/[\w.-]+\.json$/,
+];
+
+// ---- Copying ---------------------------------------------------------------------------------
+
+export function ship(publicDir, dist, notices) {
+  cpSync(join(publicDir, "asset-sw.js"), join(dist, "asset-sw.js"));
+  for (const runtime of ["_framework", "extract/_framework"]) copyRuntime(join(publicDir, runtime), join(dist, runtime));
+  copyDump(join(publicDir, "data/dump"), join(dist, "data/dump"));
+  writeFileSync(join(dist, "licenses.txt"), notices);
+}
+
+const START = "/*json-start*/", END = "/*json-end*/";
+
+// Only what the runtime's own start-up list names: no debug symbols (they hold paths of the computer
+// that built them), source maps, packed duplicates or development helpers.
+function copyRuntime(from, to) {
+  const boot = readFileSync(join(from, "dotnet.js"), "utf8");
+  const at = boot.indexOf(START), end = boot.indexOf(END);
+  if (at < 0 || end < 0) throw new Error(`${from}/dotnet.js has no start-up list`);
+  const config = JSON.parse(boot.slice(at + START.length, end)), r = config.resources;
+  delete r.pdb;
+  delete r.libraryInitializers;
+  delete r.modulesAfterConfigLoaded;
+  mkdirSync(to, { recursive: true });
+  for (const list of Object.values(r)) if (Array.isArray(list)) for (const { name } of list) cpSync(join(from, name), join(to, name), { dereference: true });
+  const text = boot.slice(0, at + START.length) + JSON.stringify(config) + boot.slice(end);
+  writeFileSync(join(to, "dotnet.js"), text.replace(/\n\/\/# sourceMappingURL=.*/g, ""));
+}
+
+// The simulator's notes on which ids each scenario uses: the extractor's shopping list. Copied field
+// by field, so that text can only come along under a name that is ours.
+function copyDump(from, to) {
+  mkdirSync(to, { recursive: true });
+  const read = (file) => JSON.parse(readFileSync(join(from, file), "utf8")), write = (file, o) => writeFileSync(join(to, file), JSON.stringify(o));
+  const index = read("index.json");
+  write("index.json", { scenarios: index.scenarios.map(({ id, file }) => ({ id, file })), party: index.party });
+  for (const { id, file } of index.scenarios) {
+    const { assets, runs } = read(file);
+    write(file, { id, runs: [{ origin: runs[0].origin }], assets });
+  }
+}
+
+// ---- Checking --------------------------------------------------------------------------------
+
+// Beginnings of the game's own formats and of the media the extractor writes. Libraries know some of
+// these names too, so each is followed by what a real file has next.
+const FORMATS = [
+  ["sqpack archive", /SqPack\0\0[\0-\x04]\0\0\0/], ["sound", /SEDBSSCF[\0-\x08]\0\0\0[\0\x01]\x04/], ["effect", /XFVA[^]{4}reV\0/], ["level", /(LGB1|SGB1)[^]{4}[\x01-\x40]\0\0\0(LGP1|SCN1)/],
+  ["sheet", /EXDF\0\x02|EXHF\0\x03|EXLT,2/], ["timeline", /TMLB[^]{4}[\x01-\xff][\0-\x10]\0\0TMDH/], ["skeleton", /blks\d{4}/], ["animation", /pap [\0-\x04]\0\x02\0/],
+  ["model", /glTF[\x01\x02]\0\0\0/], ["music", /OggS\0\x02\0{8}/], ["WAV sound", /RIFF[^]{4}WAVEfmt /], ["WebP picture", /RIFF[^]{4}WEBPVP8/],
+  ["PNG picture", /\x89PNG\r\n\x1a\n\0\0\0\rIHDR/], ["JPEG picture", /\xff\xd8\xff[\xe0\xe1]..(JFIF|Exif)\0/], ["DDS picture", /DDS \x7c\0\0\0/], ["video", /\x1a\x45\xdf\xa3[^]{0,40}webm|ftyp(isom|mp42|avif)/],
+  ["packed file", /PK\x03\x04[\x0a-\x2d]\0|\x1f\x8b\x08[\0\x08][^]{4}[\0\x02\x04][\x03\xff\0]/],
+];
+// Dalamud carries one picture, its own noise texture for the window background.
+const KNOWN = new Set(["PNG picture 60ecf2"]);
+
+export function check(dist, publicDir) {
+  const problems = [], files = [];
+  const walk = (dir) => {
+    for (const name of readdirSync(dir)) {
+      const path = join(dir, name), at = relative(dist, path).split(sep).join("/"), stat = lstatSync(path);
+      if (stat.isDirectory()) { walk(path); continue; }
+      if (!stat.isFile()) { problems.push(`${at}: a link`); continue; }
+      if (!ALLOWED.some((a) => a.test(at))) { problems.push(`${at}: not on the list of files a build may have`); continue; }
+      files.push({ at, bytes: readFileSync(path) });
+    }
+  };
+  walk(dist);
+  const local = fingerprints(publicDir);
+  for (const { at, bytes } of files) for (const p of [...contents(at, bytes), ...local(bytes)]) problems.push(`${at}: ${p}`);
+  if (problems.length) throw new Error(`This build must not be served:\n  ${problems.slice(0, 40).join("\n  ")}${problems.length > 40 ? `\n  and ${problems.length - 40} more` : ""}`);
+  return { files: files.length, bytes: files.reduce((n, f) => n + f.bytes.length, 0), compared: local.count };
+}
+
+function* contents(at, bytes) {
+  const raw = bytes.toString("latin1");
+  for (const [name, sign] of FORMATS) {
+    const hit = sign.exec(raw);
+    if (hit && !KNOWN.has(`${name} ${createHash("sha256").update(bytes.subarray(hit.index, hit.index + 4096)).digest("hex").slice(0, 6)}`)) yield `holds a ${name}`;
+  }
+  if (raw.includes(homedir())) yield "holds a path of this computer";
+  if (at.endsWith(".wasm")) {
+    if (!raw.startsWith("\0asm")) yield "is not WebAssembly";
+    return;
+  }
+  let text;
+  try { text = new TextDecoder("utf-8", { fatal: true }).decode(bytes); } catch { yield "is not text"; return; }
+  if (text.includes("\0") && !at.endsWith(".js")) yield "is not text";
+  if (/data:(image|audio|video|model)\/[\w.+-]+;base64,[\w+/=]{400}/.test(text) || /[A-Za-z0-9+/]{4000}/.test(text)) yield "has a file packed into it";
+  if (at.endsWith(".json")) yield* dump(at, text);
+}
+
+function* dump(at, text) {
+  let json;
+  try { json = JSON.parse(text); } catch { yield "is not JSON"; return; }
+  const strings = [];
+  const walk = (value, path) => {
+    if (typeof value === "string") strings.push([path, value]);
+    else if (value && typeof value === "object") for (const [k, v] of Object.entries(value)) walk(v, Array.isArray(value) ? path : `${path}.${k}`);
+  };
+  walk(json, "");
+  for (const [path, value] of strings) {
+    // FluffySim's own names for its scenarios and seats, effect paths, and "slot:state" pairs.
+    const fine = path === ".id" || path === ".scenarios.id" || path === ".scenarios.file" || path === ".party.Name"
+      || (path === ".assets.vfx" && /^[\w/]+\.avfx$/.test(value)) || (path === ".assets.mapEffect" && /^\d+:[0-9A-F]{8}$/.test(value));
+    if (!fine) yield `has text at ${path}`;
+  }
+}
+
+// Pieces of whatever game data this computer has extracted, to look for in the build: a few from
+// every file, and the longer texts of the sheets in the two encodings a program would hold them in.
+function fingerprints(publicDir) {
+  const SIZE = 32, starts = new Uint8Array(1 << 24), pieces = new Map();
+  const start = (b, i) => (b[i] | b[i + 1] << 8 | b[i + 2] << 16) ^ (b[i + 3] << 12);
+  const add = (piece, from) => {
+    if (piece.length < SIZE || new Set(piece).size < 12) return;
+    starts[start(piece, 0) & 0xffffff] = 1;
+    const key = piece.toString("latin1", 0, SIZE), rest = piece.toString("latin1", SIZE);
+    if (!pieces.has(key)) pieces.set(key, []);
+    pieces.get(key).push({ rest, from });
+  };
+  const walk = (dir, at) => {
+    if (!existsSync(dir)) return;
+    for (const e of readdirSync(dir, { withFileTypes: true })) {
+      const stat = statSync(join(dir, e.name));
+      if (stat.isDirectory()) { walk(join(dir, e.name), `${at}${e.name}/`); continue; }
+      if (!stat.isFile() || e.name === "extract-build.txt") continue;
+      const b = readFileSync(join(dir, e.name)), from = at + e.name;
+      for (const part of [0.1, 0.3, 0.5, 0.7, 0.9]) { const i = Math.floor(b.length * part); add(b.subarray(i, i + SIZE), from); }
+      if (e.name.endsWith(".csv")) for (const [text] of b.toString("utf8").matchAll(/[^,"\n]{40}/g)) { add(Buffer.from(text, "utf8"), from); add(Buffer.from(text, "utf16le"), from); }
+    }
+  };
+  walk(join(publicDir, "assets"), "assets/");
+  walk(join(publicDir, "data/sheets"), "data/sheets/");
+  const search = (b) => {
+    const found = new Set();
+    for (let i = 0; i + SIZE <= b.length; i++) {
+      if (!starts[start(b, i) & 0xffffff]) continue;
+      for (const { rest, from } of pieces.get(b.toString("latin1", i, i + SIZE)) ?? [])
+        if (b.toString("latin1", i + SIZE, i + SIZE + rest.length) === rest) found.add(from);
+    }
+    return [...found].slice(0, 3).map((f) => `holds part of ${f}`);
+  };
+  search.count = pieces.size;
+  return search;
+}
+
+// ---- The Vite plugin --------------------------------------------------------------------------
+
+export function shipPlugin(root) {
+  const publicDir = resolve(root, "public");
+  let dist = resolve(root, "dist");
+  return {
+    name: "ship",
+    config: (_, { command, isPreview }) => {
+      // Missing files are 404s: Vite otherwise answers with the page itself.
+      if (isPreview) return { appType: "mpa" };
+      if (command === "build") return { build: { copyPublicDir: false, assetsDir: CODE_DIR } };
+      return {};
+    },
+    configResolved(config) {
+      dist = resolve(config.root, config.build.outDir);
+      // The development server hands out the extracted game files and the install itself.
+      const { host } = config.server;
+      if (config.command === "serve" && !config.isPreview && host !== undefined && !["localhost", "127.0.0.1", "::1"].includes(String(host)))
+        throw new Error("The development server serves game files, so it only listens on this computer. Use `npm run build` and `vite preview` for others.");
+    },
+    transformIndexHtml: { order: "pre", handler: (html, ctx) => ctx.server ? html : html.replace(/<a id="progress-link"[^]*?<\/a>/, `<a id="licenses-link" href="licenses.txt" target="_blank">Licences</a>`) },
+    closeBundle: {
+      order: "post",
+      handler(error) {
+        if (error || this.meta.watchMode || this.environment?.config.command === "serve") return;
+        try {
+          ship(publicDir, dist, readFileSync(resolve(root, "licenses.txt"), "utf8"));
+          const r = check(dist, publicDir);
+          console.log(`No game files in the build: ${r.files} files, ${(r.bytes / 1e6).toFixed(0)} MB, compared with ${r.compared} pieces of this computer's game data.`);
+        } catch (e) {
+          rmSync(dist, { recursive: true, force: true });
+          throw e;
+        }
+      },
+    },
+    // An older build, or one that something was added to, is not served either.
+    configurePreviewServer() { check(dist, publicDir); },
+  };
+}

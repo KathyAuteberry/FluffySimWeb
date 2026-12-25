@@ -3,7 +3,7 @@ import { omenPath } from './effects';
 import { relayImports } from './relay';
 import type { CatalogEntry, Snapshot } from './types';
 
-// The sheets DataminingGameData reads; tools/sync-sheets copies them into public/data/sheets.
+// The sheets DataminingGameData reads; tools/Extract writes them from the game install.
 const SHEETS = [
   'Action', 'BNpcBase', 'BNpcName', 'CharaMakeCustomize', 'CharaMakeType', 'ClassJob', 'ClassJobCategory',
   'ContentFinderCondition', 'Knockback', 'ModelChara', 'ModelSkeleton', 'Omen', 'Status', 'TerritoryType',
@@ -54,8 +54,8 @@ export class Sim {
     const host = exports.FluffySim.Web.Host.SimHost as HostExports;
     let done = 0;
     await Promise.all(SHEETS.map(async (name) => {
-      const response = await fetch(`${import.meta.env.BASE_URL}data/sheets/${name}.csv`);
-      if (!response.ok) throw new Error(`Sheet ${name}.csv missing (${response.status}); run tools/sync-sheets.sh`);
+      const response = await fetch(`${import.meta.env.BASE_URL}assets/sheets/${name}.csv`);
+      if (!response.ok) throw new Error(`Sheet ${name}.csv missing (${response.status}); run tools/extract.sh`);
       host.AddSheet(name, await response.text());
       progress(`Loading game data… ${++done}/${SHEETS.length}`);
     }));

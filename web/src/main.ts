@@ -1,5 +1,5 @@
-import { initAssets } from './assets';
-import { clearExtracted, extract, extractedCount, extractedIsStale, registerAssetWorker, sqpackFiles } from './extract';
+import { initAssets, OWN_FILES_ONLY } from './assets';
+import { clearExtracted, extractButton, extractedCount, extractedIsStale, registerAssetWorker } from './extract';
 import { Targeting } from './targeting';
 import * as THREE from 'three';
 import { Sim } from './sim';
@@ -43,20 +43,8 @@ async function showExtracted(): Promise<void> {
     : await extractedIsStale() ? `${n} files extracted in this browser by an older version: extract again to get every model and effect.`
     : `${n} files extracted in this browser.`;
 }
-$('extract').addEventListener('click', () => $<HTMLInputElement>('game-folder').click());
-$('clear-assets').addEventListener('click', () => { void clearExtracted().then(showExtracted); });
-$<HTMLInputElement>('game-folder').addEventListener('change', (e) => {
-  const picked = (e.target as HTMLInputElement).files;
-  const files = picked ? sqpackFiles(picked) : [];
-  if (!files.length) { extractStatus.textContent = 'No sqpack folder in what you picked.'; return; }
-  extractStatus.textContent = `Extracting from ${files.length} game files…`;
-  extract(files, '', (m) => {
-    if (m.kind === 'log') { extractStatus.textContent = m.line; console.log(m.line); }
-    else if (m.kind === 'progress') extractStatus.textContent = `Stored ${m.stored} files…`;
-    else extractStatus.textContent = m.error ? `Extraction failed: ${m.error.split('\n')[0]}` : `Done: ${m.stored} files. Reload to use them.`;
-    if (m.kind === 'done' && m.error) console.error(m.error);
-  });
-});
+extractButton($<HTMLButtonElement>('extract'), extractStatus, () => {});
+$('clear-assets').addEventListener('click', () => { void clearExtracted().then(() => { if (OWN_FILES_ONLY) location.reload(); else void showExtracted(); }); });
 const targeting = new Targeting($('view'), $('overlay'), view.camera, view.scene);
 const DEFAULT_SCENARIO = 'Crystallize Time';
 const LOADING = 'Preparing the fight…', SKIP = ' Press Start again to skip.';
@@ -69,7 +57,7 @@ const focus = new THREE.Vector3(100, 0, 100);
 
 async function boot(): Promise<void> {
   try {
-    await initAssets(await registerAssetWorker());
+    if (!OWN_FILES_ONLY) await initAssets(await registerAssetWorker());
     void showExtracted();
     const [loaded] = await Promise.all([Sim.load((t) => (status.textContent = t)), loadGameData(), models.load(), music.load()]);
     catalog = loaded.catalog();

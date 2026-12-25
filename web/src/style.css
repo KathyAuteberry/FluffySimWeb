@@ -92,3 +92,12 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0d1020; col
 #mp-box #mp-code { width: 6em; text-transform: uppercase; }
 #mp-members { margin: 4px 0 0; padding-left: 18px; font-size: 12px; }
 #mp-members .me { font-weight: 600; }
+
+#need-files { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(560px, calc(100vw - 32px)); max-height: calc(100vh - 32px); overflow: auto; background: #151a2ef0; border: 1px solid #3b4670; border-radius: 10px; padding: 18px 22px; line-height: 1.5; }
+#need-files[hidden] { display: none; }
+#need-files h1 { margin: 0; font-size: 22px; } #need-files h1 span, #need-why { color: #ffb86b; }
+#need-files h2 { margin: 6px 0 10px; font-size: 17px; }
+#need-files button { background: #2d3a6b; color: #fff; border: 1px solid #4d5d99; border-radius: 5px; padding: 8px 16px; cursor: pointer; }
+#need-files button:disabled { opacity: .5; cursor: default; }
+#need-files a { color: #8fa6ff; font-size: 12px; }
+.needs-files > :not(#need-files) { display: none; }
