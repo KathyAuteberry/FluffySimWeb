@@ -9,99 +9,165 @@ interface Gltf {
 }
 
 const WRAPS: Record<number, THREE.Wrapping> = { 10497: THREE.RepeatWrapping, 33071: THREE.ClampToEdgeWrapping, 33648: THREE.MirroredRepeatWrapping };
-const AT_ONCE = 6; // Pictures unpacked side by side: each takes up to 16 MB until it is uploaded.
+const AT_ONCE = 6; // Parts read side by side: a picture takes up to 16 MB until it is uploaded.
 
-// An arena file with its pictures left packed. It holds every phase's, half a gigabyte unpacked, of
-// which one fight shows a fraction. The browser keeps the file itself, on disk if it likes.
-export async function loadArenaFile(url: string): Promise<{ scene: THREE.Group; pictures: ArenaPictures } | null> {
-  const response = await fetch(url);
-  if (!response.ok || response.headers.get('content-type')?.includes('html')) return null;
-  const file = await response.blob();
-  const head = new DataView(await file.slice(0, 20).arrayBuffer());
-  const text = await file.slice(20, 20 + head.getUint32(12, true)).text();
-  const json = JSON.parse(text) as Gltf, start = 20 + head.getUint32(12, true) + 8;
-  const packed = new Set((json.images ?? []).map((i) => i.bufferView));
-  const span = (view: number): [number, number] => {
+const HEAD = 2 << 20;         // Asked for first: the arenas' own descriptions are smaller.
+const GAP = 256 << 10;        // What lies between two shapes is read along with them up to this.
+const TRIES = 3;
+
+type Part = (from: number, to: number) => Promise<Blob>;
+
+// A file read in parts, where the server gives them. The browser's own store (asset-sw.js, assets.ts)
+// and simpler servers answer with the whole file, which is then cut up here.
+async function openParts(url: string): Promise<{ head: Blob; part: Part } | null> {
+  const first = await fetch(url, { headers: { Range: `bytes=0-${HEAD - 1}` } });
+  if (!first.ok || first.headers.get('content-type')?.includes('html')) return null;
+  const head = await first.blob(), version = first.headers.get('etag') ?? first.headers.get('last-modified');
+  if (first.status !== 206) return { head, part: async (from, to) => head.slice(from, to) };
+  const part: Part = async (from, to) => {
+    if (to <= head.size) return head.slice(from, to);
+    for (let attempt = 1; ; attempt++) {
+      try {
+        const r = await fetch(url, { headers: { Range: `bytes=${from}-${to - 1}` } });
+        if (r.status !== 206 || (r.headers.get('etag') ?? r.headers.get('last-modified')) !== version) throw new Error(`the arena file changed while it was read (${r.status})`);
+        const data = await r.blob();
+        if (data.size !== to - from) throw new Error('a part of the arena file came incomplete');
+        return data;
+      } catch (e) {
+        if (attempt >= TRIES) throw e;
+        await new Promise((done) => setTimeout(done, 500 * attempt));
+      }
+    }
+  };
+  return { head, part };
+}
+
+// An arena file whose shapes and pictures stay where they are until a piece shows: on the server where
+// it gives parts of a file, and packed. It holds every phase's, half a gigabyte unpacked, of which one
+// fight shows a fraction.
+export async function loadArenaFile(url: string): Promise<{ scene: THREE.Group; parts: ArenaParts } | null> {
+  const file = await openParts(url);
+  if (!file) return null;
+  const intro = new DataView(await file.head.slice(0, 20).arrayBuffer()), start = 20 + intro.getUint32(12, true) + 8;
+  const text = await (await file.part(20, start - 8)).text();
+  const json = JSON.parse(text) as Gltf;
+  const span = (view: number): Span => {
     const { byteOffset = 0, byteLength } = json.bufferViews[view];
     return [start + byteOffset, start + byteOffset + byteLength];
   };
-  // Shapes lie in runs between the pictures: one read a run.
-  const shapes = new Map<number, Promise<ArrayBuffer>>();
-  for (let first = 0; first < json.bufferViews.length; first++) {
-    if (packed.has(first)) continue;
-    let last = first;
-    while (last + 1 < json.bufferViews.length && !packed.has(last + 1)) last++;
-    const from = span(first)[0], run = file.slice(from, span(last)[1]).arrayBuffer();
-    for (let v = first; v <= last; v++) { const [a, b] = span(v); shapes.set(v, run.then((data) => data.slice(a - from, b - from))); }
-    first = last;
-  }
-  const pictures = new ArenaPictures();
+  const parts = new ArenaParts(file.part);
+  // The attributes three.js makes look straight into these; the file itself gives each shape's bounds.
+  const empty = new Map<ArrayBufferLike, Span>();
   const loader = new GLTFLoader().register(() => ({
-    name: 'PACKED_PICTURES',
-    loadBufferView: (view: number) => shapes.get(view)!,
+    name: 'PARTS_ON_DEMAND',
+    loadBufferView: (view: number) => {
+      const buffer = new ArrayBuffer(json.bufferViews[view].byteLength);
+      empty.set(buffer, span(view));
+      return Promise.resolve(buffer);
+    },
     loadTexture: (index: number) => {
       const { source, sampler } = json.textures![index], image = json.images![source], wrap = json.samplers?.[sampler ?? -1];
       const texture = new THREE.Texture();
       texture.flipY = false;
       texture.wrapS = WRAPS[wrap?.wrapS ?? 10497];
       texture.wrapT = WRAPS[wrap?.wrapT ?? 10497];
-      pictures.add(texture, file.slice(...span(image.bufferView), image.mimeType));
+      parts.addPicture(texture, span(image.bufferView), image.mimeType);
       return Promise.resolve(texture);
     },
   }));
   const gltf = await loader.parseAsync(text, '');
-  return { scene: gltf.scene, pictures };
+  gltf.scene.traverse((o) => { if ((o as THREE.Mesh).isMesh) parts.addShape((o as THREE.Mesh).geometry, empty); });
+  return { scene: gltf.scene, parts };
 }
 
-export class ArenaPictures {
-  private readonly packed = new Map<THREE.Texture, Blob>();
-  private readonly ready = new Set<THREE.Texture>();
-  private readonly asked = new Map<THREE.Texture, { done: Promise<void>; settle: () => void }>();
-  private waiting: THREE.Texture[] = [];
+type Span = [from: number, to: number];
+type Item = THREE.Texture | THREE.BufferGeometry;
+interface Job { items: Item[]; span: Span }
+
+export class ArenaParts {
+  private readonly pictures = new Map<THREE.Texture, { span: Span; type: string }>();
+  private readonly shapes = new Map<THREE.BufferGeometry, { span: Span; attributes: { attribute: THREE.BufferAttribute; span: Span }[] }>();
+  private readonly ready = new Set<Item>();
+  private readonly asked = new Map<Item, { done: Promise<void>; settle: () => void }>();
+  private waiting: Job[] = [];
   private busy = 0;
   private closed = false;
 
-  add(texture: THREE.Texture, picture: Blob): void { this.packed.set(texture, picture); }
-  get counts(): { all: number; ready: number } { return { all: this.packed.size, ready: this.ready.size }; }
+  constructor(private readonly read: Part) {}
+  addPicture(texture: THREE.Texture, span: Span, type: string): void { this.pictures.set(texture, { span, type }); }
+  addShape(geometry: THREE.BufferGeometry, places: Map<ArrayBufferLike, Span>): void {
+    if (this.shapes.has(geometry)) return;
+    const attributes = [...Object.values(geometry.attributes), geometry.index]
+      .filter((a): a is THREE.BufferAttribute => !!a && places.has(a.array.buffer)).map((attribute) => ({ attribute, span: places.get(attribute.array.buffer)! }));
+    this.shapes.set(geometry, { span: [Math.min(...attributes.map((a) => a.span[0])), Math.max(...attributes.map((a) => a.span[1]))], attributes });
+  }
+  get counts(): { all: number; ready: number } { return { all: this.pictures.size + this.shapes.size, ready: this.ready.size }; }
 
-  // The pictures of a material that still have to be unpacked.
-  missing(material: THREE.Material): THREE.Texture[] {
+  // What a mesh still lacks.
+  missing(mesh: THREE.Mesh): Item[] {
+    const material = mesh.material as THREE.Material;
     const second = (material.userData.layerUniforms as { second?: { value: THREE.Texture } } | undefined)?.second?.value;
-    return [...Object.values(material), second].filter((t): t is THREE.Texture => t instanceof THREE.Texture && this.packed.has(t) && !this.ready.has(t));
+    const pictures = [...Object.values(material), second].filter((t): t is THREE.Texture => t instanceof THREE.Texture && this.pictures.has(t));
+    return [...pictures, ...(this.shapes.has(mesh.geometry) ? [mesh.geometry] : [])].filter((i) => !this.ready.has(i));
   }
 
-  // Pictures needed now go before the ones prepared ahead.
-  async load(textures: Set<THREE.Texture>, renderer: THREE.WebGLRenderer, now = false): Promise<void> {
-    const work: Promise<void>[] = [], fresh: THREE.Texture[] = [];
-    for (const t of textures) {
-      if (this.ready.has(t)) continue;
-      let ask = this.asked.get(t);
+  // Parts needed now go before the ones prepared ahead.
+  async load(items: Set<Item>, renderer: THREE.WebGLRenderer, now = false): Promise<void> {
+    const work: Promise<void>[] = [], fresh: Item[] = [];
+    for (const item of items) {
+      if (this.ready.has(item)) continue;
+      let ask = this.asked.get(item);
       if (!ask) {
         let settle = (): void => {};
-        this.asked.set(t, ask = { done: new Promise((r) => { settle = r; }), settle });
-        fresh.push(t);
+        this.asked.set(item, ask = { done: new Promise((r) => { settle = r; }), settle });
+        fresh.push(item);
       }
       work.push(ask.done);
     }
-    if (now) this.waiting = [...fresh, ...this.waiting.filter((t) => textures.has(t)), ...this.waiting.filter((t) => !textures.has(t))];
-    else this.waiting.push(...fresh);
+    const jobs = this.jobs(fresh), wanted = (j: Job): boolean => j.items.some((i) => items.has(i));
+    if (now) this.waiting = [...jobs, ...this.waiting.filter(wanted), ...this.waiting.filter((j) => !wanted(j))];
+    else this.waiting.push(...jobs);
     while (this.busy < AT_ONCE && this.waiting.length) { this.busy++; void this.run(renderer); }
     await Promise.all(work);
   }
 
+  // Shapes are small and lie side by side: neighbours are read together, before the pictures.
+  private jobs(items: Item[]): Job[] {
+    const jobs: Job[] = [];
+    const shapes = items.filter((i): i is THREE.BufferGeometry => i instanceof THREE.BufferGeometry).sort((a, b) => this.shapes.get(a)!.span[0] - this.shapes.get(b)!.span[0]);
+    for (const shape of shapes) {
+      const { span } = this.shapes.get(shape)!, last = jobs[jobs.length - 1];
+      if (last && span[0] - last.span[1] <= GAP) { last.items.push(shape); last.span[1] = Math.max(last.span[1], span[1]); } else jobs.push({ items: [shape], span: [...span] });
+    }
+    for (const item of items) if (item instanceof THREE.Texture) jobs.push({ items: [item], span: this.pictures.get(item)!.span });
+    return jobs;
+  }
+
   private async run(renderer: THREE.WebGLRenderer): Promise<void> {
-    for (let t = this.waiting.shift(); t; t = this.waiting.shift()) {
-      await this.unpack(t, renderer).catch((e) => { console.warn('could not unpack an arena picture', e); });
-      this.ready.add(t); // One that failed stays blank rather than hiding its piece for good.
-      this.asked.get(t)?.settle();
-      this.asked.delete(t);
+    for (let job = this.waiting.shift(); job; job = this.waiting.shift()) {
+      await this.take(job, renderer).catch((e) => { console.warn('could not read a part of the arena', e); });
+      for (const item of job.items) {
+        this.ready.add(item); // One that failed stays blank rather than hiding its piece for good.
+        this.asked.get(item)?.settle();
+        this.asked.delete(item);
+      }
     }
     this.busy--;
   }
 
-  private async unpack(texture: THREE.Texture, renderer: THREE.WebGLRenderer): Promise<void> {
+  private async take(job: Job, renderer: THREE.WebGLRenderer): Promise<void> {
     if (this.closed) return;
-    const image = await createImageBitmap(this.packed.get(texture)!, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+    const data = await this.read(...job.span), first = job.items[0];
+    if (first instanceof THREE.Texture) return this.unpack(first, data.slice(0, data.size, this.pictures.get(first)!.type), renderer);
+    const bytes = new Uint8Array(await data.arrayBuffer());
+    for (const item of job.items) for (const { attribute, span } of this.shapes.get(item as THREE.BufferGeometry)!.attributes) {
+      new Uint8Array(attribute.array.buffer).set(bytes.subarray(span[0] - job.span[0], span[1] - job.span[0]));
+      attribute.needsUpdate = true;
+    }
+  }
+
+  private async unpack(texture: THREE.Texture, picture: Blob, renderer: THREE.WebGLRenderer): Promise<void> {
+    const image = await createImageBitmap(picture, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
     if (!this.closed) {
       texture.image = image;
       texture.needsUpdate = true;
@@ -111,7 +177,7 @@ export class ArenaPictures {
     image.close();
   }
 
-  // The graphics card lost its copies.
-  forget(): void { this.ready.clear(); }
+  // The graphics card lost its copies; only shapes have another.
+  forget(): void { for (const picture of this.pictures.keys()) this.ready.delete(picture); }
   close(): void { this.closed = true; }
 }

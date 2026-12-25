@@ -7,7 +7,7 @@ import { Warmer } from './warm';
 import type { ModelLibrary } from './models';
 import { iconUrl, markerIconUrl } from './gamedata';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { type ArenaPictures, loadArenaFile } from './arenafile';
+import { type ArenaParts, loadArenaFile } from './arenafile';
 import { activeLayerSets, hiddenWithoutSet } from './arenas';
 import { SceneEffects, tethers } from './effects';
 import { ScreenPipeline } from './screenfx';
@@ -161,7 +161,7 @@ export class SceneView {
     this.warmer = new Warmer(this.renderer, this.scene, this.camera, this.effects.vfx, models);
     this.resize();
     window.addEventListener('resize', () => this.resize());
-    canvas.addEventListener('webglcontextrestored', () => { this.pictures?.forget(); this.applyLayerFilter(); });
+    canvas.addEventListener('webglcontextrestored', () => { this.parts?.forget(); this.applyLayerFilter(); });
   }
 
   private readonly warmer: Warmer;
@@ -197,8 +197,8 @@ export class SceneView {
   private async loadArena(territory: number, origin: THREE.Vector3, radius: number): Promise<void> {
     if (this.arena) { this.arenaScene.remove(this.arena); this.showAllPieces(); disposeGroup(this.arena); }
     this.arenaPieces = null;
-    this.pictures?.close();
-    this.pictures = null;
+    this.parts?.close();
+    this.parts = null;
     this.depthScene.clear();
     const group = new THREE.Group();
     this.arena = group;
@@ -261,7 +261,7 @@ export class SceneView {
         } catch { this.mapStates.clear(); }
         group.updateMatrixWorld(true);
         this.arenaPieces = { root: gltf.scene, all: [...gltf.scene.children] };
-        this.pictures = gltf.pictures;
+        this.parts = gltf.parts;
         // One mesh per material: the twelve thousand would each ask for their shader.
         const looks = new THREE.Group();
         looks.children = [...new Map(this.arenaPieces.all.flatMap((o) => {
@@ -270,7 +270,7 @@ export class SceneView {
           return found;
         })).values()];
         this.also(this.warmArena(looks));
-        for (const state of this.expected.values()) this.preparePictures(state);
+        for (const state of this.expected.values()) this.prepareParts(state);
         const opening = [...this.expected.values()][0];
         if (this.arenaState || !opening) this.applyLayerFilter();
         else this.setArenaState(opening.phase, [...opening.layers], opening.mapEffects, 0);
@@ -309,6 +309,7 @@ export class SceneView {
   // Map-effect slot → the shared group (layout instance id) it switches; from tools/Extract.
   private mapEffectGroups = new Map<number, number>();
   private arenaState = '';
+  get arenaLook(): string { return this.arenaState; }
   private shownState: ArenaState = { phase: undefined, layers: new Map(), mapEffects: new Map() };
   private layerSets = new Map<number, number[]>();
   // Shared group → slot state → the pieces retail draws in it (tools/mapstates.py).
@@ -328,48 +329,48 @@ export class SceneView {
     this.applyLayerFilter();
   }
 
-  // The states a fight is known to put its arena in: their pictures are unpacked ahead. A state nobody
-  // announced unpacks its own when it comes, and its new pieces show once they have them.
+  // The states a fight is known to put its arena in: their shapes and pictures are read ahead. A state nobody
+  // announced reads its own when it comes, and its new pieces show once they have them.
   private readonly expected = new Map<string, ArenaState>();
-  private pictures: ArenaPictures | null = null;
+  private parts: ArenaParts | null = null;
 
   expectArena(phase: string | undefined, layers: [number, boolean][], mapEffects: Map<number, number>): void {
     const key = JSON.stringify([phase, layers, [...mapEffects]]);
     if (this.expected.has(key)) return;
     const state = { phase, layers: new Map(layers), mapEffects: new Map(mapEffects) };
     this.expected.set(key, state);
-    this.preparePictures(state);
+    this.prepareParts(state);
   }
 
   // For a fight that was not rehearsed: everything its phase could show, whatever the map effects.
   expectPhase(phase: string | undefined): void {
-    if (activeLayerSets(this.arenaTerritory, phase)) this.preparePictures({ phase, layers: new Map(), mapEffects: 'any' });
+    if (activeLayerSets(this.arenaTerritory, phase)) this.prepareParts({ phase, layers: new Map(), mapEffects: 'any' });
   }
 
-  private preparePictures(state: ArenaState): void {
-    if (!this.pictures || !this.arenaPieces) return;
-    const slots = this.slotsOfGroups(), needed = new Set<THREE.Texture>();
+  private prepareParts(state: ArenaState): void {
+    if (!this.parts || !this.arenaPieces) return;
+    const slots = this.slotsOfGroups(), needed = new Set<THREE.Texture | THREE.BufferGeometry>();
     const visit = (o: THREE.Object3D): void => {
       if (this.showsPiece(o, state, slots) === false) return;
-      if ((o as THREE.Mesh).isMesh) for (const t of this.pictures!.missing((o as THREE.Mesh).material as THREE.Material)) needed.add(t);
+      if ((o as THREE.Mesh).isMesh) for (const t of this.parts!.missing(o as THREE.Mesh)) needed.add(t);
       o.children.forEach(visit);
     };
     this.arenaPieces.all.forEach(visit);
-    if (needed.size) this.also(this.pictures.load(needed, this.renderer));
+    if (needed.size) this.also(this.parts.load(needed, this.renderer));
   }
 
-  // Keeps back the pieces whose pictures are still packed, and shows them when they are not.
-  private awaitPictures(): void {
-    const pictures = this.pictures, needed = new Set<THREE.Texture>();
-    if (!pictures) return;
+  // Keeps back the pieces whose shapes or pictures are not here yet, and shows them when they are.
+  private awaitParts(): void {
+    const parts = this.parts, needed = new Set<THREE.Texture | THREE.BufferGeometry>();
+    if (!parts) return;
     for (const piece of this.arenaPieces?.all ?? []) {
       let ready = true;
       piece.traverseVisible((o) => {
-        if ((o as THREE.Mesh).isMesh) for (const t of pictures.missing((o as THREE.Mesh).material as THREE.Material)) { needed.add(t); ready = false; }
+        if ((o as THREE.Mesh).isMesh) for (const t of parts.missing(o as THREE.Mesh)) { needed.add(t); ready = false; }
       });
       piece.visible &&= ready;
     }
-    if (needed.size) this.also(pictures.load(needed, this.renderer, true).then(() => { if (this.pictures === pictures) this.applyLayerFilter(); }));
+    if (needed.size) this.also(parts.load(needed, this.renderer, true).then(() => { if (this.parts === parts) this.applyLayerFilter(); }));
   }
 
   // The arena file holds every phase's pieces, about a hundred shown of twelve thousand. Hidden
@@ -444,7 +445,7 @@ export class SceneView {
   private applyLayerFilter(): void {
     this.showAllPieces();
     this.filterLayers();
-    this.awaitPictures();
+    this.awaitParts();
     this.hidePieces();
     this.joinPieces();
     this.collectDepth();

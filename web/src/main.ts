@@ -247,7 +247,9 @@ function loop(now: number): void {
     if (last.packets) { client.apply(last.packets, last.clock); packetLog.push(...last.packets); if (packetLog.length > 2000) packetLog.splice(0, packetLog.length - 2000); }
     if (last.territory && last.origin) {
       view.setArena(last.territory, new THREE.Vector3(...last.origin), 20);
-      view.setArenaState(last.phase, last.layers ?? [], client.mapEffects, client.mapVersion);
+      // Between fights the sim holds no layers or map effects; the arena keeps its last look then.
+      const idle = last.status === 'InZone' || last.status === 'Offline';
+      if (!idle || !view.arenaLook) view.setArenaState(last.phase, last.layers ?? [], client.mapEffects, client.mapVersion);
     }
     view.setWaymarks(last.waymarks ?? []);
     if (last.origin) view.setBoundary(last.boundary, new THREE.Vector3(...last.origin));
