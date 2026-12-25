@@ -3,7 +3,7 @@ import type { ModelLibrary } from './models';
 import type { VfxSystem } from './vfx';
 
 interface Assets {
-  action?: number[]; bnpcBase?: number[]; classJob?: number[]; groundVfx?: number[]; lockon?: number[];
+  action?: number[]; actionTimeline?: number[]; bnpcBase?: number[]; classJob?: number[]; eobj?: number[]; groundVfx?: number[]; lockon?: number[];
   status?: number[]; tether?: number[]; vfx?: string[];
 }
 
@@ -29,6 +29,11 @@ export class Warmer {
     for (const path of await this.effects(assets)) await this.once(path, () => this.effect(path));
   }
 
+  async paths(paths: Iterable<string>): Promise<void> {
+    await this.vfx.ready;
+    for (const path of paths) await this.once(path, () => this.effect(path));
+  }
+
   private async assetsOf(id: string): Promise<Assets | null> {
     try {
       const index = await (await fetch(`${DUMP}index.json`)).json() as { scenarios: { id: string; file: string }[] };
@@ -46,7 +51,13 @@ export class Warmer {
     for (const id of assets.tether ?? []) add(this.vfx.tetherPath(id));
     for (const id of assets.lockon ?? []) add(this.vfx.lockonPath(id));
     for (const id of assets.groundVfx ?? []) add(this.vfx.groundPath(id));
+    if (assets.eobj?.length) {
+      const placed = await (await fetch(`${import.meta.env.BASE_URL}assets/eobj.json`)).json().catch(() => ({})) as Record<string, { path: string }[]>;
+      for (const id of assets.eobj) for (const e of placed[id] ?? []) add(e.path);
+    }
     for (const id of assets.status ?? []) this.vfx.statusLoopPaths(id).forEach(add);
+    for (const id of assets.actionTimeline ?? [])
+      for (const skeleton of skeletons) for (const e of this.vfx.timeline(this.vfx.playedKey(id), skeleton)) add(e.path);
     for (const id of assets.action ?? []) {
       const fx = this.vfx.action(id);
       add(fx?.castVfx);
@@ -60,7 +71,7 @@ export class Warmer {
   private async once(key: string, load: () => Promise<void>): Promise<void> {
     if (this.done.has(key)) return;
     this.done.add(key);
-    await load().catch(() => {});
+    await load().catch((e) => { console.warn('could not prepare', key, e); });
   }
 
   private async effect(path: string): Promise<void> {
@@ -81,14 +92,45 @@ export class Warmer {
     for (const extra of (object.userData.textures ?? []) as THREE.Texture[]) textures.add(extra);
     for (const texture of textures) {
       this.renderer.initTexture(texture);
-      await nextTask();
+      await this.breathe();
     }
     const before = this.renderer.getRenderTarget();
     this.renderer.setRenderTarget(this.hdr);
     const compiled = this.renderer.compileAsync(object, this.camera, scene);
     this.renderer.setRenderTarget(before);
     await compiled;
+    this.draw(object, scene);
     this.compiled();
+  }
+
+  // Drawn once out of sight: the driver finishes a shader, and three.js uploads a shape, only when
+  // something is drawn with it.
+  private draw(object: THREE.Object3D, scene: THREE.Scene): void {
+    const undo: (() => void)[] = [];
+    object.traverse((o) => {
+      const { visible, frustumCulled } = o, mesh = o as THREE.InstancedMesh;
+      undo.push(() => { o.visible = visible; o.frustumCulled = frustumCulled; });
+      o.visible = true; o.frustumCulled = false;
+      const geometry = mesh.geometry as THREE.InstancedBufferGeometry | undefined;
+      if (mesh.isInstancedMesh && !mesh.count) { mesh.count = 1; undo.push(() => { mesh.count = 0; }); }
+      else if (geometry?.isInstancedBufferGeometry) { const n = geometry.instanceCount; geometry.instanceCount = 1; undo.push(() => { geometry.instanceCount = n; }); }
+    });
+    const before = this.renderer.getRenderTarget();
+    // Listed without being added: some of what is warmed belongs to another parent.
+    scene.children.push(object);
+    this.renderer.setRenderTarget(this.hdr);
+    this.renderer.render(scene, this.camera);
+    this.renderer.setRenderTarget(before);
+    scene.children.splice(scene.children.indexOf(object), 1);
+    for (const f of undo) f();
+  }
+
+  // Lets the page draw and answer once it has been kept waiting a while.
+  private worked = 0;
+  private async breathe(): Promise<void> {
+    if (performance.now() - this.worked < SPELL) return;
+    await new Promise((resolve) => { setTimeout(resolve); });
+    this.worked = performance.now();
   }
 
   // three.js throws a shader away with the last material using it, so a short effect compiled its
@@ -103,4 +145,4 @@ export class Warmer {
   }
 }
 
-const nextTask = (): Promise<void> => new Promise((resolve) => { setTimeout(resolve); });
+const SPELL = 12; // Milliseconds of work between the frames it lets through.

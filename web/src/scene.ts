@@ -164,7 +164,16 @@ export class SceneView {
   private readonly warmer: Warmer;
   // Settles once everything asked for so far is prepared.
   warmed: Promise<unknown> = Promise.resolve();
-  warm(scenario: string): void { this.warmed = Promise.all([this.warmed, this.warmer.scenario(scenario)]); }
+  warm(scenario: string): void { this.also(this.warmer.scenario(scenario)); }
+  warmEffects(paths: Iterable<string>): void { this.also(this.warmer.paths(paths)); }
+  private also(work: Promise<unknown>): void { this.warmed = Promise.all([this.warmed, work]); }
+  // Settles when nothing is left to prepare, counting what the preparing itself asked for.
+  async prepared(): Promise<void> {
+    for (let seen: unknown = null; seen !== this.warmed;) await (seen = this.warmed);
+    // The passes only some effects ask for.
+    this.renderSoftDepth(true);
+    this.screen.warm(this.renderer, this.camera);
+  }
 
   resize(): void {
     const w = this.canvas.clientWidth, h = this.canvas.clientHeight;
@@ -174,10 +183,14 @@ export class SceneView {
   }
 
   // The arena: the territory's extracted geometry when present, else a plain disc.
-  async setArena(territory: number, origin: THREE.Vector3, radius: number): Promise<void> {
+  setArena(territory: number, origin: THREE.Vector3, radius: number): void {
     const key = `${territory}`;
     if (this.arenaKey === key) return;
     this.arenaKey = key;
+    this.also(this.loadArena(territory, origin, radius));
+  }
+
+  private async loadArena(territory: number, origin: THREE.Vector3, radius: number): Promise<void> {
     if (this.arena) { this.arenaScene.remove(this.arena); this.showAllPieces(); disposeGroup(this.arena); }
     this.arenaPieces = null;
     this.depthScene.clear();
@@ -219,6 +232,7 @@ export class SceneView {
               gltf.scene.add(node);
               this.scenery.push(node);
             }
+          this.warmEffects(new Set(this.scenery.map((n) => (n.userData.effect as SceneryEffect).path)));
         } catch { /* The arena shows without its scenery effects. */ }
         try {
           const r = await fetch(`${import.meta.env.BASE_URL}assets/territory/${territory}/lights.json`);
@@ -249,7 +263,7 @@ export class SceneView {
           o.traverse((c) => { const mesh = c as THREE.Mesh; if (mesh.isMesh) found.push([mesh.material as THREE.Material, mesh]); });
           return found;
         })).values()];
-        this.warmed = Promise.all([this.warmed, this.warmer.object(looks, this.arenaScene)]);
+        this.also(this.warmArena(looks));
         this.applyLayerFilter();
         return;
       }
@@ -257,6 +271,22 @@ export class SceneView {
     group.add(proceduralArena(origin, radius));
     group.updateMatrixWorld(true);
     this.collectDepth();
+  }
+
+  // three.js builds a lit material anew for each number of lights, and the arena's spotlights come and
+  // go with its layers: every number it could need, up to a handful.
+  private async warmArena(looks: THREE.Object3D): Promise<void> {
+    await this.warmer.object(looks, this.arenaScene);
+    let spots = 0;
+    this.arenaPieces?.root.traverse((o) => { if ((o as THREE.SpotLight).isSpotLight) spots++; });
+    for (let n = 0; n <= Math.min(4, spots); n++) {
+      const stage = new THREE.Scene();
+      stage.background = this.arenaScene.background;
+      stage.fog = this.arenaScene.fog;
+      stage.add(new THREE.HemisphereLight(), new THREE.DirectionalLight());
+      for (let i = 0; i < n; i++) { const spot = new THREE.SpotLight(); stage.add(spot, spot.target); }
+      await this.warmer.object(looks, stage);
+    }
   }
 
   // Node names are "<lgb>:<layerId>:<layerName>|<model>"; phases show different layer sets.

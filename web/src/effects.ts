@@ -261,7 +261,7 @@ const HITBOX_TYPES = [3, 4, 5];
 const RECT_TYPES = [4, 8, 11, 12];
 const CROSS = 11;
 
-function omenPath(raw: string): string {
+export function omenPath(raw: string): string {
   const withExt = raw.endsWith('.avfx') ? raw : `${raw}.avfx`;
   return withExt.includes('/') ? withExt : `vfx/omen/eff/${withExt}`;
 }

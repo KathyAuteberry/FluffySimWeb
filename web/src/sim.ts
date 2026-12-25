@@ -1,3 +1,4 @@
+import { omenPath } from './effects';
 import { relayImports } from './relay';
 import type { CatalogEntry, Snapshot } from './types';
 
@@ -7,6 +8,9 @@ const SHEETS = [
   'ContentFinderCondition', 'Knockback', 'ModelChara', 'ModelSkeleton', 'Omen', 'Status', 'TerritoryType',
   'Transformation', 'Weather',
 ];
+
+// The longest step the sim takes.
+const REHEARSAL_STEP = 0.1;
 
 interface HostExports {
   AddSheet(name: string, csv: string): void;
@@ -75,6 +79,29 @@ export class Sim {
   mpLeave(): void { this.host.MpLeave(); }
   mpClaim(role: number): void { this.host.MpClaim(role); }
   mpState(): MpState { return JSON.parse(this.host.MpState()); }
+
+  // Plays a scenario unseen from start to end. The runtime prepares each piece of code the first time
+  // it runs, which in the middle of a fight held frames up by as much as 0.2 s. Returns the effects and
+  // omens the run showed; `progress` ends it early by returning false. Only before the page's own frames begin: there is one sim.
+  async rehearse(id: string, strat: number, role: number, began: (snapshot: Snapshot) => void, progress: (seconds: number) => boolean): Promise<Set<string>> {
+    const effects = new Set<string>();
+    try {
+      if (this.host.Start(id, strat, 1, role, true)) return effects;
+      for (let n = 0; n < 6000; n++) {
+        const json = this.host.Frame(REHEARSAL_STEP, 0, 0, NaN);
+        for (const [path] of json.matchAll(/\w[\w/]*\.avfx/g)) effects.add(path);
+        for (const [, omen] of json.matchAll(/"omen":"([^"]+)"/g)) effects.add(omenPath(omen));
+        if (n === 0) began(JSON.parse(json) as Snapshot);
+        if (n > 10 && !json.includes('"status":"Running"')) break;
+        if (n % 4 === 3) { if (!progress(n * REHEARSAL_STEP)) break; await new Promise((r) => { setTimeout(r); }); }
+      }
+    } finally {
+      this.host.Stop();
+      // What the run still had to say goes unheard.
+      this.host.Frame(0, 0, 0, NaN);
+    }
+    return effects;
+  }
 
   // Milliseconds the last frame spent inside the .NET sim and parsing its snapshot.
   readonly cost = { step: 0, parse: 0, bytes: 0 };

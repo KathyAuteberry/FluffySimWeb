@@ -143,6 +143,8 @@ try {
     }
   }
 
+  if (args.late) for (const r of cold) for (const l of r.late) console.log(`late t=${r.t.toFixed(1)} ${l.slice(0, 260)}`);
+
   // --runs 0 only takes pictures.
   if (runs) {
   // The best of the runs, frame by frame: other programs share the machine and only ever add time.

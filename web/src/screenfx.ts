@@ -97,6 +97,14 @@ export class ScreenPipeline {
   private readonly size = new THREE.Vector2();
   private readonly ndc = new THREE.Vector3();
 
+  // Runs the passes only some moments ask for, so the first of them doesn't wait for a shader.
+  warm(renderer: THREE.WebGLRenderer, camera: THREE.Camera): void {
+    this.begin(renderer);
+    const center = camera.getWorldDirection(new THREE.Vector3()).add(camera.position);
+    this.applyBlur(renderer, { center, length: 0, strength: 0, gradation: 0, inner: 0, outer: 0 }, camera);
+    renderer.setRenderTarget(null);
+  }
+
   begin(renderer: THREE.WebGLRenderer): void {
     renderer.getDrawingBufferSize(this.size);
     const { x, y } = this.size;

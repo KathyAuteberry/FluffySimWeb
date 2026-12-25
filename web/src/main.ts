@@ -59,6 +59,7 @@ $<HTMLInputElement>('game-folder').addEventListener('change', (e) => {
 });
 const targeting = new Targeting($('view'), $('overlay'), view.camera, view.scene);
 const DEFAULT_SCENARIO = 'Crystallize Time';
+const LOADING = 'Preparing the fight…', SKIP = ' Press Start again to skip.';
 
 let sim: Sim | null = null;
 let catalog: CatalogEntry[] = [];
@@ -71,25 +72,32 @@ async function boot(): Promise<void> {
     await initAssets(await registerAssetWorker());
     void showExtracted();
     const [loaded] = await Promise.all([Sim.load((t) => (status.textContent = t)), loadGameData(), models.load(), music.load()]);
+    catalog = loaded.catalog();
+    await rehearse(loaded);
     sim = loaded;
-    catalog = sim.catalog();
     fillMenus();
-    status.textContent = 'Ready.';
+    status.textContent = LOADING;
+    void view.prepared().then(() => { if (status.textContent === LOADING) status.textContent = 'Ready.'; });
     // ?autostart lets the page start straight into a run, for automated checks and bookmarks.
-    if (new URLSearchParams(location.search).has('autostart')) start();
+    if (new URLSearchParams(location.search).has('autostart') || early) void start();
   } catch (e) {
     console.error(e);
     status.textContent = `Failed to load: ${(e as Error).message}`;
   }
 }
 
+function preferredScenario(): CatalogEntry | undefined {
+  const params = new URLSearchParams(location.search);
+  return catalog.find((c) => c.id === params.get('scenario'))
+    ?? catalog.find((c) => c.type.includes('FruNative.CrystallizeTime'))
+    ?? catalog.find((c) => c.name.includes(DEFAULT_SCENARIO));
+}
+
 function fillMenus(): void {
   const params = new URLSearchParams(location.search);
   const duties = [...new Set(catalog.map((c) => c.duty))];
   dutySelect.innerHTML = duties.map((d) => `<option>${esc(d)}</option>`).join('');
-  const preferred = catalog.find((c) => c.id === params.get('scenario'))
-    ?? catalog.find((c) => c.type.includes('FruNative.CrystallizeTime'))
-    ?? catalog.find((c) => c.name.includes(DEFAULT_SCENARIO));
+  const preferred = preferredScenario();
   if (preferred) dutySelect.value = preferred.duty;
   fillScenarios();
   if (preferred) scenarioSelect.value = preferred.id;
@@ -124,8 +132,35 @@ function fillStrats(): void {
   if (entry) view.warm(entry.id);
 }
 
-function start(): void {
-  if (!sim) return;
+// Plays the chosen fight through unseen, and loads its arena meanwhile, so that starting it stalls on
+// neither. Skipped with ?norehearsal.
+async function rehearse(loaded: Sim): Promise<void> {
+  if (new URLSearchParams(location.search).has('norehearsal')) return;
+  const id = preferredScenario()?.id;
+  if (!id) return;
+  let opening: Snapshot | undefined;
+  const effects = await loaded.rehearse(id, 0, Number(new URLSearchParams(location.search).get('role') ?? 4),
+    (s) => { opening = s; if (s.territory && s.origin) view.setArena(s.territory, new THREE.Vector3(...s.origin), 20); },
+    (seconds) => { status.textContent = `Rehearsing the fight… ${seconds.toFixed(0)} s${early ? SKIP : ''}`; return !hurry; }).catch((e) => { console.warn('rehearsal failed', e); return new Set<string>(); });
+  view.warmEffects(effects);
+  status.textContent = LOADING + (early ? SKIP : '');
+  await Promise.race([view.prepared(), hurried]);
+  // The opening drawn behind the menu, with the figures that stand in for models still loading.
+  if (opening && !hurry) for (let n = 0; n < 3; n++) { view.update(opening, null); await nextFrame(); }
+}
+
+const nextFrame = (): Promise<unknown> => new Promise((resolve) => { requestAnimationFrame(resolve); });
+
+// Asked while the page still prepares the fight, it starts once that is done; asked again, at once.
+let early = false, hurry = false, skip = (): void => {};
+const hurried = new Promise<void>((resolve) => { skip = resolve; });
+async function start(): Promise<void> {
+  if (!sim) {
+    if (early) { hurry = true; skip(); }
+    early = true;
+    return;
+  }
+  status.textContent = 'Ready.';
   hud.clearLog();
   client.reset();
   const error = sim.start(scenarioSelect.value, Number(stratSelect.value || 0), Number(seedInput.value) | 0, Number(roleSelect.value), autopilot.checked);
@@ -155,7 +190,7 @@ function detectMasochist(): void {
   }, 5000);
 }
 autopilot.addEventListener('change', () => sim?.setBotControl(autopilot.checked));
-$('start').addEventListener('click', start);
+$('start').addEventListener('click', () => void start());
 $('stop').addEventListener('click', () => { sim?.stop(); music.stop(); });
 volumeInput.value = String(music.volume);
 volumeInput.addEventListener('input', () => music.setVolume(Number(volumeInput.value)));
@@ -163,7 +198,7 @@ $('pause').addEventListener('click', () => togglePause());
 $('reroll').addEventListener('click', () => { seedInput.value = String((Math.random() * 1e6) | 0); });
 $('tb-menu').addEventListener('click', () => menu.classList.toggle('hidden'));
 $('tb-pause').addEventListener('click', () => togglePause());
-$('tb-restart').addEventListener('click', start);
+$('tb-restart').addEventListener('click', () => void start());
 const ACTIONS: Record<string, string> = { Digit1: 'antikb', Digit2: 'rampart', Digit3: 'forty' };
 for (const kind of Object.values(ACTIONS)) $(`tb-${kind}`).addEventListener('click', () => useAction(kind));
 window.addEventListener('keydown', (e) => {
@@ -171,7 +206,7 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'Escape' && !targeting.clear()) menu.classList.toggle('hidden');
   if (e.code === 'Tab') { targeting.cycle(); e.preventDefault(); }
   if (e.code === 'Space') { togglePause(); e.preventDefault(); }
-  if (e.code === 'Enter') start();
+  if (e.code === 'Enter') void start();
   if (ACTIONS[e.code] && !e.repeat) useAction(ACTIONS[e.code]);
 });
 
@@ -205,7 +240,7 @@ function loop(now: number): void {
     if (last.actors) client.setParty(last.actors);
     if (last.packets) { client.apply(last.packets, last.clock); packetLog.push(...last.packets); if (packetLog.length > 2000) packetLog.splice(0, packetLog.length - 2000); }
     if (last.territory && last.origin) {
-      void view.setArena(last.territory, new THREE.Vector3(...last.origin), 20);
+      view.setArena(last.territory, new THREE.Vector3(...last.origin), 20);
       view.setArenaState(last.phase, last.layers ?? [], client.mapEffects, client.mapVersion);
     }
     view.setWaymarks(last.waymarks ?? []);

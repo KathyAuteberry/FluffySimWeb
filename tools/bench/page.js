@@ -25,13 +25,21 @@
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 
+  // What a frame asked for that loading could have prepared, by name.
+  let late = [];
+
   // What the page asks of WebGL each frame that can stall it: shader programs and uploads.
   const gl = { programs: 0, textures: 0, texturePixels: 0, bufferBytes: 0 };
   const P = WebGL2RenderingContext.prototype;
   const wrap = (name, note) => { const f = P[name]; P[name] = function (...a) { note(a); return f.apply(this, a); }; };
   wrap('linkProgram', () => { gl.programs++; });
   const image = (a) => { const s = a.find((x) => x && typeof x === 'object' && 'width' in x); gl.textures++; gl.texturePixels += s ? s.width * s.height : 0; };
-  wrap('texImage2D', image); wrap('texSubImage2D', image);
+  const picture = (a) => {
+    image(a);
+    const s = a.find((x) => x && typeof x === 'object' && 'width' in x);
+    if (s && s.width * s.height > 1024) late.push(`texture ${s.width}×${s.height} ${s.src ?? s.constructor.name}`);
+  };
+  wrap('texImage2D', picture); wrap('texSubImage2D', picture);
   wrap('bufferData', (a) => { gl.bufferBytes += a[1]?.byteLength ?? (a[1] | 0); });
   wrap('bufferSubData', (a) => { gl.bufferBytes += a[2]?.byteLength ?? 0; });
 
@@ -40,12 +48,33 @@
   channel.port1.onmessage = () => resolvers.shift()?.();
   const yieldNow = () => new Promise((r) => { resolvers.push(r); channel.port2.postMessage(0); });
 
+  const known = new Set();
+  function newPrograms() {
+    for (const p of view?.renderer.info.programs ?? []) {
+      if (known.has(p.cacheKey)) continue;
+      late.push(`shader ${p.name} ${difference(p.cacheKey)}`);
+      known.add(p.cacheKey);
+    }
+  }
+  // Where a shader's key departs from the most alike one already compiled.
+  function difference(key) {
+    const parts = key.split(',');
+    let best = null;
+    for (const k of known) {
+      const other = k.split(',');
+      if (other[0] !== parts[0] || other.length !== parts.length) continue;
+      const d = parts.flatMap((v, i) => (v === other[i] ? [] : [`#${i} ${other[i].slice(0, 60)}→${v.slice(0, 60)}`]));
+      if (!best || d.length < best.length) best = d;
+    }
+    return best ? best.slice(0, 6).join(' ') : `unlike any before ${key.replace(/\s+/g, ' ').slice(0, 160)}`;
+  }
+
   let loading = 0;
   const realFetch = window.fetch.bind(window);
-  window.fetch = (...a) => { loading++; return realFetch(...a).finally(() => { loading--; }); };
+  window.fetch = (...a) => { loading++; late.push(`file ${a[0]?.url ?? a[0]}`); return realFetch(...a).finally(() => { loading--; }); };
   const src = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src');
   Object.defineProperty(HTMLImageElement.prototype, 'src', { ...src, set(v) {
-    loading++;
+    loading++; late.push(`image ${v}`);
     const done = () => { loading--; this.removeEventListener('load', done); this.removeEventListener('error', done); };
     this.addEventListener('load', done); this.addEventListener('error', done);
     src.set.call(this, v);
@@ -121,9 +150,12 @@
       if (view) view.renderer.info.reset();
       const frame = queue; queue = [];
       bench.current = {};
+      newPrograms(); late = [];
       const t = realNow();
       for (const [, f] of frame) f(clock);
-      return Object.assign(bench.current, { cpu: realNow() - t, ...spent, ...gl, calls: view?.renderer.info.render.calls ?? 0, triangles: view?.renderer.info.render.triangles ?? 0, t: window.__fsw?.last?.t ?? 0 });
+      const cpu = realNow() - t;
+      newPrograms();
+      return Object.assign(bench.current, { cpu, late, ...spent, ...gl, calls: view?.renderer.info.render.calls ?? 0, triangles: view?.renderer.info.render.triangles ?? 0, t: window.__fsw?.last?.t ?? 0 });
     },
     async load(dt) {
       // The page's own three.js, for the overdraw pass.
