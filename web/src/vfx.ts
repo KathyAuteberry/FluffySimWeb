@@ -98,8 +98,17 @@ const tmp3 = [0, 0, 0];
 // 1 X→YZ, 2 X→Y, 3 X→Z, 4 Y→XZ, 5 Y→X, 6 Y→Z, 7 Z→XY, 8 Z→X, 9 Z→Y. [source, targets…]
 const AXIS_CONNECT: [number, number[]][] = [[0, []], [0, [1, 2]], [0, [1]], [0, [2]], [1, [0, 2]], [1, [0]], [1, [2]], [2, [0, 1]], [2, [0]], [2, [1]]];
 
+// A random spread, by VFXEditor's RandomType: both ways, up or down. It is drawn once, from the first
+// key; the "always" types (3 to 5) are UNVERIFIED as that too.
+function spreadOf(t: Tree | undefined, name: string): (() => number) | null {
+  const most = Curve.of(get(t, name))?.keys[0][4] ?? 0, type = num(get(t, name), 'RanT') % 3;
+  return most ? () => most * (type === 0 ? Math.random() * 2 - 1 : type === 1 ? Math.random() : -Math.random()) : null;
+}
+
 class Vec3Curve {
   private readonly axes: (Curve | null)[];
+  private readonly spreads: ((() => number) | null)[];
+  private readonly joined: [number, number[]];
   constructor(t: Tree | undefined, private readonly fallback: number) {
     this.axes = ['X', 'Y', 'Z'].map((a) => Curve.of(get(t, a)));
     const [from, to] = AXIS_CONNECT[num(t, 'ACT')] ?? AXIS_CONNECT[0];
@@ -107,6 +116,15 @@ class Vec3Curve {
     // values in hidden axes (a round waymark's UV scale stores 2, 1 under X→Y, and only 2, 2
     // mirrors its quarter-ring texture into a whole circle).
     for (const axis of to) this.axes[axis] = this.axes[from];
+    this.spreads = ['XR', 'YR', 'ZR'].map((a) => spreadOf(t, a));
+    this.joined = AXIS_CONNECT[num(t, 'ACTR')] ?? AXIS_CONNECT[0];
+  }
+  // What one particle adds to this curve for its whole life.
+  spread(): THREE.Vector3 | null {
+    if (this.spreads.every((r) => !r)) return null;
+    const v = this.spreads.map((r) => r?.() ?? 0);
+    for (const axis of this.joined[1]) v[axis] = v[this.joined[0]];
+    return new THREE.Vector3(...v);
   }
   get empty(): boolean { return this.axes.every((a) => !a); }
   sample(frame: number, out: THREE.Vector3): THREE.Vector3 {
@@ -135,7 +153,9 @@ class ColorCurve {
   }
 }
 
-interface UvSet { scale: Vec3Curve; scroll: Vec3Curve; rot: Curve | null }
+interface UvSet { scale: Vec3Curve; scroll: Vec3Curve; rot: Curve | null; turn: (() => number) | null }
+// The random parts a particle was born with.
+interface Spread { pos: THREE.Vector3 | null; rot: THREE.Vector3 | null; scl: THREE.Vector3 | null; uv: { scale: THREE.Vector3 | null; scroll: THREE.Vector3 | null; turn: number }[] }
 
 // The particle's draw mode (RMT), VFXEditor's DrawMode.
 const enum DrawMode { Blend = 0, Multiply = 1, Add = 2, Subtract = 3, Screen = 4, Reverse = 5 }
@@ -179,8 +199,8 @@ interface DiscDef { angle: number; radius: number; width: number; rise: number[]
 // A model shaded by how squarely it faces the camera: begin colour (RGBA) where it faces the
 // camera, end colour along the silhouette, the falloff an exponent.
 // A second to fourth texture (TC2–TC4) and how it joins those before it.
-interface MaskDef { slot: number; texture: number; uvSet: number; wrap: [THREE.Wrapping, THREE.Wrapping]; colorToAlpha: boolean; color: number; alpha: number }
-// A texture whose red and green push the UVs of the slots it names (TD).
+interface MaskDef { texture: number; uvSet: number; wrap: [THREE.Wrapping, THREE.Wrapping]; colorToAlpha: boolean; color: number; alpha: number }
+// A texture whose red and green push the UV sets it names (TD).
 interface DistortDef { texture: number; uvSet: number; wrap: [THREE.Wrapping, THREE.Wrapping]; targets: boolean[]; power: Curve | null }
 
 interface FresnelDef { power: number; begin: number[]; end: number[] }
@@ -221,11 +241,12 @@ interface ParticleDef {
 
 // A powder particle's "simple animation": a small particle system of its own. Every interval it
 // releases sprites that fly off, fall under gravity, grow from start to end scale and pass through
-// four colours, up to `count` alive at once. Direction types are UNVERIFIED (no enum is known):
+// four colours: `count` in all, or alive at once where it is endless (bCrN, set on all 26 endless
+// ones in the data). Direction types are UNVERIFIED (no enum is known):
 // 1 and 5 scatter in every direction, the rest rise along the emitter's Y. So are the readings of
 // scale curve (an exponent on time), pivot and roll.
 interface SimpleDef {
-  count: number; perInterval: number; interval: number; intervalRandom: number; life: number;
+  count: number; endless: boolean; perInterval: number; interval: number; intervalRandom: number; life: number;
   area: THREE.Vector3; gravity: THREE.Vector3; scatter: boolean;
   scaleStart: [number, number]; scaleEnd: [number, number];
   scaleCurve: number; scaleRandom: [number, number];
@@ -244,7 +265,7 @@ interface SimpleSprite { pos: THREE.Vector3; vel: THREE.Vector3; age: number; si
 // limit: how many it creates in all, where its create time (CrTm) is 1; at 0 it goes on creating
 // every interval. UNVERIFIED, but no endless particle in the data has 0, and a burst otherwise
 // repeats on its emitter's default 30-frame interval.
-interface EmitterItem { enabled: boolean; target: number; probability: number; limit: number; delay: number; scaled: boolean; life: number; lifeRandom: number }
+interface EmitterItem { enabled: boolean; target: number; probability: number; limit: number; delay: number; scaled: boolean; turned: boolean; placed: boolean; life: number; lifeRandom: number }
 
 // Whether an item's particle or child emitter takes its emitters' own scale, by its influence type (PICd,
 // VFXEditor's ParentInfluenceCoordOptions): the "all" types do, the two "with options" types when
@@ -255,6 +276,13 @@ interface EmitterItem { enabled: boolean; target: number; probability: number; l
 function takesEmitterScale(g: Tree): boolean {
   const coord = num(g, 'PICd', 1);
   return [2, 3, 4, 5, 8, 9].includes(coord) || ([1, 7].includes(coord) && num(g, 'ICbS') !== 0);
+}
+
+// Whether it takes their turn, by the same types: a release's floor glow (6, none) lies flat under an
+// emitter that faces the camera. Turned with it, the floor cut the glow off along a straight line.
+function takesEmitterTurn(g: Tree): boolean {
+  const coord = num(g, 'PICd', 1);
+  return [2, 3, 4, 5, 8, 9].includes(coord) || ([1, 7].includes(coord) && num(g, 'ICbR') !== 0);
 }
 
 interface EmitterDef {
@@ -352,7 +380,7 @@ class EffectDef {
     this.emitters = all<Tree>(root, 'Emit').map((e) => {
       const data = get<Tree>(e, 'Data');
       const items = (name: string) => groups(all<Tree>(e, name), 'bEnb').map((g) => ({
-        enabled: num(g, 'bEnb') !== 0, target: num(g, 'TgtB', -1), probability: num(g, 'CrPr', 100), limit: num(g, 'CrTm', 1) === 0 ? Infinity : num(g, 'CrCn', 1), delay: num(g, 'GenD'), scaled: takesEmitterScale(g),
+        enabled: num(g, 'bEnb') !== 0, target: num(g, 'TgtB', -1), probability: num(g, 'CrPr', 100), limit: num(g, 'CrTm', 1) === 0 ? Infinity : num(g, 'CrCn', 1), delay: num(g, 'GenD'), scaled: takesEmitterScale(g), turned: takesEmitterTurn(g), placed: num(g, 'PICd', 1) !== 6,
         // An item may replace its particle's own lifetime; the particle's curves keep their frames.
         life: num(g, 'bOvr') !== 0 ? num(g, 'OvrV') : -1, lifeRandom: num(g, 'OvrR'),
       }));
@@ -396,10 +424,10 @@ class EffectDef {
         color: new ColorCurve(get(p, 'Col')),
         // Chunks holding their default value are left out of the file, so a missing index is 0.
         texture: tc1 && num(tc1, 'bEna') ? num(tc1, 'TLst', num(tc1, 'TxNo', 0)) : -1,
-        masks: ['TC2', 'TC3', 'TC4'].map((name, i) => [i + 1, get<Tree>(p, name)] as const)
-          .filter(([, t]) => num(t, 'bEna') && num(t, 'TxNo', -1) >= 0)
-          .map(([slot, t]) => ({
-            slot, texture: num(t, 'TxNo'), uvSet: num(t, 'UvSN'), wrap: wraps(t, omen),
+        masks: ['TC2', 'TC3', 'TC4'].map((name) => get<Tree>(p, name))
+          .filter((t) => num(t, 'bEna') && num(t, 'TxNo', -1) >= 0)
+          .map((t) => ({
+            texture: num(t, 'TxNo'), uvSet: num(t, 'UvSN'), wrap: wraps(t, omen),
             colorToAlpha: num(t, 'bC2A') !== 0, color: num(t, 'TCCT'), alpha: num(t, 'TCAT'),
           })),
         distort: distortOf(get<Tree>(p, 'TD'), omen),
@@ -412,7 +440,7 @@ class EffectDef {
         border: [omen && num(tc1, 'TBUT') === 2, omen && num(tc1, 'TBVT') === 2] as [boolean, boolean],
         colorToAlpha: num(tc1, 'bC2A') !== 0,
         uvSet: num(tc1, 'UvSN'),
-        uvSets: all<Tree>(p, 'UvSt').map((u) => ({ scale: new Vec3Curve(get(u, 'Scl'), 1), scroll: new Vec3Curve(get(u, 'Scr'), 0), rot: Curve.of(get(u, 'Rot')) ?? Curve.of(get(get<Tree>(u, 'Rot'), 'X')) })),
+        uvSets: all<Tree>(p, 'UvSt').map((u) => ({ scale: new Vec3Curve(get(u, 'Scl'), 1), scroll: new Vec3Curve(get(u, 'Scr'), 0), rot: Curve.of(get(u, 'Rot')) ?? Curve.of(get(get<Tree>(u, 'Rot'), 'X')), turn: spreadOf(u, 'RotR') })),
         model: num(data, 'MdNo', num(data, 'MNO', -1)),
         width: Curve.of(get(data, 'Wd')),
         depthTest: num(p, 'DsDt', 1) !== 0,
@@ -562,10 +590,14 @@ interface Particle {
   // All of a particle's sprites in one draw: a burst can hold thousands.
   spriteMesh?: THREE.InstancedMesh;
   nextSprite: number;
+  released: number;
   scaled: boolean;
+  turned: boolean;
+  placed: boolean; // Takes something from its emitter; otherwise it stands at its owner's feet.
   soft: { value: number } | null;
   distort: { texture: THREE.Texture; power: { value: number } } | null;
   joined: boolean; // Drawn this frame by a batch instead of its own mesh.
+  spread: Spread;
   middle: THREE.Vector3; reach: number; // The sphere its sprites fill.
   seen: Drawn | null;
 }
@@ -586,6 +618,7 @@ interface EmitterRun {
   rotation: THREE.Quaternion;
   binder: BinderDef | null;
   lens: boolean; // Held before the camera, by its own binder or its parent's: placed in camera space.
+  spread: Pick<Spread, 'pos' | 'rot' | 'scl'>;
   size: number; // What its binder's owner scales it by; a child has its parent's.
   done: boolean;
   created: Map<EmitterItem, number>;
@@ -724,23 +757,33 @@ export class Effect {
 
   private lastStep = 0;
   private readonly ownerScale = new THREE.Vector3(1, 1, 1);
+  private readonly ownerMatrix = new THREE.Matrix4();
+  private readonly ownerTurn = new THREE.Quaternion();
 
   update(dt: number, camera: THREE.Camera): void {
     const step = dt * FPS;
     this.lastStep = step;
     this.frame += step;
     const origin = this.anchor.position(new THREE.Vector3());
-    const ownerMatrix = new THREE.Matrix4().compose(origin, this.anchor.orientation ?? new THREE.Quaternion().setFromAxisAngle(UP, this.anchor.rotation()), this.anchor.scale ?? ONE)
+    const ownerMatrix = this.ownerMatrix.compose(origin, this.anchor.orientation ?? new THREE.Quaternion().setFromAxisAngle(UP, this.anchor.rotation()), this.anchor.scale ?? ONE)
       .multiply(this.def.revised);
-    this.ownerScale.setFromMatrixScale(ownerMatrix);
+    ownerMatrix.decompose(v9, this.ownerTurn, this.ownerScale);
     if (!this.stopped) this.startTimelines();
 
     for (const run of this.runs) {
       if (run.done) continue;
       run.age += step;
-      if (run.life >= 0 && run.age > run.life && (this.stopped || !held(run.def))) { run.done = true; continue; }
+      if (run.life >= 0 && run.age > run.life && (this.stopped || !held(run.def))) {
+        // What it has promised for later still comes: a release's emitter lives 10 frames and its
+        // clock faces appear 18 to 28 frames in.
+        if (this.stopped || !run.pending.length) { run.done = true; continue; }
+      }
+      const over = run.life >= 0 && run.age > run.life && !held(run.def);
       const f = loopFrame(run.age, run.def.loop);
       const p = run.def.pos.sample(f, v1), r = run.def.rot.sample(f, v2), s = run.def.scl.sample(f, v3);
+      if (run.spread.pos) p.add(run.spread.pos);
+      if (run.spread.rot) r.add(run.spread.rot);
+      if (run.spread.scl) s.add(run.spread.scl);
       run.rotation.setFromEuler(e1.set(r.x, r.y, r.z, run.def.order));
       run.matrix.compose(p, run.rotation, s);
       if (run.binder?.grows) {
@@ -771,7 +814,7 @@ export class Effect {
         if (this.particles.length < MAX_PARTICLES) this.spawn(p.def, run, f, p.point, p.item);
         return false;
       });
-      while (run.age >= run.next) {
+      while (!over && run.age >= run.next) {
         this.emit(run, f);
         const interval = run.def.interval?.value(f) ?? 0;
         run.next = interval > 0 ? run.next + interval : Infinity;
@@ -826,7 +869,7 @@ export class Effect {
         const binderIndex = item.binder >= 0 ? item.binder : tl.binder;
         const window = item.end > item.start ? item.end - item.start : -1;
         const life = def.life >= 0 ? (window >= 0 ? Math.min(def.life, window) : def.life) : window;
-        const run: EmitterRun = { def, age: 0, life, next: 0, matrix: new THREE.Matrix4(), rotation: new THREE.Quaternion(), binder: this.def.binders[binderIndex] ?? null, lens: !!this.def.binders[binderIndex]?.lens, size: 1, done: false, created: new Map(), pending: [] };
+        const run: EmitterRun = { def, age: 0, life, next: 0, matrix: new THREE.Matrix4(), rotation: new THREE.Quaternion(), binder: this.def.binders[binderIndex] ?? null, lens: !!this.def.binders[binderIndex]?.lens, size: 1, done: false, created: new Map(), pending: [], spread: { pos: def.pos.spread(), rot: def.rot.spread(), scl: def.scl.spread() } };
         this.runs.push(run);
         this.startEffector(run, window);
       });
@@ -915,7 +958,7 @@ export class Effect {
       if (!item.enabled || !def || Math.random() * 100 >= item.probability) continue;
       for (let n = 0, total = allowed(item); n < total && this.runs.length < MAX_RUNS; n++) {
         const at = points ? new THREE.Vector3().fromArray(this.def.emitPoints[run.def.model], (n % points) * 6) : new THREE.Vector3();
-        const child: EmitterRun = { def, age: 0, life: def.life, next: 0, matrix: new THREE.Matrix4(), rotation: new THREE.Quaternion(), binder: null, lens: run.lens, size: run.size, done: false, created: new Map(), pending: [], parent: { run, at, scaled: item.scaled } };
+        const child: EmitterRun = { def, age: 0, life: def.life, next: 0, matrix: new THREE.Matrix4(), rotation: new THREE.Quaternion(), binder: null, lens: run.lens, size: run.size, done: false, created: new Map(), pending: [], spread: { pos: def.pos.spread(), rot: def.rot.spread(), scl: def.scl.spread() }, parent: { run, at, scaled: item.scaled } };
         this.runs.push(child);
         this.startEffector(child, -1);
       }
@@ -926,8 +969,8 @@ export class Effect {
   sample(): { group: THREE.Group; dispose(): void } {
     const def = this.def.emitters[0];
     if (def) {
-      const run: EmitterRun = { def, age: 0, life: 0, next: 0, matrix: new THREE.Matrix4(), rotation: new THREE.Quaternion(), binder: null, lens: false, size: 1, done: false, created: new Map(), pending: [] };
-      const item: EmitterItem = { enabled: true, target: 0, probability: 100, limit: 1, delay: 0, scaled: true, life: -1, lifeRandom: 0 };
+      const run: EmitterRun = { def, age: 0, life: 0, next: 0, matrix: new THREE.Matrix4(), rotation: new THREE.Quaternion(), binder: null, lens: false, size: 1, done: false, created: new Map(), pending: [], spread: { pos: def.pos.spread(), rot: def.rot.spread(), scl: def.scl.spread() } };
+      const item: EmitterItem = { enabled: true, target: 0, probability: 100, limit: 1, delay: 0, scaled: true, turned: true, placed: true, life: -1, lifeRandom: 0 };
       for (const particle of this.def.particles) this.spawn(particle, run, 0, undefined, item);
     }
     this.group.userData.textures = this.particles.flatMap((p) => [...p.masks.map((m) => m.texture), ...(p.distort ? [p.distort.texture] : [])]);
@@ -977,7 +1020,7 @@ export class Effect {
       withSprites(material, def.simple.cells);
       group.add(spriteMesh);
     }
-    this.particles.push({ def, age: 0, life, origin, onPoint: point !== undefined, emitter: run, object, material, masks, sprites: def.simple ? [] : undefined, spriteMesh, nextSprite: 0, scaled: item.scaled, soft, distort, joined: false, middle: new THREE.Vector3(), reach: 0, seen: null });
+    this.particles.push({ def, age: 0, life, origin, onPoint: point !== undefined, emitter: run, object, material, masks, sprites: def.simple ? [] : undefined, spriteMesh, nextSprite: 0, released: 0, scaled: item.scaled, turned: item.turned, placed: item.placed, soft, distort, joined: false, spread: { pos: def.pos.spread(), rot: def.rot.spread(), scl: def.scl.spread(), uv: def.uvSets.map((u) => ({ scale: u.scale.spread(), scroll: u.scroll.spread(), turn: u.turn?.() ?? 0 })) }, middle: new THREE.Vector3(), reach: 0, seen: null });
   }
 
   // A particle's mesh and shader.
@@ -1075,19 +1118,22 @@ export class Effect {
     pt.material.color.setRGB(color.x, color.y, color.z);
     pt.material.opacity = Math.max(0, color.w) * this.leaving;
     const uv = def.uvSets[def.uvSet];
-    if (pt.material.map && uv) placeTexture(pt.material.map, uv, f);
+    if (pt.material.map && uv) placeTexture(pt.material.map, uv, f, pt.spread.uv[def.uvSet]);
     for (const m of pt.masks) {
       const maskUv = def.uvSets[m.def.uvSet];
-      if (maskUv) { placeTexture(m.texture, maskUv, f); m.texture.updateMatrix(); }
+      if (maskUv) { placeTexture(m.texture, maskUv, f, pt.spread.uv[m.def.uvSet]); m.texture.updateMatrix(); }
     }
     if (pt.distort) {
       const bendUv = def.uvSets[def.distort!.uvSet];
-      if (bendUv) { placeTexture(pt.distort.texture, bendUv, f); pt.distort.texture.updateMatrix(); }
-      pt.distort.power.value = def.distort!.power?.value(f) ?? 0;
+      if (bendUv) { placeTexture(pt.distort.texture, bendUv, f, pt.spread.uv[def.distort!.uvSet]); pt.distort.texture.updateMatrix(); }
+      pt.distort.power.value = (def.distort!.power?.value(f) ?? 0);
     }
     const local = def.pos.sample(f, v1).add(pt.origin);
     const scale = def.scl.sample(f, v3);
     const rot = def.rot.sample(f, v2);
+    if (pt.spread.pos) local.add(pt.spread.pos);
+    if (pt.spread.scl) scale.add(pt.spread.scl);
+    if (pt.spread.rot) rot.add(pt.spread.rot);
     const o = pt.object;
     // Whatever the blend mode, nothing shows at zero opacity.
     o.visible = pt.material.opacity > 0;
@@ -1096,8 +1142,9 @@ export class Effect {
       this.drawStrip(pt, f, camera, ownerPos);
       return;
     }
-    const world = v4.copy(local).applyMatrix4(pt.emitter.matrix);
+    const world = v4.copy(local).applyMatrix4(pt.placed || pt.emitter.lens ? pt.emitter.matrix : this.ownerMatrix);
     pt.emitter.matrix.decompose(v5, q2, v6);
+    if (!pt.scaled && !pt.emitter.lens) v6.copy(this.ownerScale).multiplyScalar(pt.placed ? pt.emitter.size : 1);
     if (pt.sprites) { this.drawSimple(pt, world, camera, scale); return; }
     o.position.copy(world);
     const facing = pt.emitter.lens ? UPRIGHT : camera.quaternion;
@@ -1107,9 +1154,11 @@ export class Effect {
     } else if (def.billboard) {
       // A camera-facing particle ignores its emitter's rotation: the Quicken clock's emitter turns
       // 90° about X, and with it the clock face lay flat instead of facing the camera.
-      o.quaternion.copy(facing).multiply(q1.setFromEuler(e1.set(rot.x, rot.y, rot.z, def.order)));
+      o.quaternion.copy(facing);
+      if (def.kind === Kind.Model || def.kind === Kind.LightModel) o.quaternion.multiply(HALF_TURN);
+      o.quaternion.multiply(q1.setFromEuler(e1.set(rot.x, rot.y, rot.z, def.order)));
     } else {
-      o.quaternion.copy(q2);
+      o.quaternion.copy(pt.turned || pt.emitter.lens ? q2 : this.ownerTurn);
       // UNVERIFIED: on a model's emit points these face the emitter's centre instead of the camera
       // (the arena rim's shurikens show their face to the middle of the arena, wherever you stand).
       if (def.axisY && pt.onPoint) {
@@ -1125,8 +1174,7 @@ export class Effect {
     if (def.kind === Kind.DecalRing) o.scale.set(scale.x, 1, scale.x);
     // A unit quad spans 1 m: a waymark letter stands about 1.6 m tall in game.
     else o.scale.copy(scale);
-    if (pt.scaled || pt.emitter.lens) o.scale.multiply(v6);
-    else o.scale.multiply(this.ownerScale).multiplyScalar(pt.emitter.size);
+    o.scale.multiply(v6);
     if (pt.soft) pt.soft.value = standsOff(o as THREE.Mesh) ? 1 : 0;
   }
 
@@ -1135,7 +1183,8 @@ export class Effect {
     pt.object.visible = false;
     const step = this.lastStep;
     while (!this.stopped && pt.age >= pt.nextSprite) {
-      for (let i = 0; i < sd.perInterval && sprites.length < sd.count; i++) {
+      for (let i = 0; i < sd.perInterval && sprites.length < sd.count && (sd.endless || pt.released < sd.count); i++) {
+        pt.released++;
         const pos = new THREE.Vector3((Math.random() * 2 - 1) * sd.area.x, (Math.random() * 2 - 1) * sd.area.y, (Math.random() * 2 - 1) * sd.area.z)
           .multiply(scale).multiply(v6).applyQuaternion(q2).add(world);
         const dir = sd.scatter ? new THREE.Vector3().randomDirection() : new THREE.Vector3(0, 1, 0).applyQuaternion(q2);
@@ -1313,19 +1362,22 @@ function withSoftFade(material: THREE.MeshBasicMaterial, on: { value: number }, 
 // scrolled; it puts both of a circle omen's rings at its edge. The game's V runs down the texture
 // and three.js's up, so V scrolls and rotation turn the other way: unflipped, a line AoE's glow
 // sat on its centre line, and a round waymark's quarter-rings missed its centre.
-function placeTexture(map: THREE.Texture, uv: UvSet, f: number): void {
+function placeTexture(map: THREE.Texture, uv: UvSet, f: number, spread: Spread['uv'][number]): void {
   const s = uv.scale.sample(f, v1), o = uv.scroll.sample(f, v2);
+  if (spread.scale) s.add(spread.scale);
+  if (spread.scroll) o.add(spread.scroll);
   map.center.set(0.5, 0.5);
   map.repeat.set(s.x || 1, s.y || 1);
   map.offset.set(o.x, -o.y);
-  map.rotation = uv.rot?.value(f) ?? 0;
+  map.rotation = (uv.rot?.value(f) ?? 0) + spread.turn;
 }
 
 // The first texture starts the colour, each further one joins it by its own colour and alpha types
 // (VFXEditor's TextureCalculateColor and -Alpha), and the particle's colour multiplies the
 // result. The first texture's own types have nothing before it to join, so they are not read.
 // UNVERIFIED: colour type 5, unnamed there, leaves colour alone as alpha type 3 does its alpha (it
-// marks pure masks: a waymark glow cut to its letter); distortion centred on mid grey.
+// marks pure masks: a waymark glow cut to its letter); distortion centred on mid grey, its
+// power the full swing from black to white.
 const COLOR_JOIN = ['c.rgb *= m.rgb;', 'c.rgb += m.rgb;', 'c.rgb = max(c.rgb - m.rgb, 0.0);', 'c.rgb = max(c.rgb, m.rgb);', 'c.rgb = min(c.rgb, m.rgb);', ''];
 const ALPHA_JOIN = ['c.a *= m.a;', 'c.a = max(c.a, m.a);', 'c.a = min(c.a, m.a);', ''];
 
@@ -1339,7 +1391,7 @@ function layoutsOf(def: ParticleDef, model: THREE.BufferGeometry | undefined): s
 function patchMap(material: THREE.MeshBasicMaterial, def: ParticleDef, map: boolean, masks: { def: MaskDef; texture: THREE.Texture }[], distort: Particle['distort'], geometry: THREE.BufferGeometry | undefined): void {
   const layout = (set: number) => layoutOf(set, geometry);
   const toAlpha = (v: string) => `${v} = vec4(vec3(1.0), max(max(${v}.r, ${v}.g), ${v}.b));`;
-  const bent = (slot: number) => (distort && def.distort!.targets[slot] ? ' + bend' : '');
+  const bent = (set: number) => (distort && def.distort!.targets[set] ? ' + bend' : '');
   const edges = [def.border[0] ? 'vMapUv.x < 0.0 || vMapUv.x > 1.0' : '', def.border[1] ? 'vMapUv.y < 0.0 || vMapUv.y > 1.0' : ''].filter(Boolean).join(' || ');
   // From the first texture that does more than multiply, the joins come after the particle's own
   // colours: the Maelstrom's core tints one texture black and still shows two glows added to it.
@@ -1347,11 +1399,11 @@ function patchMap(material: THREE.MeshBasicMaterial, def: ParticleDef, map: bool
   const after = masks.slice(late).map((k, i) => (COLOR_JOIN[k.def.color] ?? '').replaceAll('c.rgb', 'diffuseColor.rgb').replaceAll('m.rgb', `late${late + i}`)).join('\n');
   const body = [
     'vec4 c = vec4(1.0), m;',
-    distort ? 'vec2 bend = (texture2D(bendMap, vBendUv).rg * 2.0 - 1.0) * bendPower;' : '',
-    map ? `c = texture2D(map, vMapUv${bent(0)});` : '',
+    distort ? 'vec2 bend = (texture2D(bendMap, vBendUv).rg - 0.5) * vec2(1.0, -1.0) * bendPower;' : '',
+    map ? `c = texture2D(map, vMapUv${bent(def.uvSet)});` : '',
     map && def.colorToAlpha ? toAlpha('c') : '',
     map && edges ? `if (${edges}) c.a = 0.0;` : '',
-    ...masks.map((k, i) => `m = texture2D(mask${i}, vMask${i}Uv${bent(k.def.slot)}); ${k.def.colorToAlpha ? toAlpha('m') : ''} ${i < late ? COLOR_JOIN[k.def.color] ?? '' : `vec3 late${i} = m.rgb;`} ${ALPHA_JOIN[k.def.alpha] ?? ''}`),
+    ...masks.map((k, i) => `m = texture2D(mask${i}, vMask${i}Uv${bent(k.def.uvSet)}); ${k.def.colorToAlpha ? toAlpha('m') : ''} ${i < late ? COLOR_JOIN[k.def.color] ?? '' : `vec3 late${i} = m.rgb;`} ${ALPHA_JOIN[k.def.alpha] ?? ''}`),
     'diffuseColor *= c;',
   ].filter(Boolean).join('\n');
   const extra = [...masks.map((k, i) => ({ map: `mask${i}`, uv: `vMask${i}Uv`, texture: k.texture, layout: layout(k.def.uvSet) })), ...(distort ? [{ map: 'bendMap', uv: 'vBendUv', texture: distort.texture, layout: layout(def.distort!.uvSet) }] : [])];
@@ -1420,7 +1472,7 @@ function simpleOf(t: Tree | undefined): SimpleDef | null {
   const colors = [0, 1, 2, 3].map((i) => new THREE.Vector4(cols[i * 4] / 255, cols[i * 4 + 1] / 255, cols[i * 4 + 2] / 255, cols[i * 4 + 3] / 255));
   const frames = [0, 1, 2, 3].map((i) => frms.length >= i * 2 + 2 ? frms[i * 2] | (frms[i * 2 + 1] << 8) : 0);
   return {
-    count: num(t, 'CCnt'), perInterval: Math.max(1, num(t, 'CrIC', 1)), interval: num(t, 'CrI'), intervalRandom: num(t, 'CrIR'), life: num(t, 'CrIL', -1),
+    count: num(t, 'CCnt'), endless: num(t, 'bCrN') !== 0, perInterval: Math.max(1, num(t, 'CrIC', 1)), interval: num(t, 'CrI'), intervalRandom: num(t, 'CrIR'), life: num(t, 'CrIL', -1),
     area: new THREE.Vector3(num(t, 'CrAX'), num(t, 'CrAY'), num(t, 'CrAZ')), gravity: new THREE.Vector3(num(t, 'CGX'), num(t, 'CGY'), num(t, 'CGZ')),
     scatter: [1, 5].includes(num(t, 'SIDT')),
     scaleStart: [num(t, 'SBX', 1), num(t, 'SBY', 1)], scaleEnd: [num(t, 'SEX', 1), num(t, 'SEY', 1)],
@@ -1470,6 +1522,9 @@ const EULER_ORDERS: THREE.EulerOrder[] = ['ZYX', 'XZY', 'YXZ', 'YZX', 'ZXY', 'XY
 const eulerOrder = (order: number): THREE.EulerOrder => EULER_ORDERS[order] ?? 'YXZ';
 // A quad's rotation base names the axis its face points along before rotation: 0 X, 1 Y, 2 Z.
 // It's applied first, so a base-X quad turned 90° about Z lies flat (the return marker's ring).
+// A camera-facing model looks away from the camera: the release's tube of clock rings runs from the
+// Oracle back into the arena, and its rings keep their size. Turned the other way it ran into the lens.
+const HALF_TURN = new THREE.Quaternion(0, 1, 0, 0);
 const QUAD_BASE: (THREE.Quaternion | null)[] = [
   new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2),
   new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2),
