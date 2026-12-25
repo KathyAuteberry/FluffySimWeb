@@ -104,7 +104,8 @@ Still served from the deployment: the sheets (`public/data/sheets`) and the dump
 1. **Read a capture.** Parse `/fluffysim dump` and `record` files; replace `arenas.ts` with the
    active layers and instance states the arena snapshots show.
 2. **VFX.** Layout VFX (hourglasses) from the SGBs; check the runtime's guesses against the game
-   side by side. Bind points are heights on the body (`BIND_POINT_HEIGHT`), not bones.
+   side by side. The web extractor in `public/extract` must be rebuilt (`tools/sync-extract.sh`) before
+   it writes bind points too.
    **Fragment of Fate:** BNpcBase 9020 has no model (ModelChara 480 is type 0), so its crystal is an
    effect still to find; the figures inside are 17844, a human NPC (ModelChara 2720 type 1,
    BNpcCustomize 875, NpcEquip 1834), which needs the human builder of step 4.

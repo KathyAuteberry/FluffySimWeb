@@ -77,15 +77,28 @@ combine flags `TCCT`/`TCAT`, `Data`) reads `web/public/assets/vfx/**/<name>.json
   outside the light was black, the game's is teal.
 - `look` in `screenfx.ts` (saturation 1.25, contrast 1.2) is fitted to the recording by eye and by
   blurred error, not read from the game's files.
-- The arena's pictures stay packed until a piece needs them (`arenafile.ts`): 88 of 198 for
-  Crystallize Time. The rehearsal reports each state the arena takes, and `showsPiece` in `scene.ts`,
-  which also shows and hides the pieces, says which pictures that takes. Another fight picked in the
-  menu gets all its phase could show; anything still missed is unpacked when it comes, its piece
+- The arena's shapes and pictures stay on the server until a piece needs them (`arenafile.ts`, by HTTP
+  range): 47 of 180 MB for Crystallize Time. A server or store that answers with the whole file works
+  too, without the saving in download. Shapes begin as empty buffers with the file's bounds, so read no
+  vertices of a hidden piece. The rehearsal reports each state the arena takes, and `showsPiece` in `scene.ts`,
+  which also shows and hides the pieces, says which parts that takes. Another fight picked in the
+  menu gets all its phase could show; anything still missed is fetched when it comes, its piece
   hidden until then. An unpacked copy is freed after its upload, so never set `needsUpdate` on one.
 - The first play is prepared while the page loads (`warm.ts`): shaders, textures and geometry a
   rehearsal of the fight uses are built then.
 - A model's V runs down the texture (`0.5 − v`). Upside down, the release's inverting sphere, the
   Maelstrom's ring and the ice storms all came out wrong.
+- A distortion texture's four switches (`bT1`–`bT4`) name UV sets, not texture slots: of 320 distorting
+  particles the slot reading contradicts the data in 47, this one in 4. It bends by half its value
+  around 0.5. Read by slot, the release swelled into a round ball instead of throwing rays.
+- Curves carry random spreads (`XR`, `YR`, `ZR`, `RotR`), drawn once for each particle.
+- A particle waiting on its delay (`GenD`) still comes after its emitter has ended: the clock faces at
+  t≈12.3. Item influence 6 (None) takes only its owner's place, turn and size.
+- A sprite burst's `CCnt` is its total, unless `bCrN` is set (all the endless ones): then it is how many
+  live at once. As a limit on the living, the ice at t≈57 grew into a white cloud.
+- Effects bound by point sit on the bone the skeleton's `.eid` names (`tools/Extract/Eid.cs`). Assets
+  extracted earlier lack `bindpoints.json` and fall back to `BIND_POINT_HEIGHT`; `extract binds
+  <skeleton,...>` writes just that file.
 - A particle bound to the camera (binder type `lens`) lives in camera space and moves with a quake.
 - Draw mode 5 (Reverse) inverts what is behind it: the orange floor and violet sky at t≈12.3.
 - `bC2A` makes a texture white with its brightness as opacity.
@@ -114,31 +127,30 @@ combine flags `TCCT`/`TCAT`, `Data`) reads `web/public/assets/vfx/**/<name>.json
 
 **Known gaps:**
 - Against the recording, by how much a player notices:
-  - the Maelstrom's burst: its first moment (t≈24.3) is whiter than the game's, and the darkness is
-    grey-lilac instead of deep blue. The grey is additive particle 4 of `n4gc_b_g14c0k1`
+  - the Maelstrom's darkness is grey-lilac, the game's deep blue. The lilac is additive particle 4 of
+    `n4gc_b_g14c0k1`, whose colour runs from blue to lilac in 25 frames. Held at its first key it
+    matches the game exactly, but nothing in the file was found that says so
+  - the upper Maelstrom's eye is red, the game's blue
   - the Maelstrom's closing flash (particle 18, t≈31.0) is as large as the game's but about 0.05 s late,
     so a single frame there can look far too white
   - the blasts at t≈12.3 and 17.3 are harder and whiter than the game's
-  - the rim's stone has too much red in its middle tones; its shapes match. It is particle 2 of
-    `n4gw01dmg2_y1` and unlit, so the arena's lights don't change it
-  - the ice burst at t≈56.5 (`m0640_sp024_c0v` particle 6, 7–13 m smoke sprites under scales 2 × 2.2)
-    is a solid white cloud, the game's a faint haze; the shards also last longer than the game's
-  - the moving walls: the gold sheet matches, its white front edge glows slightly wider than the
-    game's, and it fades about 0.2 s sooner
+  - the glow under the rim is brighter than the game's, near white below the platform. The rim itself
+    (particle 2 of `n4gw01dmg2_y1`, unlit) matches
+  - the moving walls' telegraph matches across its edge, but leaves about 0.3 s after the game's; only
+    its brightest line is softer in the game
   - the coloured glow below the arena disappears after t≈63.5; the game keeps it
   - the rings and clock faces round the arena don't turn or change; the sky lacks its faint grid
   - Spell-in-Waiting markers are red-orange, the game's gold
   - hourglass glass is an even teal (UNVERIFIED stand-in); the game's has moving highlights
-  - the release's white-out (t≈11.7) is a flat grey-lilac at the screen's edges, the game's brighter;
-    its white centre is a round ball, the game's throws spiky rays. Several glows of `d1049sp08c0k1`
-    (particles 7, 8, 11, 17) add up to solid white. Capping each layer's colour changes nothing;
-    capping its opacity before the texture helps a little but breaks up the Oracle's black ball
+  - the release (t≈11.7–13): the sky after it is lavender, the game's dark blue; its centre shows a black
+    ball with red rings, the game's is pink; the closing white-out comes about 0.3 s early
 - Unread or guessed fields, each marked UNVERIFIED in `vfx.ts`:
   - texture combine types: a plain model's colour texture with `TCCT` 1 adds (the Quicken
     clock's white hands); on quads and light models it still multiplies, since adding there lit
     whole squares and washed the arena rim white. A mask with `TCAT` 3 leaves alpha alone and
     tints the colour instead (the Spell-in-Waiting marker's rings had vanished under it). Other
     combine types multiply; a "max" reading turns the status clocks into squares
+  - a figure's bind points (`bindpoints.json`) give a bone, an offset and a turn; the turn is not used
   - distortion textures (`TD`): the Crystallize Time release ring (`d1049sp08c0k1` particle
     20) is a broad faint band where the game shows a thin white line
   - fresnel `FrC` read as an exponent
@@ -186,8 +198,7 @@ combine flags `TCCT`/`TCAT`, `Data`) reads `web/public/assets/vfx/**/<name>.json
 - The white wash at t≈23–27 was the Maelstrom (`n4gc_b_g14c0k1`), not the dragon heads' pop.
   Its ground glow (particle 4, 25 m) took its emitter's scale of 4; an emitter item's influence
   type (`PICd`, VFXEditor's ParentInfluenceCoordOptions) says it should not, so items of type 0
-  or 6, or 1/7 without `ICbS`, now keep only their owner's scale (`vfx.ts`, scale only: rotation
-  and position influence are still unread). Its burst (particle 7) is cut by a TC3 mask that
+  or 6, or 1/7 without `ICbS`, now keep only their owner's scale (`vfx.ts`). Its burst (particle 7) is cut by a TC3 mask that
   scrolls off at frame 43; TC3/TC4 are now read, but only as plain multiplies (TCCT 0, TCAT 0):
   read with TCCT 1 the Quicken clocks and the arena rim vanished. Its dark core (particles 8–10,
   colour 0.024 with TCCT 1, VFXEditor's Add) came out grey from the added texture; a model's
