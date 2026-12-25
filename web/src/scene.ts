@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { Actor, Snapshot, Waymark } from './types';
 import { buildOmen, disposeGroup, shapeForAction, shapeForVfx } from './omen';
 import { ROLE_SHORT, roleColor } from './roles';
@@ -8,6 +7,7 @@ import { Warmer } from './warm';
 import type { ModelLibrary } from './models';
 import { iconUrl, markerIconUrl } from './gamedata';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { type ArenaPictures, loadArenaFile } from './arenafile';
 import { activeLayerSets, hiddenWithoutSet } from './arenas';
 import { SceneEffects, tethers } from './effects';
 import { ScreenPipeline } from './screenfx';
@@ -98,6 +98,8 @@ class ActorAnimation {
   }
 }
 
+interface ArenaState { phase: string | undefined; layers: Map<number, boolean>; mapEffects: Map<number, number> | 'any'; }
+
 interface KeyedView { key: string; group: THREE.Group; }
 
 // Draws a Snapshot. Everything here is a view: no sim state lives in the scene.
@@ -159,6 +161,7 @@ export class SceneView {
     this.warmer = new Warmer(this.renderer, this.scene, this.camera, this.effects.vfx, models);
     this.resize();
     window.addEventListener('resize', () => this.resize());
+    canvas.addEventListener('webglcontextrestored', () => { this.pictures?.forget(); this.applyLayerFilter(); });
   }
 
   private readonly warmer: Warmer;
@@ -187,12 +190,15 @@ export class SceneView {
     const key = `${territory}`;
     if (this.arenaKey === key) return;
     this.arenaKey = key;
+    this.expected.clear();
     this.also(this.loadArena(territory, origin, radius));
   }
 
   private async loadArena(territory: number, origin: THREE.Vector3, radius: number): Promise<void> {
     if (this.arena) { this.arenaScene.remove(this.arena); this.showAllPieces(); disposeGroup(this.arena); }
     this.arenaPieces = null;
+    this.pictures?.close();
+    this.pictures = null;
     this.depthScene.clear();
     const group = new THREE.Group();
     this.arena = group;
@@ -200,9 +206,8 @@ export class SceneView {
     this.arenaScene.add(group);
     try {
       const url = `${import.meta.env.BASE_URL}assets/territory/${territory}/arena.glb`;
-      const head = await fetch(url, { method: 'HEAD' });
-      if (head.ok && head.headers.get('content-type')?.includes('html') !== true) {
-        const gltf = await new GLTFLoader().loadAsync(url);
+      const gltf = await loadArenaFile(url);
+      if (gltf) {
         const shaded = new Map<THREE.Material, THREE.Material>();
         gltf.scene.traverse((o) => {
           const mesh = o as THREE.Mesh;
@@ -256,6 +261,7 @@ export class SceneView {
         } catch { this.mapStates.clear(); }
         group.updateMatrixWorld(true);
         this.arenaPieces = { root: gltf.scene, all: [...gltf.scene.children] };
+        this.pictures = gltf.pictures;
         // One mesh per material: the twelve thousand would each ask for their shader.
         const looks = new THREE.Group();
         looks.children = [...new Map(this.arenaPieces.all.flatMap((o) => {
@@ -264,7 +270,10 @@ export class SceneView {
           return found;
         })).values()];
         this.also(this.warmArena(looks));
-        this.applyLayerFilter();
+        for (const state of this.expected.values()) this.preparePictures(state);
+        const opening = [...this.expected.values()][0];
+        if (this.arenaState || !opening) this.applyLayerFilter();
+        else this.setArenaState(opening.phase, [...opening.layers], opening.mapEffects, 0);
         return;
       }
     } catch { /* fall back */ }
@@ -300,27 +309,67 @@ export class SceneView {
   // Map-effect slot → the shared group (layout instance id) it switches; from tools/Extract.
   private mapEffectGroups = new Map<number, number>();
   private arenaState = '';
-  private heldLayers = new Map<number, boolean>();
-  private mapEffects = new Map<number, number>();
+  private shownState: ArenaState = { phase: undefined, layers: new Map(), mapEffects: new Map() };
   private layerSets = new Map<number, number[]>();
   // Shared group → slot state → the pieces retail draws in it (tools/mapstates.py).
   private mapStates = new Map<number, Map<number, Set<number>>>();
   private arenaTerritory = 0;
-  private arenaPhase: string | undefined;
 
   // What retail decides per frame: layers a phase holds on or off, and shared groups the
   // content director's map effects switch piece by piece, as a retail capture recorded them.
-  setArenaState(phase: string | undefined, layers: [number, boolean][], mapEffects: Map<number, number>, version: number): void {
+  setArenaState(phase: string | undefined, layers: [number, boolean][], mapEffects: ArenaState['mapEffects'], version: number): void {
     const key = `${phase}|${JSON.stringify(layers)}|${version}`;
-    this.arenaPhase = phase;
     // UNVERIFIED: Crystallize Time's floor sits in a teal gloom; read off one recording.
     if (phase === 'P4') { this.arenaFill.color.setHex(0x1878d8); this.arenaFill.groundColor.setHex(0x1878d8); this.arenaFill.intensity = 1.6; }
     else { this.arenaFill.color.setHex(0xbfd4ff); this.arenaFill.groundColor.setHex(0x202030); this.arenaFill.intensity = 0.16; }
     if (key === this.arenaState) return;
     this.arenaState = key;
-    this.heldLayers = new Map(layers);
-    this.mapEffects = mapEffects;
+    this.shownState = { phase, layers: new Map(layers), mapEffects };
     this.applyLayerFilter();
+  }
+
+  // The states a fight is known to put its arena in: their pictures are unpacked ahead. A state nobody
+  // announced unpacks its own when it comes, and its new pieces show once they have them.
+  private readonly expected = new Map<string, ArenaState>();
+  private pictures: ArenaPictures | null = null;
+
+  expectArena(phase: string | undefined, layers: [number, boolean][], mapEffects: Map<number, number>): void {
+    const key = JSON.stringify([phase, layers, [...mapEffects]]);
+    if (this.expected.has(key)) return;
+    const state = { phase, layers: new Map(layers), mapEffects: new Map(mapEffects) };
+    this.expected.set(key, state);
+    this.preparePictures(state);
+  }
+
+  // For a fight that was not rehearsed: everything its phase could show, whatever the map effects.
+  expectPhase(phase: string | undefined): void {
+    if (activeLayerSets(this.arenaTerritory, phase)) this.preparePictures({ phase, layers: new Map(), mapEffects: 'any' });
+  }
+
+  private preparePictures(state: ArenaState): void {
+    if (!this.pictures || !this.arenaPieces) return;
+    const slots = this.slotsOfGroups(), needed = new Set<THREE.Texture>();
+    const visit = (o: THREE.Object3D): void => {
+      if (this.showsPiece(o, state, slots) === false) return;
+      if ((o as THREE.Mesh).isMesh) for (const t of this.pictures!.missing((o as THREE.Mesh).material as THREE.Material)) needed.add(t);
+      o.children.forEach(visit);
+    };
+    this.arenaPieces.all.forEach(visit);
+    if (needed.size) this.also(this.pictures.load(needed, this.renderer));
+  }
+
+  // Keeps back the pieces whose pictures are still packed, and shows them when they are not.
+  private awaitPictures(): void {
+    const pictures = this.pictures, needed = new Set<THREE.Texture>();
+    if (!pictures) return;
+    for (const piece of this.arenaPieces?.all ?? []) {
+      let ready = true;
+      piece.traverseVisible((o) => {
+        if ((o as THREE.Mesh).isMesh) for (const t of pictures.missing((o as THREE.Mesh).material as THREE.Material)) { needed.add(t); ready = false; }
+      });
+      piece.visible &&= ready;
+    }
+    if (needed.size) this.also(pictures.load(needed, this.renderer, true).then(() => { if (this.pictures === pictures) this.applyLayerFilter(); }));
   }
 
   // The arena file holds every phase's pieces, about a hundred shown of twelve thousand. Hidden
@@ -395,44 +444,45 @@ export class SceneView {
   private applyLayerFilter(): void {
     this.showAllPieces();
     this.filterLayers();
+    this.awaitPictures();
     this.hidePieces();
     this.joinPieces();
     this.collectDepth();
   }
 
+  private slotsOfGroups(): Map<number, number> { return new Map([...this.mapEffectGroups].map(([slot, group]) => [group, slot])); }
+
   private filterLayers(): void {
-    const active = activeLayerSets(this.arenaTerritory, this.arenaPhase);
-    const groupSlot = new Map<number, number>();
-    for (const [slot, group] of this.mapEffectGroups) groupSlot.set(group, slot);
-    this.arena?.traverse((o) => {
-      const parts = o.name.split('|');
-      if (parts.length < 3) return;
-      // GLTFLoader drops the ':' of "<lgb>:<layerId>:<layerName>".
-      const layerId = Number(/^(?:bg|planmap|planevent|planlive)(\d+)/.exec(parts[0])?.[1] ?? NaN);
-      const group = Number(parts[2]);
-      const slot = groupSlot.get(group);
-      if (slot !== undefined) {
-        const state = this.mapEffects.get(slot) ?? 0;
-        const states = this.mapStates.get(group);
-        const shown = states?.get(state);
-        const sub = Number(parts[3]);
-        // The state table lists the models a capture saw; an effect it never lists follows the group.
-        if (o.userData.light) {
-          // A light shines while its piece does: the sub id's top byte names the sub-group.
-          o.visible = shown ? [...shown].some((s) => s >>> 24 === sub >>> 24) : state !== 4 && state !== 0;
-          return;
-        }
-        const listed = !!shown && (!o.userData.effect || [...states!.values()].some((s) => s.has(sub)));
-        o.visible = listed ? shown!.has(sub) : state !== 4 && state !== 0;
-        return;
-      }
-      if (!Number.isFinite(layerId)) { o.visible = true; return; }
-      const held = this.heldLayers.get(layerId & 0xFFFF);
-      if (held !== undefined) { o.visible = held; return; }
-      const sets = this.layerSets.get(layerId);
-      if (sets) o.visible = !active || sets.some((s) => active.has(s));
-      else o.visible = !hiddenWithoutSet(this.arenaTerritory, this.arenaPhase, parts[0]);
-    });
+    const slots = this.slotsOfGroups();
+    this.arena?.traverse((o) => { o.visible = this.showsPiece(o, this.shownState, slots) ?? true; });
+  }
+
+  // Whether an arena state shows a piece; undefined for what isn't one of the layout's.
+  private showsPiece(o: THREE.Object3D, state: ArenaState, slots: Map<number, number>): boolean | undefined {
+    const parts = o.name.split('|');
+    if (parts.length < 3) return undefined;
+    // GLTFLoader drops the ':' of "<lgb>:<layerId>:<layerName>".
+    const layerId = Number(/^(?:bg|planmap|planevent|planlive)(\d+)/.exec(parts[0])?.[1] ?? NaN);
+    const group = Number(parts[2]);
+    const slot = slots.get(group);
+    if (slot !== undefined) {
+      const states = this.mapStates.get(group);
+      const sub = Number(parts[3]);
+      if (state.mapEffects === 'any') return !states || [...states.values()].some((s) => s.has(sub));
+      const effect = state.mapEffects.get(slot) ?? 0;
+      const shown = states?.get(effect);
+      // A light shines while its piece does: the sub id's top byte names the sub-group.
+      if (o.userData.light) return shown ? [...shown].some((s) => s >>> 24 === sub >>> 24) : effect !== 4 && effect !== 0;
+      // The state table lists the models a capture saw; an effect it never lists follows the group.
+      const listed = !!shown && (!o.userData.effect || [...states!.values()].some((s) => s.has(sub)));
+      return listed ? shown!.has(sub) : effect !== 4 && effect !== 0;
+    }
+    if (!Number.isFinite(layerId)) return true;
+    const held = state.layers.get(layerId & 0xFFFF);
+    if (held !== undefined) return held;
+    const active = activeLayerSets(this.arenaTerritory, state.phase), sets = this.layerSets.get(layerId);
+    if (sets) return !active || sets.some((s) => active.has(s));
+    return !hiddenWithoutSet(this.arenaTerritory, state.phase, parts[0]);
   }
 
   private boundary: THREE.Object3D | null = null;

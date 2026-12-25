@@ -77,6 +77,11 @@ combine flags `TCCT`/`TCAT`, `Data`) reads `web/public/assets/vfx/**/<name>.json
   outside the light was black, the game's is teal.
 - `look` in `screenfx.ts` (saturation 1.25, contrast 1.2) is fitted to the recording by eye and by
   blurred error, not read from the game's files.
+- The arena's pictures stay packed until a piece needs them (`arenafile.ts`): 88 of 198 for
+  Crystallize Time. The rehearsal reports each state the arena takes, and `showsPiece` in `scene.ts`,
+  which also shows and hides the pieces, says which pictures that takes. Another fight picked in the
+  menu gets all its phase could show; anything still missed is unpacked when it comes, its piece
+  hidden until then. An unpacked copy is freed after its upload, so never set `needsUpdate` on one.
 - The first play is prepared while the page loads (`warm.ts`): shaders, textures and geometry a
   rehearsal of the fight uses are built then.
 - A model's V runs down the texture (`0.5 − v`). Upside down, the release's inverting sphere, the

@@ -1,3 +1,4 @@
+import { PacketClient } from './client';
 import { omenPath } from './effects';
 import { relayImports } from './relay';
 import type { CatalogEntry, Snapshot } from './types';
@@ -82,16 +83,26 @@ export class Sim {
 
   // Plays a scenario unseen from start to end. The runtime prepares each piece of code the first time
   // it runs, which in the middle of a fight held frames up by as much as 0.2 s. Returns the effects and
-  // omens the run showed; `progress` ends it early by returning false. Only before the page's own frames begin: there is one sim.
-  async rehearse(id: string, strat: number, role: number, began: (snapshot: Snapshot) => void, progress: (seconds: number) => boolean): Promise<Set<string>> {
-    const effects = new Set<string>();
+  // omens the run showed; `arena` hears of every state the arena takes; `progress` ends it early by
+  // returning false. Only before the page's own frames begin: there is one sim.
+  async rehearse(id: string, strat: number, role: number, began: (snapshot: Snapshot) => void,
+    arena: (phase: string | undefined, layers: [number, boolean][], mapEffects: Map<number, number>) => void, progress: (seconds: number) => boolean): Promise<Set<string>> {
+    const effects = new Set<string>(), client = new PacketClient();
+    let layout = '';
     try {
       if (this.host.Start(id, strat, 1, role, true)) return effects;
       for (let n = 0; n < 6000; n++) {
         const json = this.host.Frame(REHEARSAL_STEP, 0, 0, NaN);
         for (const [path] of json.matchAll(/\w[\w/]*\.avfx/g)) effects.add(path);
         for (const [, omen] of json.matchAll(/"omen":"([^"]+)"/g)) effects.add(omenPath(omen));
-        if (n === 0) began(JSON.parse(json) as Snapshot);
+        const now = /"phase":"[^"]*"/.exec(json)?.[0] + ' ' + /"layers":\[(?:\[[^\]]*\],?)*\]/.exec(json)?.[0];
+        if (n === 0 || now !== layout || /"k":"map(?:Effect|Snapshot)"/.test(json)) {
+          const snapshot = JSON.parse(json) as Snapshot;
+          layout = now;
+          client.apply(snapshot.packets ?? [], snapshot.clock);
+          if (n === 0) began(snapshot);
+          if (snapshot.territory) arena(snapshot.phase, snapshot.layers ?? [], client.mapEffects);
+        }
         if (n > 10 && !json.includes('"status":"Running"')) break;
         if (n % 4 === 3) { if (!progress(n * REHEARSAL_STEP)) break; await new Promise((r) => { setTimeout(r); }); }
       }

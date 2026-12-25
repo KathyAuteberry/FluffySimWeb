@@ -141,6 +141,7 @@ async function rehearse(loaded: Sim): Promise<void> {
   let opening: Snapshot | undefined;
   const effects = await loaded.rehearse(id, 0, Number(new URLSearchParams(location.search).get('role') ?? 4),
     (s) => { opening = s; if (s.territory && s.origin) view.setArena(s.territory, new THREE.Vector3(...s.origin), 20); },
+    (phase, layers, mapEffects) => { view.expectArena(phase, layers, mapEffects); },
     (seconds) => { status.textContent = `Rehearsing the fight… ${seconds.toFixed(0)} s${early ? SKIP : ''}`; return !hurry; }).catch((e) => { console.warn('rehearsal failed', e); return new Set<string>(); });
   view.warmEffects(effects);
   status.textContent = LOADING + (early ? SKIP : '');
@@ -170,8 +171,13 @@ async function start(): Promise<void> {
   menu.classList.add('hidden');
 }
 
-dutySelect.addEventListener('change', () => { fillScenarios(); fillStrats(); });
-scenarioSelect.addEventListener('change', fillStrats);
+// Only the preferred fight is rehearsed. Another one's arena is prepared for all its phase could show.
+function chooseFight(): void {
+  fillStrats();
+  view.expectPhase(catalog.find((c) => c.id === scenarioSelect.value)?.phase);
+}
+dutySelect.addEventListener('change', () => { fillScenarios(); chooseFight(); });
+scenarioSelect.addEventListener('change', chooseFight);
 movementSelect.value = controls.movementType;
 movementSelect.addEventListener('change', () => {
   controls.setMovementType(movementSelect.value as MovementType);
