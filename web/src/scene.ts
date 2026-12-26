@@ -283,6 +283,11 @@ export class SceneView {
             }
           this.warmEffects(new Set(this.scenery.map((n) => (n.userData.effect as SceneryEffect).path)));
         } catch { /* The arena shows without its scenery effects. */ }
+        this.motions = [];
+        try {
+          const r = await fetch(`${import.meta.env.BASE_URL}assets/territory/${territory}/motions.json`);
+          if (r.ok && (r.headers.get('content-type') ?? '').includes('json')) this.motions = (await r.json() as GroupMotion[]).map(motionOf);
+        } catch { /* The arena stands still. */ }
         try {
           const r = await fetch(`${import.meta.env.BASE_URL}assets/territory/${territory}/lights.json`);
           if (r.ok && (r.headers.get('content-type') ?? '').includes('json'))
@@ -485,16 +490,17 @@ export class SceneView {
       });
       if (!fixed) { loose.push(piece); continue; }
       for (const mesh of meshes) {
-        const key = `${(mesh.material as THREE.Material).uuid} ${Object.keys(mesh.geometry.attributes).sort().join()}`;
+        const key = `${piece.name.split('|')[4] ?? ''} ${(mesh.material as THREE.Material).uuid} ${Object.keys(mesh.geometry.attributes).sort().join()}`;
         alike.set(key, [...alike.get(key) ?? [], mesh]);
       }
     }
     const key = [...alike.values()].flat().map((m) => m.id).join();
     if (key !== this.joined.key) {
       for (const m of this.joined.meshes) m.geometry.dispose();
-      this.joined = { key, meshes: [...alike.values()].map((meshes) => {
+      this.joined = { key, meshes: [...alike].map(([look, meshes]) => {
         const mesh = new THREE.Mesh(mergeGeometries(meshes.map(placedGeometry)), meshes[0].material);
         mesh.name = 'joined';
+        mesh.userData.moves = movesOf(look.slice(0, look.indexOf(' ')));
         return mesh;
       }) };
     }
@@ -507,6 +513,8 @@ export class SceneView {
 
   private collectDepth(): void {
     this.depthScene.clear();
+    this.collectMovers();
+    const moving = new Set(this.movers.flatMap((m) => m.meshes));
     this.arena?.traverseVisible((o) => {
       const mesh = o as THREE.Mesh, m = mesh.material as THREE.Material;
       if (!mesh.isMesh || !m.depthWrite) return;
@@ -514,10 +522,42 @@ export class SceneView {
       if (!depth) this.depthMaterials.set(m.side, depth = new THREE.MeshBasicMaterial({ side: m.side, colorWrite: false, fog: false }));
       const piece = new THREE.Mesh(mesh.geometry, depth);
       piece.matrixAutoUpdate = false;
-      piece.matrix.copy(mesh.matrixWorld);
-      piece.matrixWorld.copy(mesh.matrixWorld);
+      // A moving piece shares its place with its shape here.
+      if (moving.has(mesh)) piece.matrix = piece.matrixWorld = mesh.matrixWorld;
+      else { piece.matrix.copy(mesh.matrixWorld); piece.matrixWorld.copy(mesh.matrixWorld); }
       this.depthScene.add(piece);
     });
+  }
+
+  // The shown pieces their shared groups move without end, each with the place it was laid out in.
+  private motions: Motion[] = [];
+  private movers: { object: THREE.Object3D; meshes: THREE.Object3D[]; base: THREE.Matrix4; moves: number[] }[] = [];
+
+  private collectMovers(): void {
+    this.movers = [];
+    if (!this.motions.length) return;
+    for (const object of this.arenaPieces?.root.children ?? []) {
+      const moves = object.userData.moves as number[] ?? movesOf(object.name.split('|')[4] ?? '');
+      if (!moves.length || !moves.every((m) => this.motions[m])) continue;
+      const meshes: THREE.Object3D[] = [];
+      object.traverse((o) => { meshes.push(o); });
+      this.movers.push({ object, meshes, base: object.userData.base ??= object.matrix.clone(), moves });
+      object.matrixAutoUpdate = false;
+    }
+    this.moveArena(true);
+  }
+
+  private runTime = 0;
+  private movedAt = -1;
+  private moveArena(all = false): void {
+    if (!this.movers.length || (!all && this.runTime === this.movedAt)) return;
+    this.movedAt = this.runTime;
+    for (const m of this.motions) m.stale = true;
+    for (const { object, base, moves } of this.movers) {
+      object.matrix.copy(base);
+      for (const m of moves) object.matrix.premultiply(moved(this.motions[m], this.runTime));
+      object.updateMatrixWorld(true);
+    }
   }
 
   private applyLayerFilter(): void {
@@ -626,6 +666,8 @@ export class SceneView {
   }
 
   update(snap: Snapshot, focus: number | null, client?: PacketClient): void {
+    this.runTime = snap.t ?? 0;
+    this.moveArena();
     const live = new Set<number>();
     const dt = Math.min(this.clock.getDelta(), 0.1) * (snap.paused ? 0 : 1);
     scrollMasks(dt);
@@ -989,6 +1031,39 @@ function proceduralArena(origin: THREE.Vector3, radius: number): THREE.Group {
 }
 
 const WAYMARK_COLORS: Record<string, number> = { A: 0xff4d4d, B: 0xffe14d, C: 0x4da6ff, D: 0xc77dff, One: 0xff4d4d, Two: 0xffe14d, Three: 0x4da6ff, Four: 0xc77dff };
+// See tools/Extract/GroupMotion.cs: how a shared group moves a piece in the piece's own axes.
+interface MotionPart { on: boolean; by: number[]; frames: number; curve: number; way: number }
+interface GroupMotion { frame: number[]; shift: MotionPart; turn: MotionPart; scale: MotionPart }
+interface Motion extends GroupMotion { into: THREE.Matrix4; back: THREE.Matrix4; now: THREE.Matrix4; stale: boolean }
+
+function motionOf(m: GroupMotion): Motion {
+  const back = new THREE.Matrix4().fromArray(m.frame);
+  return { ...m, back, into: back.clone().invert(), now: new THREE.Matrix4(), stale: true };
+}
+
+const movesOf = (list: string): number[] => list ? list.split('_').map(Number) : [];
+
+// How far along a part is: out and back when it swings, over and over when it does not.
+function partShare(p: MotionPart, seconds: number): number {
+  // UNVERIFIED: way 2 (debris in Dancing Mad, a piece in Bahamut) is unread, so those keep their place.
+  if (!p.on || p.frames <= 0 || p.way > 1) return 0;
+  const laps = seconds * 30 / p.frames;
+  let x = laps % 1;
+  if (p.way === 1 && Math.floor(laps) % 2) x = 1 - x;
+  return p.curve === 1 ? x * x * (3 - 2 * x) : x;
+}
+
+const motionTurn = new THREE.Euler(), motionScale = new THREE.Vector3();
+function moved(m: Motion, seconds: number): THREE.Matrix4 {
+  if (!m.stale) return m.now;
+  m.stale = false;
+  const a = partShare(m.shift, seconds), b = partShare(m.turn, seconds), c = partShare(m.scale, seconds);
+  m.now.makeRotationFromEuler(motionTurn.set(m.turn.by[0] * b, m.turn.by[1] * b, m.turn.by[2] * b, 'ZYX'));
+  m.now.scale(motionScale.set(1 + (m.scale.by[0] - 1) * c, 1 + (m.scale.by[1] - 1) * c, 1 + (m.scale.by[2] - 1) * c));
+  m.now.setPosition(m.shift.by[0] * a, m.shift.by[1] * a, m.shift.by[2] * a);
+  return m.now.premultiply(m.back).multiply(m.into);
+}
+
 // The game's waymark icons, A–D then 1–4.
 const WAYMARK_ICON: Record<string, number> = { A: 61241, B: 61242, C: 61243, D: 61244, One: 61245, Two: 61246, Three: 61247, Four: 61248 };
 const WAYMARK_TEXT: Record<string, string> = { A: 'A', B: 'B', C: 'C', D: 'D', One: '1', Two: '2', Three: '3', Four: '4' };

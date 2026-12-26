@@ -9,7 +9,7 @@ using static Lumina.Data.Parsing.Layer.LayerCommon;
 // near the arena, as one .glb.
 static class Arena
 {
-    private sealed record Placed(string Mdl, Matrix4x4 World, string Layer, uint Group = 0, uint Sub = 0, LightInfo? Light = null);
+    private sealed record Placed(string Mdl, Matrix4x4 World, string Layer, uint Group = 0, uint Sub = 0, LightInfo? Light = null, int[]? Motions = null);
 
     // A layout light: its colour as stored (0..255) and the HDR intensity that scales it, a spot's
     // full cone in degrees, and how fast it falls off.
@@ -24,6 +24,7 @@ static class Arena
         var bgRoot = "bg/" + bg[..bg.IndexOf("/level/", StringComparison.Ordinal)];
         Console.WriteLine($"territory {territory}: {bgRoot}");
         var placed = new List<Placed>();
+        motions = [];
 
         if (game.GetFile<TeraFile>($"{bgRoot}/bgplate/terrain.tera") is { } tera)
         {
@@ -78,10 +79,12 @@ static class Arena
                 meshCache[p.Mdl] = mesh = MeshExport.Build(game, glb, p.Mdl, 0, textureCache, opts.MaxTexture);
                 if (mesh is null) Console.WriteLine($"  no mesh: {p.Mdl}");
             }
-            if (mesh is { } m) { glb.Node($"{p.Layer}|{Path.GetFileNameWithoutExtension(p.Mdl)}|{p.Group}|{p.Sub}", m, p.World); n++; }
+            if (mesh is { } m) { glb.Node($"{p.Layer}|{Path.GetFileNameWithoutExtension(p.Mdl)}|{p.Group}|{p.Sub}{(p.Motions is { } moves ? "|" + string.Join('_', moves) : "")}", m, p.World); n++; }
         }
         // A layer that names layer sets is active only while one of them is; the rest always are.
         File.WriteAllText(Path.Combine(dir, "layersets.json"), System.Text.Json.JsonSerializer.Serialize(layerSets));
+        // The endless motions of its pieces: a model's fifth name field lists its own, innermost first.
+        File.WriteAllText(Path.Combine(dir, "motions.json"), System.Text.Json.JsonSerializer.Serialize(motions, new System.Text.Json.JsonSerializerOptions { PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase }));
         // Scenery effects (crystals, spinning blades, glows) placed like the models, under the same
         // layer and shared-group names, so the page shows each with the piece it belongs to.
         var effects = selected.Where(p => p.Mdl.EndsWith(".avfx")).ToList();
@@ -116,6 +119,10 @@ static class Arena
         return effects.Select(p => p.Mdl).Distinct().ToList();
     }
 
+    private static List<GroupMotion> motions = [];
+
+    private static float[] Elements(Matrix4x4 m) => [m.M11, m.M12, m.M13, m.M14, m.M21, m.M22, m.M23, m.M24, m.M31, m.M32, m.M33, m.M34, m.M41, m.M42, m.M43, m.M44];
+
     private static InstanceObject Moved(InstanceObject o, Lumina.Data.Parsing.Common.Transformation place)
     {
         o.Transform = place;
@@ -124,14 +131,14 @@ static class Arena
 
     // sub: the object's place inside its top-level shared group as the client numbers it (an arena
     // snapshot's SubId), one byte of SGB instance id per nesting level, outermost first.
-    private static void Collect(GameData game, InstanceObject obj, Matrix4x4 parent, string layer, List<Placed> placed, int depth, uint group, uint sub)
+    private static void Collect(GameData game, InstanceObject obj, Matrix4x4 parent, string layer, List<Placed> placed, int depth, uint group, uint sub, int[]? moves = null)
     {
         var world = ToMatrix(obj.Transform) * parent;
         switch (obj.Object)
         {
             // Light shafts and fog volumes are additive effects, not geometry.
             case BGInstanceObject bgObj when bgObj.AssetPath.EndsWith(".mdl") && !System.Text.RegularExpressions.Regex.IsMatch(bgObj.AssetPath, @"_(lsf|vfog|vfg)\d*\.mdl$"):
-                placed.Add(new(bgObj.AssetPath, world, layer, depth == 0 ? 0 : group, sub));
+                placed.Add(new(bgObj.AssetPath, world, layer, depth == 0 ? 0 : group, sub, Motions: moves));
                 break;
             case LightInstanceObject light:
                 var c = light.DiffuseColorHDRI;
@@ -145,10 +152,20 @@ static class Arena
                 var sgb = game.GetFile<SgbFile>(sg.AssetPath);
                 if (sgb is null) break;
                 var places = MapStates.Places(sgb.Data);
+                var turns = GroupMotion.Of(sgb.Data);
                 foreach (var layerGroup in sgb.LayerGroups)
                 foreach (var l in layerGroup.Layers)
                 foreach (var child in l.InstanceObjects)
-                    Collect(game, places.TryGetValue(child.InstanceId, out var place) ? Moved(child, place) : child, world, layer, placed, depth + 1, group, depth < 4 ? sub | (child.InstanceId & 0xFF) << (8 * (3 - depth)) : sub);
+                {
+                    var o = places.TryGetValue(child.InstanceId, out var place) ? Moved(child, place) : child;
+                    var with = moves;
+                    if (turns.TryGetValue(child.InstanceId, out var turn))
+                    {
+                        motions.Add(turn with { Frame = Elements(ToMatrix(o.Transform) * world) });
+                        with = [motions.Count - 1, .. moves ?? []];
+                    }
+                    Collect(game, o, world, layer, placed, depth + 1, group, depth < 4 ? sub | (child.InstanceId & 0xFF) << (8 * (3 - depth)) : sub, with);
+                }
                 break;
         }
     }
