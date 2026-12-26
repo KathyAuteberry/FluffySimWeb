@@ -170,6 +170,7 @@
     running() { const s = window.__fsw.last?.status; return s === undefined || s === 'Running'; },
     restart(s) {
       seed = s;
+      bench.before = window.__fsw.last?.t ?? 0;
       view.effects.clear();
       document.getElementById('tb-restart').click();
       window.__fsw.focus.set(100, 0, 100);
@@ -179,12 +180,15 @@
       bench.rows = []; bench.shots = {};
       bench.exact = !draw;
       let started = false, i = 0;
+      // Some scenarios begin in the middle of their fight: the clock then never reads under a second.
+      const before = bench.before ?? Infinity;
+      bench.before = undefined;
       const want = [...shots].sort((a, b) => a - b);
       for (;;) {
         // `draw: false` draws only what leads up to a shot, which spares the GPU.
         bench.draw = draw || (started && want.length > 0 && (window.__fsw.last?.t ?? 0) + 4 * dt >= want[0]);
         const row = bench.step(dt);
-        if (row.t < 1) started = true;
+        if (!started && (row.t < 1 || (row.t <= before && bench.running()))) { started = true; while (want.length && want[0] < row.t) want.shift(); }
         if (detail) Object.assign(row, effects());
         if (started) bench.rows.push(row);
         if (started && want.length && row.t >= want[0]) { bench.shots[want.shift()] = bench.capture(); }
