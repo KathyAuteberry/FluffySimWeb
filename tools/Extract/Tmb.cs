@@ -161,10 +161,32 @@ static class Tmb
         File.WriteAllText(Path.Combine(dir, "tmb.json"), JsonSerializer.Serialize(files, json));
         File.WriteAllText(Path.Combine(dir, "played.json"), JsonSerializer.Serialize(new { played, fades, states = game.GetExcelSheet<Lumina.Excel.Sheets.BNpcState>()!.Where(r => r.ModelState != 0).ToDictionary(r => r.RowId.ToString(), r => r.ModelState) }, json));
         File.WriteAllText(Path.Combine(dir, "sounds.json"), JsonSerializer.Serialize(sounds, json));
-        Sounds.Wanted.UnionWith(sounds.Values.SelectMany(l => l.Select(x => x.Path)));
         Console.WriteLine($"tmb: {table.Count} actions, {files.Count} timelines with effects");
         return table.Values.Select(v => v.CastVfx).OfType<string>().Concat(files.Values.SelectMany(l => l.Select(x => x.Path))).Where(p => p.EndsWith(".avfx")).Distinct();
     }
+
+    // The effects and sounds that these actions and timelines start on actors with these skeletons.
+    public static IEnumerable<string> Starts(GameData game, IEnumerable<uint> actions, IEnumerable<uint> timelines, IReadOnlyCollection<string> skeletons)
+    {
+        var keys = new SortedSet<string>();
+        void Add(string? key) { if (Blank(key) is { } k) keys.Add(k); }
+        foreach (var id in actions)
+        {
+            if (game.GetExcelSheet<Lumina.Excel.Sheets.Action>()!.GetRowOrDefault(id) is not { } a) continue;
+            if (Blank(a.VFX.ValueNullable?.VFX.ValueNullable?.Location.ToString()) is { } own) yield return Vfx.CommonPath(own);
+            Add(a.AnimationStart.ValueNullable?.Name.ValueNullable?.Key.ToString());
+            Add(a.AnimationEnd.ValueNullable?.Key.ToString());
+            Add(a.ActionTimelineHit.ValueNullable?.Key.ToString());
+        }
+        foreach (var id in timelines) Add(game.GetExcelSheet<Lumina.Excel.Sheets.ActionTimeline>()!.GetRowOrDefault(id)?.Key.ToString());
+        foreach (var path in keys.SelectMany(key => key.Contains("[SKL_ID]") ? skeletons.Select(s => TmbPath(key, s)) : [TmbPath(key, "")]))
+        {
+            if (!started.TryGetValue(path, out var found)) started[path] = found = game.GetFile(path) is { } f ? [.. Read(f.Data).Select(x => x.Path).Concat(SoundsOf(f.Data).Select(x => x.Path))] : [];
+            foreach (var p in found) yield return p;
+        }
+    }
+
+    private static readonly Dictionary<string, string[]> started = [];
 
     public static string TmbPath(string key, string skeleton) => $"chara/action/{key.Replace("[SKL_ID]", skeleton)}.tmb";
 

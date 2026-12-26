@@ -15,27 +15,28 @@ static class Vfx
     public static void Run(GameData game, Options opts)
     {
         var paths = opts.Positional.SelectMany(a => a.Split(',')).Where(p => p.EndsWith(".avfx")).Distinct().ToList();
-        var done = 0;
-        foreach (var path in paths)
-        {
-            var file = game.GetFile(path);
-            if (file is null) { Console.WriteLine($"  missing {path}"); continue; }
-            var textures = new List<string>();
-            object tree;
-            try { tree = Container(file.Data, 0, file.Data.Length, textures); }
-            catch (Exception e) { Console.Error.WriteLine($"  {path}: {e.Message}"); continue; }
-            var target = Path.Combine(opts.Out, Path.ChangeExtension(path, ".json"));
-            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-            File.WriteAllText(target, JsonSerializer.Serialize(tree));
-            foreach (var tex in textures) Texture(game, tex, opts);
-            done++;
-        }
+        foreach (var path in paths) foreach (var texture in One(game, path, opts)) Texture(game, texture, opts);
         WriteIndex(game, opts);
-        Console.WriteLine($"vfx: {done}/{paths.Count} effects → {Path.Combine(opts.Out, "vfx")}");
+        Console.WriteLine($"vfx: {paths.Count} effects → {Path.Combine(opts.Out, "vfx")}");
+    }
+
+    // Writes one effect, and returns the textures it needs.
+    public static List<string> One(GameData game, string path, Options opts)
+    {
+        var textures = new List<string>();
+        if (game.GetFile(path) is not { } file) { Console.WriteLine($"  missing {path}"); return []; }
+        object tree;
+        try { tree = Container(file.Data, 0, file.Data.Length, textures); }
+        catch (Exception e) { Console.Error.WriteLine($"  {path}: {e.Message}"); return []; }
+        var target = Path.Combine(opts.Out, Path.ChangeExtension(path, ".json"));
+        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+        File.WriteAllText(target, JsonSerializer.Serialize(tree));
+        textures.ForEach(Items.Uses);
+        return textures;
     }
 
     // Tether ids (Channeling) and head-marker ids (Lockon) to the effect files they name.
-    private static void WriteIndex(GameData game, Options opts)
+    public static void WriteIndex(GameData game, Options opts)
     {
         var channeling = game.GetExcelSheet<Lumina.Excel.Sheets.Channeling>()!
             .Where(r => !r.File.IsEmpty).ToDictionary(r => r.RowId.ToString(), r => new { path = $"vfx/channeling/eff/{r.File}.avfx", width = r.WidthScale });
@@ -112,7 +113,7 @@ static class Vfx
             case "SdNm":
                 var text = Encoding.UTF8.GetString(span).TrimEnd('\0');
                 if (name == "Tex" && text.Length > 0) textures.Add(text);
-                if (name == "SdNm" && text.EndsWith(".scd")) Sounds.Wanted.Add(text);
+                if (name == "SdNm" && text.EndsWith(".scd")) Items.Uses(text);
                 return text;
         }
         if (size == 1) return span[0];
@@ -161,7 +162,7 @@ static class Vfx
 
     private static float R(float f) => MathF.Round(f, 4);
 
-    private static void Texture(GameData game, string path, Options opts)
+    public static void Texture(GameData game, string path, Options opts)
     {
         var target = Path.Combine(opts.Out, Path.ChangeExtension(path, ".png"));
         try

@@ -9,14 +9,11 @@ static class Eid
 {
     private const int NewVersion = 0x3132;
 
-    public static void Add(GameData game, string output, string skeleton)
+    public static void Add(GameData game, string skeleton)
     {
         var kind = skeleton[0] switch { 'm' => "monster", 'd' => "demihuman", _ => "human" };
         if (game.GetFile($"chara/{kind}/{skeleton}/skeleton/base/b0001/eid_{skeleton}b0001.eid") is not { } file) { Console.WriteLine($"  no bind points for {skeleton}"); return; }
-        var path = Path.Combine(output, "bindpoints.json");
-        var all = File.Exists(path) ? JsonSerializer.Deserialize<SortedDictionary<string, SortedDictionary<int, object[]>>>(File.ReadAllText(path)) ?? [] : [];
-        all[skeleton] = Read(file.Data);
-        File.WriteAllText(path, JsonSerializer.Serialize(all));
+        Items.Line("bindpoints.json", skeleton, Read(file.Data));
     }
 
     private static SortedDictionary<int, object[]> Read(byte[] data)

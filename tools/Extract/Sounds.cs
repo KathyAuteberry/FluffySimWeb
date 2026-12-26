@@ -11,32 +11,20 @@ static class Sounds
 
     private const uint OggVorbis = 0x06, MsAdpcm = 0x0C;
 
-    // Added to by Tmb and Vfx as they meet them.
-    public static readonly SortedSet<string> Wanted = [];
-
-    public static void Run(GameData game, Options opts)
+    public static void One(GameData game, string path, Options opts)
     {
-        var dir = Path.Combine(opts.Out, "sounds");
-        Directory.CreateDirectory(dir);
-        var manifest = new SortedDictionary<string, Entry>();
-        long bytes = 0;
-        foreach (var path in Wanted)
+        if (game.GetFile(path)?.Data is not { } scd) { Console.WriteLine($"  sound missing {path}"); return; }
+        try
         {
-            if (game.GetFile(path)?.Data is not { } scd) { Console.WriteLine($"  sound missing {path}"); continue; }
-            try
-            {
-                var (data, extension) = Unpack(scd);
-                if (data is null) { Console.WriteLine($"  sound {path}: {extension}"); continue; }
-                var file = path["sound/".Length..].Replace(".scd", extension).ToLowerInvariant();
-                Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(dir, file))!);
-                File.WriteAllBytes(Path.Combine(dir, file), data);
-                manifest[path] = new(file, AnoMech.Core.Game.ScdOgg.SoundVolume(scd));
-                bytes += data.Length;
-            }
-            catch (ArgumentOutOfRangeException) { Console.WriteLine($"  sound {path}: truncated"); }
+            var (data, extension) = Unpack(scd);
+            if (data is null) { Console.WriteLine($"  sound {path}: {extension}"); return; }
+            var file = path["sound/".Length..].Replace(".scd", extension).ToLowerInvariant();
+            var target = Path.Combine(opts.Out, "sounds", file);
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            File.WriteAllBytes(target, data);
+            Items.Line("sounds/manifest.json", path, new Entry(file, AnoMech.Core.Game.ScdOgg.SoundVolume(scd)));
         }
-        File.WriteAllText(Path.Combine(dir, "manifest.json"), JsonSerializer.Serialize(manifest));
-        Console.WriteLine($"sounds: {manifest.Count}, {bytes / 1024 / 1024} MiB");
+        catch (ArgumentOutOfRangeException) { Console.WriteLine($"  sound {path}: truncated"); }
     }
 
     // UNVERIFIED: a file with several sounds, or several takes of one, plays its first; every one looked at had one.

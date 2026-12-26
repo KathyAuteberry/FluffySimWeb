@@ -18,7 +18,7 @@ namespace FluffySim.Dump;
 // would have been told to show: the multiplayer packet stream, and the ids and paths in it that
 // the extractor resolves to game files.
 //
-//   dump [--out dir] [--filter text] [--packets] [--seed n] [--limit seconds] [--fps n]
+//   dump [--out dir] [--filter text] [--packets] [--seed n] [--seeds how many] [--add] [--limit seconds] [--fps n]
 public static class Program
 {
     private static float Step = 1f / 30f;
@@ -29,6 +29,7 @@ public static class Program
         var filter = Arg(args, "--filter");
         var withPackets = args.Contains("--packets");
         var seed = int.Parse(Arg(args, "--seed") ?? "7");
+        var seeds = int.Parse(Arg(args, "--seeds") ?? "1");
         var limit = float.Parse(Arg(args, "--limit") ?? "900");
         Step = 1f / float.Parse(Arg(args, "--fps") ?? "30");
         Directory.CreateDirectory(outDir);
@@ -46,7 +47,9 @@ public static class Program
 
         var index = new JsonArray();
         var total = new Assets();
-        foreach (var scenario in game.Catalog.Scenarios)
+        // In the order of the plugin's own list, like the page's menu.
+        var catalog = game.Catalog;
+        foreach (var (duty, scenario) in catalog.SidebarSections.SelectMany(s => s.Duties).SelectMany(d => d.Zones.SelectMany(catalog.PhasesOf).SelectMany(catalog.ScenariosOf).Select(s => (d.Title, s))))
         {
             var id = scenario.FullName();
             if (filter is not null && !id.Contains(filter, StringComparison.OrdinalIgnoreCase)
@@ -57,30 +60,38 @@ public static class Program
             if (scenario.Phase.Weather is { } weather) assets.Add("weather", weather);
             if (scenario.Phase.Bgm != 0) assets.Add("bgm", scenario.Phase.Bgm);
             var runs = new JsonArray();
+            // --add keeps what an earlier dump of other seeds found, and its account of the runs.
+            var path = Path.Combine(outDir, FileName(id) + ".json");
+            var earlier = args.Contains("--add") && File.Exists(path) ? JsonNode.Parse(File.ReadAllText(path)) : null;
+            foreach (var (kind, values) in earlier?["assets"]?.AsObject() ?? []) foreach (var v in values!.AsArray()) assets.Add(kind, v!.ToString());
             JsonArray? packets = null;
-            for (var strat = 0; strat < scenario.AiStrats.Count; ++strat)
+            for (var strat = 0; strat < Math.Max(1, scenario.AiStrats.Count); ++strat)
             {
+                var name = strat < scenario.AiStrats.Count ? scenario.AiStrats[strat].Name : "";
                 var recorded = withPackets && strat == 0 ? new JsonArray() : null;
                 var run = Run(game, fake, recorder, bgm, scenario, strat, seed, limit, assets, recorded);
-                run["strat"] = scenario.AiStrats[strat].Name;
+                run["strat"] = name;
+                // Only for what they show: another seed may deal out other mechanics, with effects of their own.
+                for (var more = 1; more < seeds; ++more) Run(game, fake, recorder, bgm, scenario, strat, seed + more, limit, assets, null);
                 runs.Add(run);
                 packets ??= recorded;
-                Console.WriteLine($"{id} [{scenario.AiStrats[strat].Name}]: {run["outcome"]} at {run["duration"]}s");
+                Console.WriteLine($"{id} [{name}]: {run["outcome"]} at {run["duration"]}s");
             }
 
+            if (earlier?["runs"] is { } known) runs = known.DeepClone().AsArray();
             var doc = new JsonObject
             {
                 ["id"] = id,
                 ["name"] = scenario.DisplayName(),
                 ["phase"] = scenario.Phase.Name,
                 ["zone"] = scenario.Phase.Zone.Name,
-                ["seed"] = seed,
+                ["seed"] = earlier?["seed"]?.GetValue<int>() ?? seed,
                 ["runs"] = runs,
                 ["assets"] = assets.ToJson(),
             };
             if (packets is not null) doc["packets"] = packets;
-            File.WriteAllText(Path.Combine(outDir, FileName(id) + ".json"), doc.ToJsonString(new JsonSerializerOptions { WriteIndented = !withPackets }));
-            index.Add(new JsonObject { ["id"] = id, ["name"] = scenario.DisplayName(), ["file"] = FileName(id) + ".json", ["runs"] = runs.DeepClone() });
+            File.WriteAllText(path, doc.ToJsonString(new JsonSerializerOptions { WriteIndented = !withPackets }));
+            index.Add(new JsonObject { ["id"] = id, ["name"] = scenario.DisplayName(), ["file"] = FileName(id) + ".json", ["duty"] = duty, ["phase"] = scenario.Phase.Name, ["native"] = scenario.Phase.Zone.IsFluffySimNative, ["runs"] = runs.DeepClone() });
             total.Merge(assets);
         }
 

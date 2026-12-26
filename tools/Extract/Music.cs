@@ -8,10 +8,6 @@ static class Music
     {
         var dir = Path.Combine(opts.Out, "bgm");
         Directory.CreateDirectory(dir);
-        var manifestPath = Path.Combine(dir, "manifest.json");
-        var manifest = File.Exists(manifestPath)
-            ? JsonSerializer.Deserialize<Dictionary<string, Entry>>(File.ReadAllText(manifestPath)) ?? new()
-            : new Dictionary<string, Entry>();
         var sheet = game.GetExcelSheet<Lumina.Excel.Sheets.BGM>()!;
         foreach (var id in ids)
         {
@@ -22,10 +18,9 @@ static class Music
             if (ogg is null) { Console.WriteLine($"bgm {id}: {path}: {error}"); continue; }
             var file = $"{id}.ogg";
             File.WriteAllBytes(Path.Combine(dir, file), ogg);
-            manifest[id.ToString()] = new(file, AnoMech.Core.Game.ScdOgg.SoundVolume(scd.Data), Mark(ogg, "LoopStart="), Mark(ogg, "LoopEnd="));
+            Items.Line("bgm/manifest.json", id.ToString(), new Entry(file, AnoMech.Core.Game.ScdOgg.SoundVolume(scd.Data), Mark(ogg, "LoopStart="), Mark(ogg, "LoopEnd=")));
             Console.WriteLine($"bgm {id}: {path} → {file} ({ogg.Length / 1024} KiB)");
         }
-        File.WriteAllText(manifestPath, JsonSerializer.Serialize(manifest, new JsonSerializerOptions { WriteIndented = true }));
     }
 
     // A loop point in seconds: the game's Vorbis comments hold it in samples.

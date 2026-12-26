@@ -1,27 +1,43 @@
 using System.Runtime.InteropServices.JavaScript;
 using System.Text;
+using System.Text.Json;
 using Lumina;
 
-// Entry points the page's extraction worker calls. The worker mounts the player's sqpack folder
-// read-only at the path it passes, and collects what lands in the output folder.
+// Entry points the page's extraction worker calls. The worker mounts the player's sqpack folder read-only,
+// opens it once, and then has one item made after another, collecting each one's files from its output folder.
 public static partial class ExtractWeb
 {
+    private static GameData? data;
+    private static Options? opts;
+    private static Recipe? recipe;
+
     public static void Main() => Console.SetOut(new LineWriter());
 
+    // Returns what went wrong, or nothing.
     [JSExport]
-    public static string Run(string game, string dump, string output, string? filter)
+    public static string Open(string sqpack, string recipeJson)
     {
         try
         {
-            var args = new List<string> { "--game", game, "--out", output, "dump", dump };
-            if (!string.IsNullOrEmpty(filter)) args.AddRange(["--filter", filter]);
-            var opts = Options.Parse([.. args]);
-            Directory.CreateDirectory(opts.Out);
-            var data = new GameData(opts.Game, new LuminaOptions { PanicOnSheetChecksumMismatch = false });
-            FromDump.Run(data, opts);
+            opts = new Options { Game = sqpack };
+            recipe = JsonSerializer.Deserialize<Recipe>(recipeJson, FromDump.Json)!;
+            data = new GameData(sqpack, new LuminaOptions { PanicOnSheetChecksumMismatch = false });
             return "";
         }
         catch (Exception e) { return e.ToString(); }
+    }
+
+    // Returns { lines } or { error }.
+    [JSExport]
+    public static string Make(string item, string output)
+    {
+        try
+        {
+            Directory.CreateDirectory(output);
+            opts!.Out = output;
+            return JsonSerializer.Serialize(new { lines = Items.Make(data!, opts, recipe!, item).Lines });
+        }
+        catch (Exception e) { return JsonSerializer.Serialize(new { error = e.ToString() }); }
     }
 
     [JSImport("log", "extract")]

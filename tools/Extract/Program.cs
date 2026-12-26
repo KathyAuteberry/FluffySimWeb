@@ -50,11 +50,12 @@ switch (opts.Command)
     case "bnpc": Vfx.Run(game, opts.With(string.Join(',', Bnpc.Run(game, opts)))); break;
     case "human": opts.Actions = [.. Human.Buttons]; Human.Run(game, opts, new Dictionary<uint, Human.Preset>()); break;
     case "vfx": Vfx.Run(game, opts); break;
-    case "binds": foreach (var s in opts.Positional.SelectMany(a => a.Split(','))) Eid.Add(game, opts.Out, s); break;
+    case "binds": foreach (var s in opts.Positional.SelectMany(a => a.Split(','))) Eid.Add(game, s); break;
     case "eobj": Vfx.Run(game, opts.With(string.Join(',', EObjs.Run(game, opts, opts.Positional.SelectMany(a => a.Split(',')).Select(uint.Parse))))); break;
     case "music": Music.Run(game, opts, opts.Positional.SelectMany(a => a.Split(',')).Select(uint.Parse)); break;
     case "dump": FromDump.Run(game, opts); break;
     case "debug": DebugCmd.Run(game, opts); break;
     default: Console.Error.WriteLine("usage: extract [--game dir] [--out dir] icons | arena <territory> [--list]"); return 1;
 }
+if (opts.Command != "dump") Items.Keep(opts.Out);
 return 0;

@@ -25,6 +25,15 @@ static class EObjs
         return [.. paths];
     }
 
+    // The effects these objects show.
+    public static SortedSet<string> Effects(GameData game, IEnumerable<uint> ids)
+    {
+        var paths = new SortedSet<string>();
+        foreach (var id in ids)
+            if (game.GetExcelSheet<Lumina.Excel.Sheets.EObj>()!.GetRowOrDefault(id)?.SgbPath.ValueNullable is { } sg) Collect(game, sg.SgbPath.ExtractText(), Matrix4x4.Identity, [], paths, 0);
+        return paths;
+    }
+
     private static void Collect(GameData game, string path, Matrix4x4 parent, List<object> effects, SortedSet<string> paths, int depth)
     {
         if (depth > 5 || game.GetFile<SgbFile>(path) is not { } sgb) return;

@@ -14,17 +14,12 @@ static class Bnpc
         var charas = game.GetExcelSheet<Lumina.Excel.Sheets.ModelChara>()!;
         var dir = Path.Combine(opts.Out, "bnpc");
         Directory.CreateDirectory(dir);
-        var manifestPath = Path.Combine(dir, "manifest.json");
-        var manifest = File.Exists(manifestPath)
-            ? JsonSerializer.Deserialize<Dictionary<string, Entry>>(File.ReadAllText(manifestPath)) ?? new()
-            : new Dictionary<string, Entry>();
         foreach (var arg in opts.Positional.SelectMany(a => a.Split(',')))
         {
             var id = uint.Parse(arg);
             // One monster that can't be read leaves the rest of the fight its own.
             try { One(id); } catch (Exception e) { Console.WriteLine($"bnpc {id}: failed: {e}"); }
         }
-        File.WriteAllText(manifestPath, JsonSerializer.Serialize(manifest, new JsonSerializerOptions { WriteIndented = true }));
         return effects;
 
         void One(uint id)
@@ -33,24 +28,24 @@ static class Bnpc
             var (mc, scale) = found;
             var skl = mc.Type is 2 or 3 ? Prefix(mc.Type, mc.Model) : null;
             // The generic helper body: retail never draws it, the encounter's VFX stand in.
-            if (mc.Type == 3 && mc.Model == 9994) { manifest[id.ToString()] = new(null, scale, mc.Type, true, Skeleton: skl); Console.WriteLine($"bnpc {id}: invisible helper"); return; }
-            if (skl is not null) Eid.Add(game, opts.Out, skl);
+            if (mc.Type == 3 && mc.Model == 9994) { Save(id, new(null, scale, mc.Type, true, Skeleton: skl)); Console.WriteLine($"bnpc {id}: invisible helper"); return; }
+            if (skl is not null) Eid.Add(game, skl);
             if (mc.Type == 1 && bases.GetRowOrDefault(id) is { } person && Human.Npc(game, opts, person) is { } figure)
             {
                 figure.Save(Path.Combine(dir, $"{id}.glb"));
-                manifest[id.ToString()] = new($"{id}.glb", scale, mc.Type);
+                Save(id, new($"{id}.glb", scale, mc.Type));
                 Console.WriteLine($"bnpc {id}: a person, scale {scale} → {id}.glb");
                 return;
             }
             var pieces = Pieces(mc, id < Form ? bases.GetRowOrDefault(id)?.NpcEquip.ValueNullable : null);
-            if (pieces.Count == 0) { Console.WriteLine($"bnpc {id}: ModelChara {mc.RowId} type {mc.Type} not supported"); manifest[id.ToString()] = new(null, scale, mc.Type, Skeleton: skl); return; }
+            if (pieces.Count == 0) { Console.WriteLine($"bnpc {id}: ModelChara {mc.RowId} type {mc.Type} not supported"); Save(id, new(null, scale, mc.Type, Skeleton: skl)); return; }
             // A demihuman carries the effect of its body piece.
             var main = pieces.Find(p => p.Slot == 1) is { Path: not null } top ? top : pieces[0];
             var folder = Folder(main.Path);
             var look = Imc.Read(game, folder, main.Variant, main.Slot);
             var worn = look is { } l0 ? Imc.Effect(game, folder, l0.Vfx, mc.Type == 3 ? 'm' : 'e') : null;
             if (worn is not null) effects.Add(worn);
-            if (mc.Type == 3 && look is { Material: 0 }) { manifest[id.ToString()] = new(null, scale, mc.Type, worn is null, Skeleton: skl, Vfx: worn); Console.WriteLine($"bnpc {id}: no surface, effect {worn}"); return; }
+            if (mc.Type == 3 && look is { Material: 0 }) { Save(id, new(null, scale, mc.Type, worn is null, Skeleton: skl, Vfx: worn)); Console.WriteLine($"bnpc {id}: no surface, effect {worn}"); return; }
             var glb = new Glb();
             var textures = new Dictionary<string, byte[]?>();
             var meshes = 0;
@@ -66,14 +61,16 @@ static class Bnpc
                 var resident = AddAnimations(game, glb, mc.Type, mc.Model, skeleton, sk.Item2, castFx);
                 AddActionAnimations(game, glb, mc.Type, mc.Model, skeleton, sk.Item2, resident, opts.ActionsOf?.GetValueOrDefault(id) ?? [.. opts.Actions], opts.TimelinesOf?.GetValueOrDefault(id) ?? [], casts);
             }
-            if (meshes == 0) { Console.WriteLine($"bnpc {id}: no model at {main.Path}"); manifest[id.ToString()] = new(null, scale, mc.Type, Skeleton: skl); return; }
+            if (meshes == 0) { Console.WriteLine($"bnpc {id}: no model at {main.Path}"); Save(id, new(null, scale, mc.Type, Skeleton: skl)); return; }
             var file = $"{id}.glb";
             glb.Save(Path.Combine(dir, file));
-            manifest[id.ToString()] = new(file, scale, mc.Type, Casts: casts.Count > 0 ? casts : null, Skeleton: skl, CastFx: castFx.Count > 0 ? castFx : null, Vfx: worn);
+            Save(id, new(file, scale, mc.Type, Casts: casts.Count > 0 ? casts : null, Skeleton: skl, CastFx: castFx.Count > 0 ? castFx : null, Vfx: worn));
             foreach (var fx in castFx.Values.SelectMany(l => l)) effects.Add(fx.Path);
             Console.WriteLine($"bnpc {id}: {main.Path} v{main.Variant} scale {scale} → {file}");
         }
     }
+
+    private static void Save(uint id, Entry entry) => Items.Line("bnpc/manifest.json", id.ToString(), entry);
 
     // What a status turns its holder into is kept as a battle NPC of its own: this plus its Transformation row.
     // The page's models.ts counts the same way.

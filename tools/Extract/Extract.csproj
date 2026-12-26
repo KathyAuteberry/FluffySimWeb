@@ -16,5 +16,6 @@
   <ItemGroup>
     <!-- FluffySim's own SCD → Ogg Vorbis conversion, compiled in unchanged. -->
     <Compile Include="../../../FluffySim/AnoMech/Core/Game/ScdOgg.cs" Link="FluffySim/ScdOgg.cs" />
+    <EmbeddedResource Include="*.cs;../../../FluffySim/AnoMech/Core/Game/ScdOgg.cs" Exclude="Program.cs" LogicalName="%(Filename)%(Extension)" WithCulture="false" />
   </ItemGroup>
 </Project>

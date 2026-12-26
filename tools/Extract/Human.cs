@@ -24,17 +24,13 @@ static class Human
         var items = game.GetExcelSheet<Item>()!;
         var dir = Path.Combine(opts.Out, "humans");
         Directory.CreateDirectory(dir);
-        var manifestPath = Path.Combine(dir, "manifest.json");
-        var manifest = File.Exists(manifestPath)
-            ? JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(manifestPath)) ?? new()
-            : new Dictionary<string, string>();
         foreach (var arg in opts.Positional.SelectMany(a => a.Split(',')))
         {
             var jobId = uint.Parse(arg);
             var job = jobs.GetRow(jobId);
             var abbreviation = job.Abbreviation.ToString();
             const string race = "0801";
-            Eid.Add(game, opts.Out, $"c{race}");
+            Eid.Add(game, $"c{race}");
             var preset = presets.GetValueOrDefault(jobId);
             var gear = preset is null ? PickGear(items, abbreviation) : PresetGear(items, preset);
             // Keepers of the Moon wear the race's second set of faces.
@@ -47,9 +43,8 @@ static class Human
             var glb = Build(game, opts, race, gear, face, hair, tail, tint, (glb, joints, bones, textures) => Weapons.Attach(game, glb, items, abbreviation, preset is not null, race, joints, bones, textures, opts.MaxTexture), pushed: true, Own(game, abbreviation, opts.Actions));
             var name = $"job_{jobId}.glb";
             glb.Save(Path.Combine(dir, name));
-            manifest[jobId.ToString()] = name;
+            Items.Line("humans/manifest.json", jobId.ToString(), name);
         }
-        File.WriteAllText(manifestPath, JsonSerializer.Serialize(manifest, new JsonSerializerOptions { WriteIndented = true }));
     }
 
     // A figure's body, gear and hair on its race's skeleton, with the clips it stands and runs in.
@@ -171,7 +166,7 @@ static class Human
         // UNVERIFIED: only the cat's and the dragon's tail; a lion's or a rabbit's ears are left out.
         int? tail = c.Race.RowId is 4 or 6 ? Existing(game, race, "tail", "t", "til", c.ExtraFeature1) : null;
         Console.WriteLine($"  c{race} face {c.Face} hair {c.HairStyle}: {string.Join(", ", gear.Select(g => $"{g.Key} e{g.Value.Model:D4} v{g.Value.Variant}"))}");
-        Eid.Add(game, opts.Out, $"c{race}");
+        Eid.Add(game, $"c{race}");
         var tint = Palette.Tint(game, new((byte)c.Tribe.RowId, c.Face, c.HairStyle, 0, c.SkinColor, c.EyeColor, c.HairColor, (byte)c.Gender));
         return Build(game, opts, race, gear, Existing(game, race, "face", "f", "fac", c.Face), Existing(game, race, "hair", "h", "hir", c.HairStyle), tail, tint, null, pushed: false);
     }
