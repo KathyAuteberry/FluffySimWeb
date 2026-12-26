@@ -19,6 +19,9 @@ const HIDDEN_OUTSIDE: Record<number, { layer: string; phases: string[] }[]> = {
 // Dragonsong's names count stages rather than phases, and Dancing Mad's phases are numbered unlike the
 // fight's own, so both stay as they are.
 const PHASE_LAYERS: Record<number, { layer: RegExp; phases: RegExp }[]> = {
+  1238: [ // Futures Rewritten: the first floor, by the layers FluffySim's own scenarios hold (FruZone.cs) and the older ones don't
+    { layer: /^[a-z]+2866(?:0\d|1[0-2]|23)/, phases: /^$|I1|P1/ },
+  ],
   733: [ // Unending Coil
     { layer: /Boss1/, phases: /Twintania/ }, { layer: /Boss2/, phases: /Nael/ }, { layer: /Boss3/, phases: /I1|P3|P4|P5/ },
   ],
