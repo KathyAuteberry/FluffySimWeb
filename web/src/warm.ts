@@ -1,9 +1,9 @@
 import * as THREE from 'three';
-import type { ModelLibrary } from './models';
+import { FORM, type ModelLibrary } from './models';
 import type { VfxSystem } from './vfx';
 
 interface Assets {
-  action?: number[]; actionTimeline?: number[]; bnpcBase?: number[]; classJob?: number[]; eobj?: number[]; groundVfx?: number[]; lockon?: number[];
+  action?: number[]; actionTimeline?: number[]; bnpcBase?: number[]; transformation?: number[]; classJob?: number[]; eobj?: number[]; groundVfx?: number[]; lockon?: number[];
   status?: number[]; tether?: number[]; vfx?: string[];
 }
 
@@ -25,7 +25,7 @@ export class Warmer {
     const assets = await this.assetsOf(id);
     if (!assets) return;
     for (const job of assets.classJob ?? []) await this.once(`job:${job}`, async () => this.object((await this.models.human(job))?.object));
-    for (const base of assets.bnpcBase ?? []) await this.once(`bnpc:${base}`, async () => this.object((await this.models.instance(base))?.object));
+    for (const base of this.bodies(assets)) await this.once(`bnpc:${base}`, async () => this.object((await this.models.instance(base))?.object));
     for (const path of await this.effects(assets)) await this.once(path, () => this.effect(path));
   }
 
@@ -42,9 +42,12 @@ export class Warmer {
     } catch { return null; }
   }
 
+  // The battle NPCs it spawns, and the forms they turn into.
+  private bodies(assets: Assets): number[] { return [...assets.bnpcBase ?? [], ...(assets.transformation ?? []).map((t) => FORM + t)]; }
+
   private async effects(assets: Assets): Promise<Set<string>> {
     await this.vfx.ready;
-    const bases = assets.bnpcBase ?? [];
+    const bases = this.bodies(assets);
     const skeletons = [null, ...new Set(bases.map((b) => this.models.skeleton(b)).filter((s) => s))];
     const paths = new Set<string>([...WAYMARKS, ...(assets.vfx ?? [])]);
     const add = (path: string | null | undefined): void => { if (path?.endsWith('.avfx')) paths.add(path); };

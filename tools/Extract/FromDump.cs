@@ -28,6 +28,7 @@ static class FromDump
             using var doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(dir, entry.GetProperty("file").GetString()!)));
             var assets = doc.RootElement.GetProperty("assets");
             foreach (var id in Ids(assets, "bnpcBase")) bnpcs.Add(id);
+            foreach (var id in Ids(assets, "transformation")) bnpcs.Add(Bnpc.Form + id);
             foreach (var id in Ids(assets, "classJob")) jobs.Add(id);
             foreach (var id in Ids(assets, "action")) actions.Add(id);
             foreach (var id in Ids(assets, "actionTimeline")) timelines.Add(id);

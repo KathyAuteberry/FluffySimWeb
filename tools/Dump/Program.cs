@@ -207,6 +207,10 @@ public static class Program
             foreach (var item in list) Walk(item, assets, depth + 1);
             return;
         }
+        // What a transfiguration status turns its holder into.
+        if (type.GetProperty("StatusId") is { } status && (type.GetProperty("StatusParam") ?? type.GetProperty("Param")) is { } param
+            && Natives.Data.Status(Convert.ToUInt16(status.GetValue(value))) is { Transfiguration: true } && Convert.ToUInt32(param.GetValue(value)) is var form and not 0)
+            assets.Add("transformation", form);
         foreach (var p in type.GetProperties(BindingFlags.Public | BindingFlags.Instance))
         {
             if (p.GetIndexParameters().Length > 0) continue;

@@ -8,6 +8,8 @@ export interface ModelInstance { object: THREE.Object3D; clips: THREE.AnimationC
 export interface AnimFx { Time: number; Duration: number; Path: string }
 interface BnpcEntry { File: string | null; Scale: number; Type: number; Invisible?: boolean; Casts?: Record<string, string>; Skeleton?: string; CastFx?: Record<string, AnimFx[]>; Vfx?: string | null }
 
+// A form a status turns an actor into is a model of its own, numbered this plus its Transformation row.
+export const FORM = 10_000_000;
 const PLAYER_SKELETON = 'c0801';
 
 // Battle NPC models tools/Extract wrote (assets/bnpc), keyed by BNpcBase id.
@@ -59,6 +61,9 @@ export class ModelLibrary {
   }
 
   scale(bnpcBase: number): number { return this.manifest[bnpcBase]?.Scale || 1; }
+
+  // The model an actor shows: its own, or the form it has turned into.
+  shape(bnpcBase: number | undefined, form: number | undefined): number | undefined { return form && this.manifest[FORM + form] ? FORM + form : bnpcBase; }
 
   has(bnpcBase: number): boolean { return !!this.manifest[bnpcBase]?.File; }
 

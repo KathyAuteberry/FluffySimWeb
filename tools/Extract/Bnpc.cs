@@ -29,50 +29,62 @@ static class Bnpc
 
         void One(uint id)
         {
-            if (bases.GetRowOrDefault(id) is not { } bnpc) { Console.WriteLine($"bnpc {id}: no row"); return; }
-            var mc = bnpc.ModelChara.Value;
+            if (Look(game, id) is not { } found) { Console.WriteLine($"bnpc {id}: no row"); return; }
+            var (mc, scale) = found;
             var skl = mc.Type is 2 or 3 ? Prefix(mc.Type, mc.Model) : null;
             // The generic helper body: retail never draws it, the encounter's VFX stand in.
-            if (mc.Type == 3 && mc.Model == 9994) { manifest[id.ToString()] = new(null, bnpc.Scale, mc.Type, true, Skeleton: skl); Console.WriteLine($"bnpc {id}: invisible helper"); return; }
+            if (mc.Type == 3 && mc.Model == 9994) { manifest[id.ToString()] = new(null, scale, mc.Type, true, Skeleton: skl); Console.WriteLine($"bnpc {id}: invisible helper"); return; }
             if (skl is not null) Eid.Add(game, opts.Out, skl);
-            if (mc.Type == 1 && Human.Npc(game, opts, bnpc) is { } figure)
+            if (mc.Type == 1 && bases.GetRowOrDefault(id) is { } person && Human.Npc(game, opts, person) is { } figure)
             {
                 figure.Save(Path.Combine(dir, $"{id}.glb"));
-                manifest[id.ToString()] = new($"{id}.glb", bnpc.Scale, mc.Type);
-                Console.WriteLine($"bnpc {id}: a person, scale {bnpc.Scale} → {id}.glb");
+                manifest[id.ToString()] = new($"{id}.glb", scale, mc.Type);
+                Console.WriteLine($"bnpc {id}: a person, scale {scale} → {id}.glb");
                 return;
             }
-            var paths = ModelPaths(mc.Type, mc.Model, mc.Base);
-            if (paths.Count == 0) { Console.WriteLine($"bnpc {id}: ModelChara {bnpc.ModelChara.RowId} type {mc.Type} not supported"); manifest[id.ToString()] = new(null, bnpc.Scale, mc.Type, Skeleton: skl); return; }
-            // UNVERIFIED for demihumans: the body piece's variant stands for the whole.
-            var folder = paths[0][..paths[0].IndexOf("/model/", StringComparison.Ordinal)];
-            var look = Imc.Read(game, folder, mc.Variant, mc.Type == 2 ? 1 : 0);
+            var pieces = Pieces(mc, id < Form ? bases.GetRowOrDefault(id)?.NpcEquip.ValueNullable : null);
+            if (pieces.Count == 0) { Console.WriteLine($"bnpc {id}: ModelChara {mc.RowId} type {mc.Type} not supported"); manifest[id.ToString()] = new(null, scale, mc.Type, Skeleton: skl); return; }
+            // A demihuman carries the effect of its body piece.
+            var main = pieces.Find(p => p.Slot == 1) is { Path: not null } top ? top : pieces[0];
+            var folder = Folder(main.Path);
+            var look = Imc.Read(game, folder, main.Variant, main.Slot);
             var worn = look is { } l0 ? Imc.Effect(game, folder, l0.Vfx, mc.Type == 3 ? 'm' : 'e') : null;
             if (worn is not null) effects.Add(worn);
-            if (mc.Type == 3 && look is { Material: 0 }) { manifest[id.ToString()] = new(null, bnpc.Scale, mc.Type, worn is null, Skeleton: skl, Vfx: worn); Console.WriteLine($"bnpc {id}: no surface, effect {worn}"); return; }
+            if (mc.Type == 3 && look is { Material: 0 }) { manifest[id.ToString()] = new(null, scale, mc.Type, worn is null, Skeleton: skl, Vfx: worn); Console.WriteLine($"bnpc {id}: no surface, effect {worn}"); return; }
             var glb = new Glb();
             var textures = new Dictionary<string, byte[]?>();
             var meshes = 0;
             var skeleton = LoadSkeleton(game, mc.Type, mc.Model, mc.Base);
             var bones = skeleton?.Names.Select((n, i) => (n, i)).GroupBy(x => x.n).ToDictionary(g => g.Key, g => g.First().i);
             var skin = skeleton is null ? ((int, int[])?)null : glb.Skeleton(skeleton);
-            foreach (var path in paths)
-                if (MeshExport.Build(game, glb, path, look?.Material ?? mc.Variant, textures, opts.MaxTexture, bones) is { } mesh) { glb.Node(Path.GetFileNameWithoutExtension(path), mesh, Matrix4x4.Identity, skin?.Item1); meshes++; }
+            foreach (var (path, variant, slot) in pieces)
+                if (MeshExport.Build(game, glb, path, Imc.Read(game, Folder(path), variant, slot)?.Material ?? variant, textures, opts.MaxTexture, bones) is { } mesh) { glb.Node(Path.GetFileNameWithoutExtension(path), mesh, Matrix4x4.Identity, skin?.Item1); meshes++; }
             var casts = new Dictionary<string, string>();
             var castFx = new Dictionary<string, List<Tmb.Fx>>();
             if (skeleton is not null && skin is { } sk) { AddAnimations(game, glb, mc.Type, mc.Model, skeleton, sk.Item2, castFx); AddActionAnimations(game, glb, mc.Type, mc.Model, skeleton, sk.Item2, opts.Actions, casts); }
-            if (meshes == 0) { Console.WriteLine($"bnpc {id}: no model at {paths[0]}"); manifest[id.ToString()] = new(null, bnpc.Scale, mc.Type, Skeleton: skl); return; }
+            if (meshes == 0) { Console.WriteLine($"bnpc {id}: no model at {main.Path}"); manifest[id.ToString()] = new(null, scale, mc.Type, Skeleton: skl); return; }
             var file = $"{id}.glb";
             glb.Save(Path.Combine(dir, file));
-            manifest[id.ToString()] = new(file, bnpc.Scale, mc.Type, Casts: casts.Count > 0 ? casts : null, Skeleton: skl, CastFx: castFx.Count > 0 ? castFx : null, Vfx: worn);
+            manifest[id.ToString()] = new(file, scale, mc.Type, Casts: casts.Count > 0 ? casts : null, Skeleton: skl, CastFx: castFx.Count > 0 ? castFx : null, Vfx: worn);
             foreach (var fx in castFx.Values.SelectMany(l => l)) effects.Add(fx.Path);
-            Console.WriteLine($"bnpc {id}: {paths[0]} v{mc.Variant} scale {bnpc.Scale} → {file}");
+            Console.WriteLine($"bnpc {id}: {main.Path} v{main.Variant} scale {scale} → {file}");
         }
     }
 
+    // What a status turns its holder into is kept as a battle NPC of its own: this plus its Transformation row.
+    // The page's models.ts counts the same way.
+    public const uint Form = 10_000_000;
+
+    // UNVERIFIED: a transformation's scale takes the place of the NPC's own.
+    private static (Lumina.Excel.Sheets.ModelChara Model, float Scale)? Look(GameData game, uint id)
+    {
+        if (id > Form)
+            return game.GetExcelSheet<Lumina.Excel.Sheets.Transformation>()!.GetRowOrDefault(id - Form) is { } form && form.Model.ValueNullable is { RowId: not 0 } shape ? (shape, form.Scale) : null;
+        return game.GetExcelSheet<Lumina.Excel.Sheets.BNpcBase>()!.GetRowOrDefault(id) is { } npc && npc.ModelChara.ValueNullable is { } model ? (model, npc.Scale) : null;
+    }
+
     // The skeleton id a [SKL_ID] timeline key resolves with.
-    public static string? SkeletonOf(GameData game, uint bnpcBase)
-        => game.GetExcelSheet<Lumina.Excel.Sheets.BNpcBase>()!.GetRowOrDefault(bnpcBase)?.ModelChara.ValueNullable is { Type: 2 or 3 } mc ? Prefix(mc.Type, mc.Model) : null;
+    public static string? SkeletonOf(GameData game, uint id) => Look(game, id) is { Model: { Type: 2 or 3 } mc } ? Prefix(mc.Type, mc.Model) : null;
 
     private static string Kind(byte type) => type == 3 ? "monster" : "demihuman";
     private static string Prefix(byte type, ushort model) => $"{(type == 3 ? 'm' : 'd')}{model:D4}";
@@ -140,10 +152,19 @@ static class Bnpc
 
     public sealed record Entry(string? File, float Scale, byte Type, bool Invisible = false, Dictionary<string, string>? Casts = null, string? Skeleton = null, Dictionary<string, List<Tmb.Fx>>? CastFx = null, string? Vfx = null);
 
-    private static List<string> ModelPaths(byte type, ushort model, byte @base) => type switch
+    private static string Folder(string path) => path[..path.IndexOf("/model/", StringComparison.Ordinal)];
+
+    // The models an NPC is put together from, each with its variant and its place in the variant file. A
+    // demihuman wears what its gear row names, or the whole of one set.
+    private static List<(string Path, int Variant, int Slot)> Pieces(Lumina.Excel.Sheets.ModelChara mc, Lumina.Excel.Sheets.NpcEquip? gear)
     {
-        3 => new List<string> { $"chara/monster/m{model:D4}/obj/body/b{@base:D4}/model/m{model:D4}b{@base:D4}.mdl" },
-        2 => new[] { "met", "top", "glv", "dwn", "sho" }.Select(slot => $"chara/demihuman/d{model:D4}/obj/equipment/e{@base:D4}/model/d{model:D4}e{@base:D4}_{slot}.mdl").ToList(),
-        _ => new List<string>(),
-    };
+        if (mc.Type == 3) return [($"chara/monster/m{mc.Model:D4}/obj/body/b{mc.Base:D4}/model/m{mc.Model:D4}b{mc.Base:D4}.mdl", mc.Variant, 0)];
+        if (mc.Type != 2) return [];
+        uint[] worn = gear is { RowId: not 0 } g ? [g.ModelHead, g.ModelBody, g.ModelHands, g.ModelLegs, g.ModelFeet] : [];
+        if (worn.All(id => id == 0)) worn = [.. Enumerable.Repeat(mc.Base | (uint)mc.Variant << 16, 5)];
+        return [.. worn.Select((id, slot) => (Id: id, Slot: slot)).Where(w => w.Id != 0).Select(w =>
+            ($"chara/demihuman/d{mc.Model:D4}/obj/equipment/e{w.Id & 0xFFFF:D4}/model/d{mc.Model:D4}e{w.Id & 0xFFFF:D4}_{Slots[w.Slot]}.mdl", (int)(w.Id >> 16 & 0xFF), w.Slot))];
+    }
+
+    private static readonly string[] Slots = ["met", "top", "glv", "dwn", "sho"];
 }

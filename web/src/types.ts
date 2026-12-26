@@ -37,6 +37,7 @@ export interface Actor {
   targetable: boolean;
   bnpcBase?: number;
   modelChara?: number;
+  form?: number; // the Transformation row a status turned it into
   displayName?: string;
   hostile?: boolean;
   cast?: Cast;

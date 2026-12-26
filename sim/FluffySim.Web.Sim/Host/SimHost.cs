@@ -399,6 +399,7 @@ public static partial class SimHost
                 foreach (var path in effects) w.WriteStringValue(path);
                 w.WriteEndArray();
             }
+            var form = 0;
             w.WriteStartArray("statuses");
             // FakeCharacter.Statuses regroups every slot with LINQ on each read; too slow per frame here.
             foreach (var s in a.StatusSlots)
@@ -409,15 +410,18 @@ public static partial class SimHost
                 if (!seen.Add(k)) continue;
                 if (!statusClock.TryGetValue(k, out var entry) || Math.Abs(entry.Remaining - s.RemainingTime) > 0.01f)
                     statusClock[k] = entry = (s.RemainingTime, clock);
+                var row = Natives.Data.Status(key.StatusId);
+                if (row is { Transfiguration: true }) form = s.Param;
                 w.WriteStartObject();
                 w.WriteNumber("id", key.StatusId);
-                w.WriteString("name", Natives.Data.Status(key.StatusId)?.Name ?? "");
+                w.WriteString("name", row?.Name ?? "");
                 w.WriteNumber("param", s.Param);
                 w.WriteNumber("remaining", s.RemainingTime <= 0 ? 0 : Math.Max(0, entry.Remaining - (clock - entry.SeenAt)));
                 w.WriteNumber("source", key.Source);
                 w.WriteEndObject();
             }
             w.WriteEndArray();
+            if (form != 0) w.WriteNumber("form", form);
             w.WriteEndObject();
         }
         w.WriteEndArray();

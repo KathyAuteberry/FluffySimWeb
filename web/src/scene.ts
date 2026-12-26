@@ -614,6 +614,7 @@ export class SceneView {
     scrollMasks(dt);
     tintSkies(client?.weather.id === PULSING_WEATHER ? client.clock - client.weather.since : null);
     for (const a of snap.actors ?? []) {
+      a.bnpcBase = this.models.shape(a.bnpcBase, a.form);
       live.add(a.id);
       this.lastActors.set(a.id, a);
       let view = this.actors.get(a.id);
