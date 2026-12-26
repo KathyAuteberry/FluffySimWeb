@@ -66,8 +66,8 @@ public static partial class SimHost
         game.MechanicFailed += reason => events.Add($"Mechanic failed: {reason}");
     }
 
-    // FluffySim Native scenarios and their strats, for the page's menu, in the plugin's own sidebar
-    // order: duties newest first, then each duty's phases and scenarios.
+    // Every scenario and its strats in the plugin's own sidebar order: duties newest first, then each duty's
+    // phases and scenarios. The page's menu offers those marked native.
     [JSExport]
     public static string Catalog()
     {
@@ -77,7 +77,7 @@ public static partial class SimHost
         {
             w.WriteStartArray();
             foreach (var duty in catalog.SidebarSections.SelectMany(section => section.Duties))
-            foreach (var zone in duty.Zones.Where(z => z.IsFluffySimNative))
+            foreach (var zone in duty.Zones)
             foreach (var phase in catalog.PhasesOf(zone))
             foreach (var s in catalog.ScenariosOf(phase))
             {
@@ -85,6 +85,7 @@ public static partial class SimHost
                 w.WriteString("id", s.FullName());
                 w.WriteString("name", s.DisplayName());
                 w.WriteString("duty", duty.Title);
+                w.WriteBoolean("native", zone.IsFluffySimNative);
                 w.WriteString("phase", s.Phase.Name);
                 w.WriteString("zone", s.Phase.Zone.Name);
                 w.WriteString("type", s.GetType().FullName);

@@ -63,7 +63,9 @@ async function boot(): Promise<void> {
     if (!OWN_FILES_ONLY) await initAssets(await registerAssetWorker());
     void showExtracted();
     const [loaded] = await Promise.all([Sim.load((t) => (status.textContent = t)), loadGameData(), models.load(), music.load(), sounds.load()]);
-    catalog = await loaded.catalog();
+    // The older scenarios FluffySim remade stay out of the menu; a link can still name one.
+    const wanted = new URLSearchParams(location.search).get('scenario');
+    catalog = (await loaded.catalog()).filter((c) => c.native || c.id === wanted);
     await rehearse(loaded);
     sim = loaded;
     fillMenus();
