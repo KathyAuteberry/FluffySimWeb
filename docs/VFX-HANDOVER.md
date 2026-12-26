@@ -49,7 +49,7 @@ combine flags `TCCT`/`TCAT`, `Data`) reads `web/public/assets/vfx/**/<name>.json
 
 | t (s) | effect | source |
 |---|---|---|
-| 11.8 | `d1049_stlp_b0k1` | clock status above each player |
+| 11.8 | `d1049_stlp_b0k1` | clock status above each player, hands and teeth included |
 | 15.1 | `chn_d1049_quick01k1`, `chn_d1049_slow01k1` | Quicken/Slow tethers with clocks |
 | 17.0 | `k5fa_b_g01_c0a1` | fragment of fate's blast, hits all 8 |
 | 20.8 | `n4gc_b_g16c0k1`, `n4gc_b_g15c0k1` | |
@@ -75,8 +75,19 @@ combine flags `TCCT`/`TCAT`, `Data`) reads `web/public/assets/vfx/**/<name>.json
   their trails from that.
 - The arena floor glows with its own texture (`LAYER_GLOW` in `scene.ts`). Without it the floor
   outside the light was black, the game's is teal.
-- `look` in `screenfx.ts` (saturation 1.25, contrast 1.2) is fitted to the recording by eye and by
-  blurred error, not read from the game's files.
+- `look` in `screenfx.ts` is fitted to five moments of the recording by eye and by blurred error, not read from
+  the game's files. Its `spill` pales colours brighter than the screen can show, as the game's do.
+- A camera-facing model shows its +Z side, the front of nearly all of them. Turned away, the status clocks
+  lost their hands to culling, and the release's ribbon ran from the camera instead of past it.
+- A powder whose texture layout stands still shows its whole picture: 89 effects carry a second, half-shifted
+  layout, and read as sheet cells it cut the clock faces' glow in four.
+- `motions.json` holds the endless turning, floating and scaling that shared groups give their scenery (SGB action
+  records, type 5; `tools/Extract/GroupMotion.cs`). `scene.ts` moves it by the run's clock. "Way 2" records
+  (Dancing Mad's debris, one Unending Coil piece) are not understood and stay still.
+- A light shaft's coloured mask multiplies, and fog leaves additive pieces alone: it drew a hard dome edge.
+- A map effect asks only the pieces of the groups it switches (`judged` in `scene.ts`).
+- A head marker that a scenario attaches itself arrives as `vfx/lockon/eff/<number>.avfx`, since the sim has no game
+  sheets; `VfxSystem.load` looks its name up.
 - The arena's shapes and pictures stay on the server until a piece needs them (`arenafile.ts`, by HTTP
   range): 47 of 180 MB for Crystallize Time. A server or store that answers with the whole file works
   too, without the saving in download. Shapes begin as empty buffers with the file's bounds, so read no
@@ -155,11 +166,11 @@ combine flags `TCCT`/`TCAT`, `Data`) reads `web/public/assets/vfx/**/<name>.json
     its brightest line is softer in the game
   - the clouds of the arena's change (t≈1–2.5 and 62.5–64) match in timing and shape, but the gaps between them
     are black where the game's are blue and purple, and the game's clouds also pale the floor. The page swaps the
-    arena in one step half-way; the game fades over 15 to 30 frames. After it the game's sky is dark blue with
-    stars, ours black
-  - the rings and clock faces round the arena don't turn or change; the sky lacks its faint grid
-  - Spell-in-Waiting markers are red-orange, the game's gold
-  - hourglass glass is an even teal (UNVERIFIED stand-in); the game's has moving highlights
+    arena in one step half-way; the game fades over 15 to 30 frames
+  - the sky lacks the game's faint grid and has less blue haze; where they come from was not found (not `spa00a`)
+  - the ice storms at t≈26–27 (`n4gc_b_g12t0k1`): particle 12 is black where the game's is blue, and the clouds of
+    particles 0 and 1 are paler than the game's. The multiply rule they use matches elsewhere
+  - the rims of the large clock rings are a little too thick
   - the release (t≈11.7–13): the sky after it is a lighter, greyer blue than the game's, so the vignette over it
     (`d1049sp08c0k1` particle 0) may be too weak (its distance is not the cause); the closing white-out comes
     about 0.3 s early
@@ -175,11 +186,8 @@ combine flags `TCCT`/`TCAT`, `Data`) reads `web/public/assets/vfx/**/<name>.json
   - fresnel `FrC` read as an exponent
   - a powder's simple-animation sprites ignore the particle scale, which spreads their area
   - binder carry-over (`COF`)
-- Quicken/Slow clocks: the hands now show as long white needles. The faces are paler and more
-  see-through than the game's, and the tether through them is a faint line where the game draws a
+- Quicken/Slow clocks: faces and hands match; the tether through them is a faint line where the game draws a
   bright wavy white one.
-- Spell-in-Waiting marker (`d1049_stlp_b0k1`): shows over each player from about t=14.5, paler
-  than the game's orange gear ring.
 - Over the LAN (`http://<host>:4173`, an insecure origin) icons failed to load. Check
   `isSecureContext`-dependent code first. The black dome seen there at about t=11.7 is
   `d1049sp08c0k1` particle 23, a near-black alpha-blended sphere about 18.6 m across, as the
@@ -198,22 +206,21 @@ combine flags `TCCT`/`TCAT`, `Data`) reads `web/public/assets/vfx/**/<name>.json
 - Hourglass glow: `bg.shpk`/`bguvscroll.shpk` materials with an emissive colour glow through
   their `_s` texture's alpha, exported as the glb's emissive map when it covers under a quarter of
   the texture (the floors' masks cover most of theirs and turned them white). The HDR colour is
-  scaled to keep its hue. The glass (`bguvscroll.shpk`) scrolls a second layer that is not
-  extracted, so it is drawn as an even see-through teal.
+  scaled to keep its hue. The glass (`bguvscroll.shpk`) and the Fragment of Fate's crystal are drawn from the arena's own files.
 - Sky: the space dome (`n4gw_a3_spa01a`, no diffuse, emissive 1) is drawn self-lit, its grey
   clouds tinted by a pulse every 2 s from t≈1.75 through green, cyan, blue, magenta, red and
   yellow, fading between pulses, and dark blue before the first and after t≈63.5. All of it was
   read off the recording.
   What drives the colour (the weather's
-  environment set) is not extracted: the territory has no `.envb` beside its level.
+  environment set) is not extracted: the territory has no `.envb` beside its level. From t≈62.5 the star dome (`n4gw_a0_spa`) shows, unpulsed.
 - Exalines: the omen's chevrons come from a child emitter on a model's emit points, which the
   page now runs. The Tidal Light wall's `dist_*` texture bends rather
   than masks, so it is no longer read as a mask; the wall still reads brighter than in game.
 - Jitter: frame-to-frame flicker measured over the floor and sky follows the camera, which is
   aliasing of fine texture detail; the game hides it with its anti-aliasing.
-- Boss casts: a cast with no `_sp_<letter>` clip plays the model's `_show_sp_<letter>` pair (the
-  Usurper's letter-a casts). The Oracle (`d1049`) has only an idle clip in the game data, so she
-  plays no cast animation.
+- Boss casts: a boss stands still while casting where the game's own row names no cast animation (Oracle, Usurper,
+  Perfect Alexander's Fate Calibration, some of Kefka's and Chaos's). The extractor prints a start it cannot find.
+- In the recording neither boss is seen for the first 20 s, though the scenario spawns both at once.
 - The white wash at t≈23–27 was the Maelstrom (`n4gc_b_g14c0k1`), not the dragon heads' pop.
   Its ground glow (particle 4, 25 m) took its emitter's scale of 4; an emitter item's influence
   type (`PICd`, VFXEditor's ParentInfluenceCoordOptions) says it should not, so items of type 0
@@ -256,8 +263,8 @@ combine flags `TCCT`/`TCAT`, `Data`) reads `web/public/assets/vfx/**/<name>.json
 - The light shaft at t≈28.9 is not the Rewind drop: it is `n4g2_b0_g02t0c`, a beam from the sky
   onto the stacked group. Since the bloom and the spreading of particles it stands at the right place and
   time in the right colours, but dimmer, and without the game's white core at the start.
-- Next, by size of the gap: the Maelstrom's ring and darkness; the stack beam's
-  white core; the clock tether's brightness; the Spell-in-Waiting marker's orange.
+- Next, by size of the gap: the Maelstrom's darkness; the stack beam's white core; the ice storms; the clock
+  tether's brightness.
 - Joyless Dragonsong has no extracted effect.
 - The dragon heads' variant names an effect (`m0253` `vm0002`) that draws a dark bubble round each head; the
   recording shows none, so `models.ts` leaves it out (UNVERIFIED why the game does).

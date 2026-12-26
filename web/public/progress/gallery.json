@@ -1128,5 +1128,30 @@
     "caption": "Omega's first phase shows its own floor and dark surroundings, without the other phases' scenery on top."
    }
   ]
+ },
+ {
+  "title": "Movement and scenery",
+  "shots": [
+   {
+    "file": "shots/2026-12-27-001.webp",
+    "time": "2026-12-26T20:14:00.000Z",
+    "caption": "The clock over each player has its black hands and white teeth, and the hourglasses are real glass; before, the clocks were bare rings."
+   },
+   {
+    "file": "shots/2026-12-27-002.webp",
+    "time": "2026-12-26T20:14:00.000Z",
+    "caption": "At the end of the fight the sky is dark with stars, as in the game; the rings and clock faces around the arena now turn."
+   },
+   {
+    "file": "shots/2026-12-27-003.webp",
+    "time": "2026-12-26T20:14:00.000Z",
+    "caption": "A player who dies sinks to their knees and drops the weapon instead of standing still."
+   },
+   {
+    "file": "shots/2026-12-27-004.webp",
+    "time": "2026-12-26T20:14:00.000Z",
+    "caption": "The older Futures Rewritten scenarios stand on the right floor in every phase, not on the first phase's."
+   }
+  ]
  }
 ]
