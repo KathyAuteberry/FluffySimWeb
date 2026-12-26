@@ -182,15 +182,29 @@ sealed class Glb
         return (skins.Count - 1, joints);
     }
 
-    // Channels that never leave the reference pose are dropped.
+    // Another name for an animation already here, sharing its data.
+    public void SameAnimation(string name, string other)
+    {
+        if (animations.FirstOrDefault(a => (string?)a!["name"] == name)?.DeepClone() is not JsonObject copy) return;
+        copy["name"] = other;
+        animations.Add(copy);
+    }
+
+    // Channels that never leave the reference pose are dropped; one that holds still keeps two keys.
     public void Animation(SampledAnimation a, int[] joints, Skeleton s)
     {
         var times = Enumerable.Range(0, a.Frames).Select(f => f * a.FrameDuration).ToArray();
         var input = Accessor(View(Bytes(times)), 5126, times.Length, "SCALAR", new JsonArray(times[0]), new JsonArray(times[^1]));
         var samplers = new JsonArray(); var channels = new JsonArray();
+        int? ends = null;
         void Channel(int node, string path, float[] values, string type)
         {
-            samplers.Add(new JsonObject { ["input"] = input, ["output"] = Accessor(View(Bytes(values)), 5126, a.Frames, type), ["interpolation"] = "LINEAR" });
+            var size = values.Length / a.Frames;
+            var still = a.Frames > 2;
+            for (var i = size; still && i < values.Length; i++) still = MathF.Abs(values[i] - values[i % size]) < 1e-5f;
+            if (still) ends ??= Accessor(View(Bytes(new[] { times[0], times[^1] })), 5126, 2, "SCALAR", new JsonArray(times[0]), new JsonArray(times[^1]));
+            if (still) values = [.. values[..size], .. values[..size]];
+            samplers.Add(new JsonObject { ["input"] = still ? ends!.Value : input, ["output"] = Accessor(View(Bytes(values)), 5126, still ? 2 : a.Frames, type), ["interpolation"] = "LINEAR" });
             channels.Add(new JsonObject { ["sampler"] = samplers.Count - 1, ["target"] = new JsonObject { ["node"] = node, ["path"] = path } });
         }
         foreach (var (bone, (t, r, sc)) in a.Tracks)

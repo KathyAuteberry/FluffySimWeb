@@ -61,7 +61,7 @@ static class Bnpc
                 if (MeshExport.Build(game, glb, path, Imc.Read(game, Folder(path), variant, slot)?.Material ?? variant, textures, opts.MaxTexture, bones) is { } mesh) { glb.Node(Path.GetFileNameWithoutExtension(path), mesh, Matrix4x4.Identity, skin?.Item1); meshes++; }
             var casts = new Dictionary<string, string>();
             var castFx = new Dictionary<string, List<Tmb.Fx>>();
-            if (skeleton is not null && skin is { } sk) { AddAnimations(game, glb, mc.Type, mc.Model, skeleton, sk.Item2, castFx); AddActionAnimations(game, glb, mc.Type, mc.Model, skeleton, sk.Item2, opts.Actions, casts); }
+            if (skeleton is not null && skin is { } sk) { AddAnimations(game, glb, mc.Type, mc.Model, skeleton, sk.Item2, castFx); AddActionAnimations(game, glb, mc.Type, mc.Model, skeleton, sk.Item2, opts.ActionsOf?.GetValueOrDefault(id) ?? [.. opts.Actions], casts); }
             if (meshes == 0) { Console.WriteLine($"bnpc {id}: no model at {main.Path}"); manifest[id.ToString()] = new(null, scale, mc.Type, Skeleton: skl); return; }
             var file = $"{id}.glb";
             glb.Save(Path.Combine(dir, file));
@@ -132,8 +132,9 @@ static class Bnpc
     // Per action: its release animation (Action.AnimationEnd, a mon_sp file of this skeleton) as
     // clip "act_<id>", and which resident cast loop its cast bar plays (Action.AnimationStart →
     // "battle/mon_sp_<x>_start", the resident "<…>_sp_<x>_1" then "_sp_<x>_2lp").
-    private static void AddActionAnimations(GameData game, Glb glb, byte type, ushort model, Skeleton skeleton, int[] joints, List<uint> actions, Dictionary<string, string> casts)
+    private static void AddActionAnimations(GameData game, Glb glb, byte type, ushort model, Skeleton skeleton, int[] joints, IEnumerable<uint> actions, Dictionary<string, string> casts)
     {
+        var stored = new Dictionary<string, string>();
         var sheet = game.GetExcelSheet<Lumina.Excel.Sheets.Action>()!;
         foreach (var id in actions)
         {
@@ -143,6 +144,7 @@ static class Bnpc
             var key = action.AnimationEnd.ValueNullable?.Key.ToString() ?? "";
             if (!key.Contains("[SKL_ID]")) continue;
             var path = $"chara/{Kind(type)}/{Prefix(type, model)}/animation/a0001/bt_common/{key.Replace("[SKL_ID]", Prefix(type, model))}.pap";
+            if (stored.TryGetValue(path, out var twin)) { glb.SameAnimation(twin, $"act_{id}"); continue; }
             if (game.GetFile(path) is not { } file) continue;
             try
             {
@@ -151,6 +153,7 @@ static class Bnpc
                 var sampled = Pap.Sample(tf, info, skeleton);
                 sampled.Name = $"act_{id}";
                 glb.Animation(sampled, joints, skeleton);
+                stored[path] = sampled.Name;
                 Console.WriteLine($"  action {id} {action.Name}: {key}");
             }
             catch (Exception e) { Console.Error.WriteLine($"  action {id} {path}: {e.Message}"); }

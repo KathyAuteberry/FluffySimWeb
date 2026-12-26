@@ -15,6 +15,8 @@ sealed class Options
     public int MaxTexture = 1024;
     public string? Filter;
     public List<uint> Actions = [];
+    // Per battle NPC, the actions of the scenarios it is in; without it, each gets all of Actions.
+    public Dictionary<uint, SortedSet<uint>>? ActionsOf;
 
     public Options With(string positional, Vector2[]? centers = null, float? radius = null)
     {

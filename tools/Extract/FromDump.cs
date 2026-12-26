@@ -17,6 +17,7 @@ static class FromDump
         var bnpcs = new SortedSet<uint>();
         var jobs = new SortedSet<uint>();
         var actions = new SortedSet<uint>();
+        var actionsOf = new Dictionary<uint, SortedSet<uint>>();
         var timelines = new SortedSet<uint>();
         var music = new SortedSet<uint>();
         var effects = new SortedSet<string>(Vfx.Waymarks);
@@ -27,8 +28,11 @@ static class FromDump
             if (opts.Filter is { } f && !entry.GetProperty("id").GetString()!.Contains(f, StringComparison.OrdinalIgnoreCase)) continue;
             using var doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(dir, entry.GetProperty("file").GetString()!)));
             var assets = doc.RootElement.GetProperty("assets");
-            foreach (var id in Ids(assets, "bnpcBase")) bnpcs.Add(id);
-            foreach (var id in Ids(assets, "transformation")) bnpcs.Add(Bnpc.Form + id);
+            foreach (var id in Ids(assets, "bnpcBase").Concat(Ids(assets, "transformation").Select(t => Bnpc.Form + t)))
+            {
+                bnpcs.Add(id);
+                (actionsOf.TryGetValue(id, out var own) ? own : actionsOf[id] = []).UnionWith(Ids(assets, "action"));
+            }
             foreach (var id in Ids(assets, "classJob")) jobs.Add(id);
             foreach (var id in Ids(assets, "action")) actions.Add(id);
             foreach (var id in Ids(assets, "actionTimeline")) timelines.Add(id);
@@ -49,6 +53,7 @@ static class FromDump
             foreach (var path in Arena.Run(game, opts.With(territory.ToString(), centers: [.. centers], radius: ArenaRadius)))
                 effects.Add(path);
         opts.Actions = [.. actions];
+        opts.ActionsOf = actionsOf;
         if (bnpcs.Count > 0) foreach (var p in Bnpc.Run(game, opts.With(string.Join(',', bnpcs)))) effects.Add(p);
         if (music.Count > 0) Music.Run(game, opts, music);
         var presets = index.RootElement.TryGetProperty("party", out var party)
