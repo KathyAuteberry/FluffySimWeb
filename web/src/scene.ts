@@ -604,7 +604,7 @@ export class SceneView {
     const parts = o.name.split('|');
     if (parts.length < 3) return undefined;
     // GLTFLoader drops the ':' of "<lgb>:<layerId>:<layerName>".
-    const layerId = Number(/^(?:bg|planmap|planevent|planlive)(\d+)/.exec(parts[0])?.[1] ?? NaN);
+    const layerId = Number(/^(?:bg|planmap|planevent|planlive|vfx)(\d+)/.exec(parts[0])?.[1] ?? NaN);
     const group = Number(parts[2]);
     const slot = slots.get(group);
     if (slot !== undefined) {
@@ -625,7 +625,7 @@ export class SceneView {
     if (otherPhase(this.arenaTerritory, state.phase, parts[0])) return false;
     const active = activeLayerSets(this.arenaTerritory, state.phase), sets = this.layerSets.get(layerId);
     if (sets) return !active || sets.some((s) => active.has(s));
-    return !hiddenWithoutSet(this.arenaTerritory, state.phase, parts[0]);
+    return !hiddenWithoutSet(this.arenaTerritory, state.phase, o.name);
   }
 
   private boundary: THREE.Object3D | null = null;
@@ -1197,7 +1197,7 @@ function shadeAsGame(material: THREE.Material): THREE.Material {
     const mask = material.emissiveMap;
     const glow = new THREE.MeshBasicMaterial({
       name: material.name, map: material.map, side: material.side,
-      transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, forceSinglePass: true,
+      transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, forceSinglePass: true, fog: false,
       vertexColors: material.vertexColors,
       color: new THREE.Color(...rgb(data.color ?? [1, 1, 1])),
     });
@@ -1206,7 +1206,9 @@ function shadeAsGame(material: THREE.Material): THREE.Material {
     glow.onBeforeCompile = (shader) => {
       // A piece fades out by its vertices' opacity. Their colour is a flat grey, or black on
       // pieces the game does show, so it cannot be a tint.
+      // The mask is coloured and tints the shaft (the violet and cyan veils under Futures Rewritten's arena).
       shader.fragmentShader = shader.fragmentShader.replace('#include <colorspace_fragment>', '')
+        .replace('#include <alphamap_fragment>', '#ifdef USE_ALPHAMAP\ndiffuseColor.rgb *= texture2D(alphaMap, vAlphaMapUv).rgb;\n#endif')
         .replace('#include <color_fragment>', '#ifdef USE_COLOR_ALPHA\ndiffuseColor.a *= vColor.a;\n#endif');
     };
     glow.customProgramCacheKey = () => 'shaft';
@@ -1226,12 +1228,18 @@ function shadeAsGame(material: THREE.Material): THREE.Material {
   const dark = data.diffuse && Math.max(...data.diffuse) === 0;
   if (dark && data.emissive && Math.max(...data.emissive) > 0 && material.map && !material.emissiveMap) {
     const glow = new THREE.Color(...rgb(data.emissive));
-    const sky = new THREE.MeshBasicMaterial({
-      name: material.name, map: material.map, side: material.side, fog: false,
-      color: glow.multiplyScalar(1 / Math.max(1, glow.r, glow.g, glow.b)),
-    });
+    const sky = new THREE.MeshBasicMaterial({ name: material.name, map: material.map, side: material.side, fog: false, color: glow.multiplyScalar(1 / Math.max(1, glow.r, glow.g, glow.b)) });
     sky.userData = material.userData;
-    if (/_spa\d/.test(material.name)) skies.push(sky);
+    const [u, v] = data.uvScale ?? [1, 1];
+    if (u !== 1 || v !== 1) {
+      sky.onBeforeCompile = (shader) => {
+        shader.vertexShader = shader.vertexShader.replace('#include <uv_vertex>', `#include <uv_vertex>\nvMapUv *= vec2(${u.toFixed(4)}, ${v.toFixed(4)});`);
+      };
+      sky.customProgramCacheKey = () => `dome ${u} ${v}`;
+    }
+    if (/_a3_spa\d/.test(material.name)) skies.push(sky);
+    // UNVERIFIED: the weather tints this dome like the clouds'; strength and colour fitted to a recording's stars.
+    if (/n4gw_a0_spa\d/.test(material.name)) sky.color.setRGB(0.5, 1.2, 2);
     material.dispose();
     return sky;
   }

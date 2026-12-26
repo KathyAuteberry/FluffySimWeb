@@ -9,7 +9,9 @@ const ACTIVE_LAYER_SETS: Record<number, Record<string, number[]>> = {
 // Layers that name no layer set are always active in the layout, yet some belong to another
 // phase's look (the flower field under Futures Rewritten's last phase). UNVERIFIED, as above.
 const HIDDEN_OUTSIDE: Record<number, { layer: string; phases: string[] }[]> = {
-  1238: [{ layer: '_a8_', phases: ['P5'] }, { layer: 'bg_08', phases: ['P5'] }],
+  1238: [{ layer: '_a8_', phases: ['P5'] }, { layer: 'bg_08', phases: ['P5'] },
+    // White rays across the whole sky, absent from a recording of P4.
+    { layer: 'n4gw02lit1', phases: ['', 'I1', 'P1', 'P2', 'P3', 'P5'] }],
 };
 
 // Layers named after a boss belong to its phase alone; without this every phase's floor, sky and lights
