@@ -1,3 +1,4 @@
+using System.Numerics;
 using System.Text.Json;
 using Lumina;
 
@@ -20,7 +21,7 @@ static class FromDump
         var music = new SortedSet<uint>();
         var effects = new SortedSet<string>(Vfx.Waymarks);
         var eobjs = new SortedSet<uint>();
-        var arenas = new SortedDictionary<uint, (float X, float Z)>();
+        var arenas = new SortedDictionary<uint, HashSet<Vector2>>();
         foreach (var entry in index.RootElement.GetProperty("scenarios").EnumerateArray())
         {
             if (opts.Filter is { } f && !entry.GetProperty("id").GetString()!.Contains(f, StringComparison.OrdinalIgnoreCase)) continue;
@@ -37,14 +38,14 @@ static class FromDump
             var origin = doc.RootElement.GetProperty("runs").EnumerateArray().Select(r => r.GetProperty("origin")).FirstOrDefault(o => o.GetArrayLength() == 3);
             if (origin.ValueKind == JsonValueKind.Undefined) { Console.WriteLine($"{entry.GetProperty("id")}: no run started, so no arena"); continue; }
             foreach (var t in Ids(assets, "territory"))
-                arenas.TryAdd(t, (origin[0].GetSingle(), origin[2].GetSingle()));
+                (arenas.TryGetValue(t, out var centers) ? centers : arenas[t] = []).Add(new(origin[0].GetSingle(), origin[2].GetSingle()));
         }
         Console.WriteLine($"dump: {arenas.Count} arenas, {bnpcs.Count} battle NPCs, {jobs.Count} jobs");
 
         Sheets.Run(game, opts.Out);
         Icons.Run(game, opts);
-        foreach (var (territory, center) in arenas)
-            foreach (var path in Arena.Run(game, opts.With(territory.ToString(), center: new(center.X, center.Z), radius: ArenaRadius)))
+        foreach (var (territory, centers) in arenas)
+            foreach (var path in Arena.Run(game, opts.With(territory.ToString(), centers: [.. centers], radius: ArenaRadius)))
                 effects.Add(path);
         opts.Actions = [.. actions];
         if (bnpcs.Count > 0) foreach (var p in Bnpc.Run(game, opts.With(string.Join(',', bnpcs)))) effects.Add(p);

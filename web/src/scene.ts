@@ -8,7 +8,7 @@ import type { ModelLibrary } from './models';
 import { iconUrl, markerIconUrl } from './gamedata';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { type ArenaParts, loadArenaFile } from './arenafile';
-import { activeLayerSets, hiddenWithoutSet } from './arenas';
+import { activeLayerSets, hiddenWithoutSet, otherPhase } from './arenas';
 import { SceneEffects, tethers } from './effects';
 import { ScreenPipeline } from './screenfx';
 import { softDepth } from './vfx';
@@ -119,6 +119,8 @@ const THROWN = [10, 90];
 // keeps the ice outside its one spotlight from being black.
 interface Fill { sky: number; ground: number; strength: number }
 const FILL: Fill = { sky: 0xbfd4ff, ground: 0x202030, strength: 0.16 };
+// For an arena whose layout has no spotlight on the floor.
+const UNLIT_FILL: Fill = { sky: 0xffffff, ground: 0x606070, strength: 1.2 };
 const FILLS: Record<string, Fill> = {
   '1238 P2': { sky: 0xbfd4ff, ground: 0x202030, strength: 1 },
   '1238 P4': { sky: 0x1878d8, ground: 0x1878d8, strength: 1.6 },
@@ -325,7 +327,7 @@ export class SceneView {
     await this.warmer.object(looks, this.arenaScene);
     let spots = 0;
     this.arenaPieces?.root.traverse((o) => { if ((o as THREE.SpotLight).isSpotLight) spots++; });
-    for (let n = 0; n <= Math.min(4, spots); n++) {
+    for (let n = 0; n <= Math.min(MOST_LIGHTS, spots); n++) {
       const stage = new THREE.Scene();
       stage.background = this.arenaScene.background;
       stage.fog = this.arenaScene.fog;
@@ -382,8 +384,6 @@ export class SceneView {
   // content director's map effects switch piece by piece.
   setArenaState(phase: string | undefined, layers: [number, boolean][], mapEffects: ArenaState['mapEffects'], version: number): void {
     const key = `${phase}|${JSON.stringify(layers)}|${version}`;
-    const fill = FILLS[`${this.arenaTerritory} ${phase}`] ?? FILL;
-    this.arenaFill.color.setHex(fill.sky); this.arenaFill.groundColor.setHex(fill.ground); this.arenaFill.intensity = fill.strength;
     if (key === this.arenaState) return;
     this.arenaState = key;
     this.shownState = { phase, layers: new Map(layers), mapEffects };
@@ -517,6 +517,29 @@ export class SceneView {
   private filterLayers(): void {
     const slots = this.slotsOfGroups();
     this.arena?.traverse((o) => { o.visible = this.showsPiece(o, this.shownState, slots) ?? true; });
+    const { phase } = this.shownState, lit = !!activeLayerSets(this.arenaTerritory, phase) || this.dimLights() >= FLOOR_LIGHT / 4;
+    const fill = FILLS[`${this.arenaTerritory} ${phase}`] ?? (lit ? FILL : UNLIT_FILL);
+    this.arenaFill.color.setHex(fill.sky); this.arenaFill.groundColor.setHex(fill.ground); this.arenaFill.intensity = fill.strength;
+  }
+
+  // Where nobody knows which layers belong to a phase, the lights of every phase shine at once (46 in
+  // Dragonsong, 111 in Alexander) and burn the floor white. UNVERIFIED: the layer that lights the floor
+  // most stands for all, and no part of the floor gets more than Futures Rewritten's does.
+  private dimLights(): number {
+    const layers = new Map<string, THREE.SpotLight[]>();
+    this.arena?.traverse((o) => {
+      if (!o.userData.light || !o.visible) return;
+      const layer = o.name.split('|')[0];
+      layers.set(layer, [...layers.get(layer) ?? [], o as THREE.SpotLight]);
+    });
+    const most = (lights: THREE.SpotLight[]) => Math.max(...FLOOR_POINTS.map((_, i) => lights.reduce((sum, l) => sum + (l.userData.floor as number[])[i], 0)));
+    const [kept, ...rest] = [...layers.values()].sort((a, b) => most(b) - most(a));
+    for (const l of rest.flat()) l.visible = false;
+    if (!kept) return 0;
+    kept.sort((a, b) => most([b]) - most([a])).forEach((l, i) => { l.visible = i < MOST_LIGHTS && most([l]) > 0; });
+    const floor = most(kept.filter((l) => l.visible)), scale = Math.min(1, FLOOR_LIGHT / floor);
+    for (const l of kept) l.intensity = (l.userData.full as number) * scale;
+    return floor;
   }
 
   // Whether an arena state shows a piece; undefined for what isn't one of the layout's.
@@ -542,6 +565,7 @@ export class SceneView {
     if (!Number.isFinite(layerId)) return true;
     const held = state.layers.get(layerId & 0xFFFF);
     if (held !== undefined) return held;
+    if (otherPhase(this.arenaTerritory, state.phase, parts[0])) return false;
     const active = activeLayerSets(this.arenaTerritory, state.phase), sets = this.layerSets.get(layerId);
     if (sets) return !active || sets.some((s) => active.has(s));
     return !hiddenWithoutSet(this.arenaTerritory, state.phase, parts[0]);
@@ -1134,6 +1158,8 @@ function shadeAsGame(material: THREE.Material): THREE.Material {
 // filter switches it with its piece. Only the spotlights over the arena are kept: each light costs
 // every lit material a shader pass, and those carry the floor's colour.
 type LayoutLight = { name: string; type: string; position: number[]; direction: number[]; color: number[]; intensity: number; cone: number };
+const FLOOR_LIGHT = 8, MOST_LIGHTS = 6;
+const FLOOR_POINTS = [[0, 0], ...Array.from({ length: 8 }, (_, i) => [12 * Math.sin(i * Math.PI / 4), 12 * Math.cos(i * Math.PI / 4)])];
 function layoutLight(l: LayoutLight, origin: THREE.Vector3): THREE.Object3D | null {
   if (l.type !== 'Spot') return null;
   if (Math.hypot(l.position[0] - origin.x, l.position[2] - origin.z) > 30) return null;
@@ -1142,6 +1168,12 @@ function layoutLight(l: LayoutLight, origin: THREE.Vector3): THREE.Object3D | nu
   const spot = new THREE.SpotLight(color, l.intensity * 0.14, 0, THREE.MathUtils.degToRad(l.cone), 0.3, 0);
   spot.name = THREE.PropertyBinding.sanitizeNodeName(l.name);
   spot.userData.light = true;
+  spot.userData.full = spot.intensity;
+  const aim = new THREE.Vector3().fromArray(l.direction).normalize(), way = new THREE.Vector3();
+  spot.userData.floor = FLOOR_POINTS.map(([x, z]) => {
+    way.set(origin.x + x - l.position[0], origin.y - l.position[1], origin.z + z - l.position[2]).normalize();
+    return way.dot(aim) > Math.cos(spot.angle) ? spot.intensity * Math.max(0, -way.y) : 0;
+  });
   spot.position.fromArray(l.position);
   spot.target.position.fromArray(l.direction).multiplyScalar(10);
   spot.add(spot.target);

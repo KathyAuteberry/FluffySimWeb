@@ -7,7 +7,7 @@ sealed class Options
     public string Out = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../web/public/assets"));
     public string Command = "";
     public List<string> Positional = [];
-    public Vector2? Center;
+    public Vector2[] Centers = [];
     public float Radius = 60f;
     public HashSet<string>? Layers;
     public HashSet<string> SkipLayers = [];
@@ -16,11 +16,11 @@ sealed class Options
     public string? Filter;
     public List<uint> Actions = [];
 
-    public Options With(string positional, System.Numerics.Vector2? center = null, float? radius = null)
+    public Options With(string positional, Vector2[]? centers = null, float? radius = null)
     {
         var o = (Options)MemberwiseClone();
         o.Positional = [positional];
-        o.Center = center ?? Center;
+        o.Centers = centers ?? Centers;
         o.Radius = radius ?? Radius;
         return o;
     }
@@ -34,7 +34,7 @@ sealed class Options
             {
                 case "--game": o.Game = args[++i]; break;
                 case "--out": o.Out = Path.GetFullPath(args[++i]); break;
-                case "--center": var c = args[++i].Split(',').Select(float.Parse).ToArray(); o.Center = new(c[0], c[1]); break;
+                case "--center": var c = args[++i].Split(',').Select(float.Parse).ToArray(); o.Centers = [.. o.Centers, new(c[0], c[1])]; break;
                 case "--radius": o.Radius = float.Parse(args[++i]); break;
                 case "--layers": o.Layers = args[++i].Split(',').ToHashSet(); break;
                 case "--skip-layers": o.SkipLayers = args[++i].Split(',').ToHashSet(); break;

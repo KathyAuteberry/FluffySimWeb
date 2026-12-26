@@ -56,14 +56,13 @@ static class Arena
         if (!opts.List) { Directory.CreateDirectory(dir); WriteMapEffects(game, groups, dir); }
         if (statesOnly) return [];
 
-        var center = opts.Center ?? Vector2.Zero;
         var selected = placed.Where(p =>
         {
             if (opts.Layers is { } only && p.Layer != "terrain" && !only.Any(l => p.Layer.Contains(l))) return false;
             if (opts.SkipLayers.Any(l => p.Layer.Contains(l))) return false;
-            if (opts.Center is null) return true;
+            if (opts.Centers.Length == 0) return true;
             var pos = new Vector2(p.World.M41, p.World.M43);
-            return p.Layer == "terrain" || Vector2.Distance(pos, center) <= opts.Radius;
+            return p.Layer == "terrain" || opts.Centers.Any(c => Vector2.Distance(pos, c) <= opts.Radius);
         }).ToList();
         Console.WriteLine($"{placed.Count} model placements, {selected.Count} selected");
         if (opts.List) return [];

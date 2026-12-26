@@ -49,7 +49,7 @@ static class Bnpc
             var look = Imc.Read(game, folder, mc.Variant, mc.Type == 2 ? 1 : 0);
             var worn = look is { } l0 ? Imc.Effect(game, folder, l0.Vfx, mc.Type == 3 ? 'm' : 'e') : null;
             if (worn is not null) effects.Add(worn);
-            if (mc.Type == 3 && look is { Material: 0 }) { manifest[id.ToString()] = new(null, bnpc.Scale, mc.Type, Skeleton: skl, Vfx: worn); Console.WriteLine($"bnpc {id}: no surface, effect {worn}"); return; }
+            if (mc.Type == 3 && look is { Material: 0 }) { manifest[id.ToString()] = new(null, bnpc.Scale, mc.Type, worn is null, Skeleton: skl, Vfx: worn); Console.WriteLine($"bnpc {id}: no surface, effect {worn}"); return; }
             var glb = new Glb();
             var textures = new Dictionary<string, byte[]?>();
             var meshes = 0;

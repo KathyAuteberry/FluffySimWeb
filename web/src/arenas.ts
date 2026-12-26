@@ -12,6 +12,33 @@ const HIDDEN_OUTSIDE: Record<number, { layer: string; phases: string[] }[]> = {
   1238: [{ layer: '_a8_', phases: ['P5'] }, { layer: 'bg_08', phases: ['P5'] }],
 };
 
+// Layers named after a boss belong to its phase alone; without this every phase's floor, sky and lights
+// show at once. Read from the names, UNVERIFIED against the game. Layers of the cutscenes never show.
+// Dragonsong's names count stages rather than phases, and Dancing Mad's phases are numbered unlike the
+// fight's own, so both stay as they are.
+const PHASE_LAYERS: Record<number, { layer: RegExp; phases: RegExp }[]> = {
+  733: [ // Unending Coil
+    { layer: /Boss1/, phases: /Twintania/ }, { layer: /Boss2/, phases: /Nael/ }, { layer: /Boss3/, phases: /I1|P3|P4|P5/ },
+  ],
+  777: [ // Weapon's Refrain; shp18b is the airship of its opening
+    { layer: /shp18b/, phases: /(?!)/ },
+    { layer: /garuda/i, phases: /P1/ }, { layer: /iflyte/, phases: /I1|P2/ }, { layer: /taitan|titan/, phases: /P3/ }, { layer: /ultima/, phases: /^$|P4/ },
+  ],
+  887: [ // Epic of Alexander
+    { layer: /boss1/, phases: /P1|I1/ }, { layer: /boss2/, phases: /P2|I2/ }, { layer: /boss3/, phases: /P3/ }, { layer: /boss4/, phases: /P4/ },
+  ],
+  1122: [ // Omega Protocol
+    { layer: /cut_/, phases: /(?!)/ },
+    { layer: /p1_/, phases: /P1/ }, { layer: /p2_/, phases: /P2/ }, { layer: /p3_/, phases: /P3/ }, { layer: /p4_/, phases: /P4/ },
+    { layer: /p5_/, phases: /P5/ }, { layer: /p7_/, phases: /P6/ },
+  ],
+};
+
+export function otherPhase(territory: number, phase: string | undefined, layerName: string): boolean {
+  const rule = PHASE_LAYERS[territory]?.find((r) => r.layer.test(layerName));
+  return !!rule && !rule.phases.test(phase ?? '');
+}
+
 export function activeLayerSets(territory: number, phase: string | undefined): Set<number> | null {
   const sets = ACTIVE_LAYER_SETS[territory]?.[phase ?? ''];
   return sets ? new Set(sets) : null;
