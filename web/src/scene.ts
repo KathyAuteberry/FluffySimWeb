@@ -136,6 +136,7 @@ const FILLS: Record<string, Fill> = {
 };
 
 type MapPlay = PacketClient['mapPlays'][number];
+interface Judged { key: string; pieces: { o: THREE.Object3D; switched: boolean; shown: boolean }[] }
 interface ArenaState { phase: string | undefined; layers: Map<number, boolean>; mapEffects: Map<number, number> | 'any'; }
 
 interface KeyedView { key: string; group: THREE.Group; }
@@ -237,7 +238,7 @@ export class SceneView {
 
   private async loadArena(territory: number, origin: THREE.Vector3, radius: number): Promise<void> {
     if (this.arena) { this.arenaScene.remove(this.arena); this.showAllPieces(); disposeGroup(this.arena); }
-    this.arenaPieces = null;
+    this.arenaPieces = this.judged = null;
     this.parts?.close();
     this.parts = null;
     this.depthScene.clear();
@@ -314,6 +315,7 @@ export class SceneView {
             [Number(g), new Map(Object.entries(states).map(([st, subs]) => [Number(st), new Set(subs)]))]));
         } catch { this.mapStates.clear(); }
         group.updateMatrixWorld(true);
+        this.judged = null;
         this.arenaPieces = { root: gltf.scene, all: [...gltf.scene.children] };
         this.parts = gltf.parts;
         // One mesh per material: the twelve thousand would each ask for their shader.
@@ -569,11 +571,20 @@ export class SceneView {
     this.collectDepth();
   }
 
+  // Which pieces the phase and its layers show. A map effect changes only those of the groups it
+  // switches; asking all twelve thousand each time took 5–8 ms.
+  private judged: Judged | null = null;
+
   private slotsOfGroups(): Map<number, number> { return new Map([...this.mapEffectGroups].map(([slot, group]) => [group, slot])); }
 
   private filterLayers(): void {
-    const slots = this.slotsOfGroups();
-    this.arena?.traverse((o) => { o.visible = this.showsPiece(o, this.shownState, slots) ?? true; });
+    const slots = this.slotsOfGroups(), state = this.shownState, key = JSON.stringify([state.phase, [...state.layers]]);
+    if (this.judged?.key !== key) {
+      const pieces: Judged['pieces'] = [];
+      this.arena?.traverse((o) => { pieces.push({ o, switched: slots.has(Number(o.name.split('|')[2])), shown: this.showsPiece(o, state, slots) ?? true }); });
+      this.judged = { key, pieces };
+      for (const { o, shown } of pieces) o.visible = shown;
+    } else for (const { o, switched, shown } of this.judged.pieces) o.visible = switched ? this.showsPiece(o, state, slots) ?? true : shown;
     const { phase } = this.shownState, lit = !!activeLayerSets(this.arenaTerritory, phase) || this.dimLights() >= FLOOR_LIGHT / 4;
     const fill = FILLS[`${this.arenaTerritory} ${phase}`] ?? (lit ? FILL : UNLIT_FILL);
     this.arenaFill.color.setHex(fill.sky); this.arenaFill.groundColor.setHex(fill.ground); this.arenaFill.intensity = fill.strength;

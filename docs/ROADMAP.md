@@ -80,7 +80,7 @@ The other fights: [FIGHTS.md](FIGHTS.md).
   (about 3 ms at 2580×1080). A character is one draw (`models.ts` `joinPieces`), the arena's fixed
   pieces one per material (`scene.ts` `joinPieces`), and particles of a kind are drawn together
   wherever that cannot change the picture (`batch.ts`). What is left: about 90 arena draws for
-  pieces map effects switch, and the sim itself.
+  pieces map effects switch, and now and then the browser's own memory clean-up (5–15 ms).
 - **Sim cost.** The .NET sim runs interpreted. Ahead-of-time compilation needs the `wasm-tools`
   workload (`sudo dotnet workload install wasm-tools`, then `RunAOTCompilation` in
   `FluffySim.Web.Sim.csproj`); untried. The sim runs in a worker, off the drawing

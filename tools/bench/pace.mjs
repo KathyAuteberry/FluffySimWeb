@@ -27,7 +27,7 @@ const play = `(async () => {
     due += ${slot};
     const end = Date.now();
     cpu.push(f.cpu);
-    if (end > due) { late.push([+f.t.toFixed(1), +f.cpu.toFixed(1), +f.sim.toFixed(1)]); due = end; }
+    if (end > due) { late.push([f.t, f.cpu, f.sim, f.update, f.vfx, f.render].map((n) => +n.toFixed(1))); due = end; }
     still = f.t === before ? still + 1 : 0; before = f.t; lag.push(still);
     await new Promise((r) => setTimeout(r, Math.max(0, due - Date.now())));
   }
@@ -37,7 +37,7 @@ const at = (list, share) => [...list].sort((a, b) => a - b)[Math.min(list.length
 
 try {
   for (let round = 0; round < Number(args.rounds ?? 2); round++)
-    for (const [name, query] of [['page', args.a ?? 'simpage'], ['worker', args.b ?? '']]) {
+    for (const [name, query] of args.only ? [['page', args.only === true ? '' : args.only]] : [['page', args.a ?? 'simpage'], ['worker', args.b ?? '']]) {
       await send('Page.navigate', { url: `${origin}/?autostart&autopilot&seed=1${query ? `&${query}` : ''}` });
       await new Promise((r) => { setTimeout(r, 500); });
       await loaded(run);
@@ -47,7 +47,7 @@ try {
         const { cpu, lag, late } = await run(play);
         console.log(`${name} ${pass}: ${cpu.length} frames, cpu p50 ${at(cpu, 0.5)} p95 ${at(cpu, 0.95)} p99 ${at(cpu, 0.99)} max ${at(cpu, 1)} ms; `
           + `${late.length} missed their slot; state repeated in ${lag.filter((n) => n === 1).length} frames, older still in ${lag.filter((n) => n > 1).length}, oldest ${Math.max(...lag)}`);
-        console.log(`  worst: ${late.sort((a, b) => b[1] - a[1]).slice(0, 6).map(([t, c, s]) => `t=${t} ${c} ms (sim ${s})`).join(', ')}`);
+        console.log(`  worst: ${late.sort((a, b) => b[1] - a[1]).slice(0, 8).map(([t, c, s, u, v, r]) => `t=${t} ${c} ms (sim ${s}, update ${u} of it effects ${v}, draw ${r})`).join(', ')}`);
       }
     }
 } finally { await close(); }
