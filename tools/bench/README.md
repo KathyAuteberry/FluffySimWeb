@@ -26,4 +26,8 @@ files have to be extracted first (`Extract dump web/public/data/dump`, all fight
 of actions, timelines and sounds are written anew each time).
 
 `same.mjs --filter "<fight>" --seeds 1,7` plays the same runs with the sim in the page and in a worker
-(`?simworker`) and compares every snapshot of the two, its timings aside.
+and compares every snapshot of the two, its timings aside. The page runs the sim in a worker; the tools that
+step a clock of their own ask for it in the page (`?simpage`).
+
+`pace.mjs` plays against the wall clock, with the sim in the page and in a worker by turns, and counts the
+frames that were not ready in time.

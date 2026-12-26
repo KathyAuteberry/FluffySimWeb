@@ -59,7 +59,7 @@ try {
   for (const { id } of index.filter((s) => s.id.toLowerCase().includes(String(args.filter ?? 'Futures Rewritten (Ultimate)').toLowerCase()))) {
     failed.clear(); errors.length = 0;
     const began = Date.now(), dir = join(out, id.replace(/[^\p{L}\p{N}]+/gu, '_'));
-    await send('Page.navigate', { url: `${origin}/?autostart&autopilot&seed=${seed}&scenario=${encodeURIComponent(id)}${args.query ? `&${args.query}` : ''}` });
+    await send('Page.navigate', { url: `${origin}/?simpage&autostart&autopilot&seed=${seed}&scenario=${encodeURIComponent(id)}${args.query ? `&${args.query}` : ''}` });
     await new Promise((r) => { setTimeout(r, 500); });
     await loaded(run);
     const stuck = setInterval(() => { void run('JSON.stringify([document.getElementById("load-status").textContent, __fsw.last?.t, __fsw.last?.status])').then((s) => console.error("still loading", s)); }, 60000);

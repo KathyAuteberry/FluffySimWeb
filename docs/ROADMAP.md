@@ -83,9 +83,10 @@ The other fights: [FIGHTS.md](FIGHTS.md).
   pieces map effects switch, and the sim itself.
 - **Sim cost.** The .NET sim runs interpreted. Ahead-of-time compilation needs the `wasm-tools`
   workload (`sudo dotnet workload install wasm-tools`, then `RunAOTCompilation` in
-  `FluffySim.Web.Sim.csproj`); untried. `?simworker` runs the sim in a worker, off the
-  drawing thread; 16 runs gave the same snapshots as in the page (`tools/bench/same.mjs`). It is not the
-  default: how it feels to play was not measured.
+  `FluffySim.Web.Sim.csproj`); untried. The sim runs in a worker, off the drawing
+  thread (`?simpage` keeps it in the page): played against the clock at 60 frames a second, about
+  900 of 4,700 frames came too late with the sim in the page and 10 to 14 with the worker
+  (`tools/bench/pace.mjs`). A key press shows one frame later. How it feels to play was not tested by hand.
 - **Dump coverage.** It records what the sim tells the client. What the client derives on its own
   (an action's animation timeline and its VFX, a status's loop VFX, ModelChara files) has to be
   resolved from sheets by the extractor; only BNpc models, party jobs, the arena and icons are so far.

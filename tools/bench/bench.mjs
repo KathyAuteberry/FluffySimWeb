@@ -26,7 +26,7 @@ mkdirSync(out, { recursive: true });
 const { run, send, close, origin } = await launch({ web, out, width, height, browser: args.browser });
 
 try {
-  await send('Page.navigate', { url: `${origin}/?autostart&autopilot&seed=${seed}${args.query ? `&${args.query}` : ''}` });
+  await send('Page.navigate', { url: `${origin}/?simpage&autostart&autopilot&seed=${seed}${args.query ? `&${args.query}` : ''}` });
   await loaded(run);
   const say = (text) => process.stderr.write(`${text}\n`);
   say('loading');

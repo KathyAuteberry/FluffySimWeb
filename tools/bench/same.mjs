@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Plays the same runs with the sim in the page and in a worker (?simworker), and compares every
+// Plays the same runs with the sim in the page and in a worker (?simpage turns the worker off), and compares every
 // snapshot, its timings aside.
 //   node tools/bench/same.mjs [--filter "Crystallize Time"] [--seeds 1,7] [--until 100]
 import { mkdirSync, readFileSync } from 'node:fs';
@@ -37,7 +37,7 @@ async function play(id, seed, bot, until) {
 }
 
 const results = {};
-for (const mode of ['', '&simworker']) {
+for (const mode of ['&simpage', '']) {
   const { run, send, close, origin } = await launch({ web, out, width: 320, height: 180 });
   try {
     await send('Page.navigate', { url: `${origin}/?norehearsal${mode}` });
@@ -46,7 +46,7 @@ for (const mode of ['', '&simworker']) {
     while (!(await run('!!window.__fsw.sim'))) await new Promise((r) => { setTimeout(r, 200); });
     for (const id of ids) for (const seed of seeds) for (const bot of [true, false]) {
       const r = await run(`(${play})(${JSON.stringify(id)}, ${seed}, ${bot}, ${until})`), key = `${id}, seed ${seed}, ${bot ? 'bot' : 'walking player'}`;
-      if (!mode) { results[key] = r; continue; }
+      if (mode) { results[key] = r; continue; }
       const own = results[key], at = own.hashes.findIndex((h, n) => h !== r.hashes[n]);
       const same = at < 0 && own.hashes.length === r.hashes.length;
       if (!same) process.exitCode = 1;

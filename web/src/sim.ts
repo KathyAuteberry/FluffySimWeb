@@ -31,11 +31,21 @@ export abstract class Sim {
 
   abstract mpState(): MpState;
 
-  // ?simworker runs the sim in a worker.
+  // The sim runs in a worker, off the drawing thread. ?simpage runs it in the page, where a call
+  // answers at once: for tools that step a clock of their own, and for browsers whose worker fails.
   static async load(progress: (text: string) => void): Promise<Sim> {
     progress('Loading .NET runtime…');
-    const params = new URLSearchParams(location.search);
-    const sim: Sim = params.has('simworker') ? new WorkerSim() : new PageSim(await startRuntime());
+    if (!new URLSearchParams(location.search).has('simpage')) {
+      let worker: WorkerSim | undefined;
+      try { return await Sim.boot(worker = new WorkerSim(), progress); } catch (err) {
+        console.warn('the sim did not start in a worker; running it in the page', err);
+        worker?.end();
+      }
+    }
+    return Sim.boot(new PageSim(await startRuntime()), progress);
+  }
+
+  private static async boot(sim: Sim, progress: (text: string) => void): Promise<Sim> {
     let done = 0;
     await Promise.all(SHEETS.map(async (name) => {
       const response = await fetch(`${import.meta.env.BASE_URL}assets/sheets/${name}.csv`);
@@ -45,7 +55,7 @@ export abstract class Sim {
     }));
     progress('Booting simulator…');
     await sim.call('Boot');
-    await sim.call('SetVerbose', params.has('verbose'));
+    await sim.call('SetVerbose', new URLSearchParams(location.search).has('verbose'));
     return sim;
   }
 
@@ -142,6 +152,8 @@ class WorkerSim extends Sim {
     this.worker.onerror = (e) => { for (const w of this.waiting.values()) w.reject(new Error(e.message)); this.waiting.clear(); };
   }
 
+  end(): void { this.worker.terminate(); }
+
   private hear(m: SimReply): void {
     if (m.id === this.asked) {
       this.asked = 0;
@@ -166,6 +178,7 @@ class WorkerSim extends Sim {
   start(id: string, strat: number, seed: number, role: number, bot: boolean): Promise<string> {
     this.arrived = [];
     this.asked = this.owed = 0;
+    this.latest = null;
     return super.start(id, strat, seed, role, bot) as Promise<string>;
   }
 
@@ -189,9 +202,10 @@ class WorkerSim extends Sim {
     this.arrived = [];
     const base = snapshots.pop() ?? this.latest;
     if (!base) return null;
-    this.latest = { ...base, packets: undefined, events: [] };
+    this.latest = { ...base, packets: undefined, events: [], acted: undefined };
     this.cost.parse = performance.now() - began;
     if (!snapshots.length) return base;
-    return { ...base, packets: [...snapshots.flatMap((s) => s.packets ?? []), ...base.packets ?? []], events: [...snapshots.flatMap((s) => s.events ?? []), ...base.events ?? []] };
+    snapshots.push(base);
+    return { ...base, packets: snapshots.flatMap((s) => s.packets ?? []), events: snapshots.flatMap((s) => s.events ?? []), acted: snapshots.flatMap((s) => s.acted ?? []) };
   }
 }
