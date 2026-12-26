@@ -132,8 +132,8 @@ static class Materials
             {
                 var ix = index!.Value;
                 var px = Sample(ix, x * ix.W / w, y * ix.H / h);
-                var key = idPath is not null ? px.Z /* red, BGRA order */ : px.W;
-                var (row, glow) = Row(mtrl, key);
+                // An id map's red picks a pair of rows and its green mixes them, full green being the first.
+                var (row, glow) = idPath is not null ? Row(mtrl, px.Z /* red, BGRA order */, 1 - px.Y) : Row(mtrl, px.W, 0);
                 c = new Vector4(c.X * row.X + glow.X, c.Y * row.Y + glow.Y, c.Z * row.Z + glow.Z, c.W);
                 if (diffuse is null) c.W = 1;
             }
@@ -178,13 +178,12 @@ static class Materials
 
     // The table's diffuse, BGR to match the texel order. The table stores colour squared.
     // UNVERIFIED: the row's glow is added to the baked colour, standing in for emission.
-    private static (Vector3 Diffuse, Vector3 Glow) Row(Mtrl m, float key)
+    private static (Vector3 Diffuse, Vector3 Glow) Row(Mtrl m, float key, float mix)
     {
-        var rows = m.Table!.Length;
         var pair = Math.Clamp((int)MathF.Round(key * 15f), 0, 15);
-        var i = rows == 32 ? pair * 2 : pair;
         static Vector3 Bgr(Vector3 v) => new(MathF.Sqrt(MathF.Max(0, v.Z)), MathF.Sqrt(MathF.Max(0, v.Y)), MathF.Sqrt(MathF.Max(0, v.X)));
-        return (Bgr(m.Table[i]), m.Glow is { } g ? Bgr(g[i]) : Vector3.Zero);
+        Vector3 Pick(Vector3[]? rows) => rows is null ? Vector3.Zero : rows.Length < 32 ? Bgr(rows[pair]) : Bgr(Vector3.Lerp(rows[pair * 2], rows[pair * 2 + 1], mix));
+        return (Pick(m.Table), Pick(m.Glow));
     }
 
     private static readonly Dictionary<string, (byte[] Bgra, int W, int H)?> textures = new();
