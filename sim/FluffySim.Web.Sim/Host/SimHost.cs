@@ -190,20 +190,10 @@ public static partial class SimHost
         clock += delta;
         try
         {
-            if (multiplayer is { InSession: true } mp)
-            {
-                if (game!.Status >= SessionStatus.InZone) WalkPlayer(delta, new Vector2((float)moveX, (float)moveZ), (float)facing);
-                var started = System.Diagnostics.Stopwatch.GetTimestamp();
-                fake!.Frame(delta, d => { Natives.Tick(d); game.Tick(d); mp.Tick(d); });
-                tickMs = System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
-            }
-            else if (game is { Status: >= SessionStatus.InZone })
-            {
-                WalkPlayer(delta, new Vector2((float)moveX, (float)moveZ), (float)facing);
-                var started = System.Diagnostics.Stopwatch.GetTimestamp();
-                fake!.Frame(delta, game.Tick);
-                tickMs = System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
-            }
+            var started = System.Diagnostics.Stopwatch.GetTimestamp();
+            var steps = Math.Max(1, (int)MathF.Ceiling(delta / LongestStep - 0.01f));
+            for (var n = 0; n < steps; n++) Step(delta / steps, new Vector2((float)moveX, (float)moveZ), (float)facing);
+            tickMs = System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
         }
         catch (Exception e)
         {
@@ -214,6 +204,24 @@ public static partial class SimHost
         var json = Snapshot();
         snapshotMs = System.Diagnostics.Stopwatch.GetElapsedTime(snapStarted).TotalMilliseconds;
         return json;
+    }
+
+    // A longer frame is played in several steps: ticked 30 times a second, bots arrived late at some
+    // mechanics and died (P3 Apocalypse), at 60 every scenario clears.
+    private const float LongestStep = 1f / 60f;
+
+    private static void Step(float delta, Vector2 move, float facing)
+    {
+        if (multiplayer is { InSession: true } mp)
+        {
+            if (game!.Status >= SessionStatus.InZone) WalkPlayer(delta, move, facing);
+            fake!.Frame(delta, d => { Natives.Tick(d); game.Tick(d); mp.Tick(d); });
+        }
+        else if (game is { Status: >= SessionStatus.InZone })
+        {
+            WalkPlayer(delta, move, facing);
+            fake!.Frame(delta, game.Tick);
+        }
     }
 
     // What the last Frame spent ticking the sim and writing the snapshot (which this snapshot reports

@@ -18,10 +18,10 @@ namespace FluffySim.Dump;
 // would have been told to show: the multiplayer packet stream, and the ids and paths in it that
 // the extractor resolves to game files.
 //
-//   dump [--out dir] [--filter text] [--packets] [--seed n] [--limit seconds]
+//   dump [--out dir] [--filter text] [--packets] [--seed n] [--limit seconds] [--fps n]
 public static class Program
 {
-    private const float Step = 1f / 30f;
+    private static float Step = 1f / 30f;
 
     public static int Main(string[] args)
     {
@@ -30,6 +30,7 @@ public static class Program
         var withPackets = args.Contains("--packets");
         var seed = int.Parse(Arg(args, "--seed") ?? "7");
         var limit = float.Parse(Arg(args, "--limit") ?? "900");
+        Step = 1f / float.Parse(Arg(args, "--fps") ?? "30");
         Directory.CreateDirectory(outDir);
 
         WebServices.Install();

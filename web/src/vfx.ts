@@ -826,7 +826,9 @@ export class Effect {
       while (!over && run.age >= run.next) {
         this.emit(run, f);
         const interval = run.def.interval?.value(f) ?? 0;
-        run.next = interval > 0 ? run.next + interval : Infinity;
+        // UNVERIFIED: at most one lot a frame. An interval curve that ends at 0 passes through tiny ones, which
+        // made lots without end and froze the page (P3 Apocalypse).
+        run.next = interval > 0 ? run.next + Math.max(1, interval) : Infinity;
       }
     }
 

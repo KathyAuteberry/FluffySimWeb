@@ -188,6 +188,7 @@
         if (detail) Object.assign(row, effects());
         if (started) bench.rows.push(row);
         if (started && want.length && row.t >= want[0]) { bench.shots[want.shift()] = bench.capture(); }
+        bench.watch?.(row);
         if (overdrawEvery && bench.three && ++i % overdrawEvery === 0) row.overdraw = bench.overdraw();
         await yieldNow();
         if (settle) for (let n = 0; loading > 0 && n < 200; n++) await wait(5);
