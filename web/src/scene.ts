@@ -21,7 +21,7 @@ interface ActorView {
   label: HTMLDivElement;
   marker: HTMLImageElement | null;
   anim: ActorAnimation | null;
-  speed: number;
+  speed: number; thrown: number;
   measured?: { height: number; at: number };
   bones?: { mesh: THREE.SkinnedMesh; byName: Map<string, THREE.Bone> };
 }
@@ -71,6 +71,15 @@ class ActorAnimation {
     return [this.clip(`_show_sp_${cast}_start`) ? `_show_sp_${cast}_start` : null, this.clip(`_show_sp_${cast}_loop`) ? `_show_sp_${cast}_loop` : null];
   }
 
+  // UNVERIFIED: the first knockback clip read as the flight, the second as getting up from it.
+  private pushed = false;
+  push(on: boolean): void {
+    if (on === this.pushed || !this.clip('_pc_knockback_1')) return;
+    this.pushed = on;
+    this.oneShot = on ? '_pc_knockback_1' : '_pc_knockback_2';
+    this.current = null;
+  }
+
   update(dead: boolean, moving: boolean, dt: number, cast: string | null): void {
     const [start, loop] = cast ? this.castClips(cast) : [null, null];
     if (!cast) this.castStage = null;
@@ -101,6 +110,9 @@ class ActorAnimation {
     this.mixer.update(dt);
   }
 }
+
+// Metres a second: a sprint is under 8.
+const THROWN = [10, 90];
 
 // The light an arena has besides its spotlights. UNVERIFIED: the game takes it from the weather's
 // environment set, which is not read. Futures Rewritten's P4 is read off one recording; P2's only
@@ -587,11 +599,17 @@ export class SceneView {
       view.root.visible = !a.hidden && this.effects.visibility(a.id) > 0.5;
       const moved = Math.hypot(a.x - view.root.position.x, a.z - view.root.position.z);
       view.speed = dt > 0 ? view.speed * 0.7 + (moved / dt) * 0.3 : view.speed;
+      // Faster than anyone runs but no teleport, for more than a moment: something pushes them.
+      const thrown = dt > 0 && moved / dt > THROWN[0] && moved / dt < THROWN[1];
+      // UNVERIFIED: on ice a character slides as it stands.
+      const slid = client?.slides.get(a.id), sliding = slid !== undefined && client!.clock - slid < 2;
+      view.thrown = thrown && !sliding ? view.thrown + dt : 0;
+      if (dt > 0 && !a.bnpcBase) view.anim?.push(view.thrown > 0.04);
       view.root.position.set(a.x, a.y, a.z);
       view.root.rotation.y = a.rot;
       (view.body.material as THREE.MeshStandardMaterial).opacity = a.hp > 0 || !a.role ? 1 : 0.35;
       for (const action of client?.takeActions(a.id) ?? []) view.anim?.play(action);
-      view.anim?.update(a.hp <= 0 && a.maxHp > 0, view.speed > 1.5, dt, a.cast && a.bnpcBase ? this.models.castLoop(a.bnpcBase, a.cast.action) : null);
+      view.anim?.update(a.hp <= 0 && a.maxHp > 0, view.speed > 1.5 && !sliding, dt, a.cast && a.bnpcBase ? this.models.castLoop(a.bnpcBase, a.cast.action) : null);
       this.updateCastOmen(a);
     }
     for (const [id, view] of this.actors) if (!live.has(id)) this.removeActor(id, view);
@@ -751,7 +769,7 @@ export class SceneView {
     const label = document.createElement('div');
     label.className = 'nameplate' + (isParty ? ' party' : ' enemy');
     this.overlay.appendChild(label);
-    const view: ActorView = { key: actorKey(a), root, body, ring, label, marker: null, anim: null, speed: 0 };
+    const view: ActorView = { key: actorKey(a), root, body, ring, label, marker: null, anim: null, speed: 0, thrown: 0 };
     if (isParty && this.models.hasHuman(a.job)) {
       void this.models.human(a.job).then((model) => {
         if (!model) return;

@@ -99,7 +99,10 @@ static class MeshExport
             return $"chara/human/c{part.Groups[1].Value}/obj/{folder}/{part.Groups[2].Value}{part.Groups[3].Value}/material{variant0}{material}";
         }
         if (modelPath.StartsWith("chara/equipment/")) return $"{modelPath[..modelPath.IndexOf("/model/", StringComparison.Ordinal)]}/material/v{Math.Max(1, variant):D4}{material}";
-        var root = modelPath[..modelPath.LastIndexOf("/model/", StringComparison.Ordinal)];
+        // A few pieces of scenery name a material this way without a folder of their own: they stay plain.
+        var end = modelPath.LastIndexOf("/model/", StringComparison.Ordinal);
+        if (end < 0) return material;
+        var root = modelPath[..end];
         return $"{root}/material/v{Math.Max(1, variant):D4}{material}";
     }
 }

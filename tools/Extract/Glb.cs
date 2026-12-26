@@ -127,6 +127,16 @@ sealed class Glb
         nodes.Add(node);
     }
 
+    // A mesh that rides on another node, such as a weapon in a hand.
+    public void Child(int parent, string name, int mesh, Matrix4x4 m)
+    {
+        Node(name, mesh, m);
+        var node = nodes[parent]!.AsObject();
+        if (node["children"] is not JsonArray kids) node["children"] = kids = new JsonArray();
+        kids.Add(nodes.Count - 1);
+        childNodes.Add(nodes.Count - 1);
+    }
+
     private static JsonArray Matrix(Matrix4x4 m) =>
         new(m.M11, m.M12, m.M13, m.M14, m.M21, m.M22, m.M23, m.M24, m.M31, m.M32, m.M33, m.M34, m.M41, m.M42, m.M43, m.M44);
 

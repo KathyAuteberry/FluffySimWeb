@@ -34,7 +34,8 @@ static class FromDump
             foreach (var id in Ids(assets, "eobj")) eobjs.Add(id);
             if (assets.TryGetProperty("vfx", out var paths)) foreach (var p in paths.EnumerateArray()) effects.Add(p.GetString()!);
             foreach (var p in Vfx.Resolve(game, Ids(assets, "tether"), Ids(assets, "lockon"), Ids(assets, "groundVfx"), Ids(assets, "status"), Ids(assets, "action"))) effects.Add(p);
-            var origin = doc.RootElement.GetProperty("runs")[0].GetProperty("origin");
+            var origin = doc.RootElement.GetProperty("runs").EnumerateArray().Select(r => r.GetProperty("origin")).FirstOrDefault(o => o.GetArrayLength() == 3);
+            if (origin.ValueKind == JsonValueKind.Undefined) { Console.WriteLine($"{entry.GetProperty("id")}: no run started, so no arena"); continue; }
             foreach (var t in Ids(assets, "territory"))
                 arenas.TryAdd(t, (origin[0].GetSingle(), origin[2].GetSingle()));
         }

@@ -21,6 +21,8 @@ export class PacketClient {
   readonly signs = new Map<number, number>();
   talk: Talk | null = null;
   weather = { id: 0, since: 0 };
+  // Actor → when it began to slide over an icy floor.
+  readonly slides = new Map<number, number>();
   // Map-effect slot → its state bits (FluffySim's MapEffect: 4 hidden, anything else shown).
   readonly mapEffects = new Map<number, number>();
   mapVersion = 0;
@@ -46,7 +48,7 @@ export class PacketClient {
   }
   clock = 0;
 
-  reset(): void { this.tethers.clear(); this.lockons.clear(); this.signs.clear(); this.mapEffects.clear(); this.mapPlays.length = 0; this.turning.clear(); this.actions.clear(); this.fired.length = 0; this.played.length = 0; this.ground.length = 0; this.mapVersion++; this.talk = null; this.weather = { id: 0, since: 0 }; }
+  reset(): void { this.tethers.clear(); this.slides.clear(); this.lockons.clear(); this.signs.clear(); this.mapEffects.clear(); this.mapPlays.length = 0; this.turning.clear(); this.actions.clear(); this.fired.length = 0; this.played.length = 0; this.ground.length = 0; this.mapVersion++; this.talk = null; this.weather = { id: 0, since: 0 }; }
 
   // FluffySim's PacketActor: 1-8 are party seats in PartyRole order, 9 the receiving player,
   // anything above a spawned object's own id.
@@ -117,6 +119,7 @@ export class PacketClient {
       case 0x23: this.tethers.set(actor, { id: args[1] ?? 0, target: argActor || args[2] || 0 }); break;
       case 0x2F: this.tethers.delete(actor); break;
       case 0x22: this.lockons.set(actor, { id: args[0] ?? 0, until: this.clock + 6 }); break;
+      case 0xDF: this.slides.set(actor, this.clock); break;
       case 0xB7: this.ground.push({ id: args[0] ?? 0, x: dequantize(args[1]), y: dequantize(args[2]), z: dequantize(args[3]), key: ++this.groundKey }); break;
       case 0x197: this.played.push({ actor, timeline: args[0] ?? 0 }); break;
       case 0x1F6: {
