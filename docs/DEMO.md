@@ -10,6 +10,8 @@ cd ~/Projekty/KathyAuteberry/FluffySimWeb/web
 npm run build
 ```
 
+If it says the extractor or the list has changed, run what it names, then build again.
+
 The last line has to say `No game files in the build`. If the build finds any, it fails and deletes
 itself. It is about 116 MB, nearly all of it the .NET runtime and libraries.
 
@@ -22,8 +24,8 @@ cd ~/Projekty/KathyAuteberry/FluffySimWeb/web
 npx vite preview --host 127.0.0.1 --port 4173
 ```
 
-Open http://localhost:4173 here first. A browser that hasn't been there yet asks for your game files;
-after the extraction a run starts.
+Open http://localhost:4173 here first. A browser that hasn't been there yet asks which fight you want and for
+your game folder; after the extraction that fight starts.
 
 ## 3. Start the tunnel
 
@@ -39,11 +41,14 @@ After a few seconds it prints a line like
 ## Things to know
 
 - **Everyone needs their own game.** The page carries no Square Enix files. Each visitor picks their
-  own FINAL FANTASY XIV folder once, on a computer that has the game installed. The page reads the
-  models, effects, music and game text from it and keeps them in that browser. Nothing is uploaded.
-- **What it takes:** a few minutes, about 400 MB of disk and up to 3 GB of free memory, with the tab
-  kept in front. Later visits start straight away. After a new version of the extractor the page
-  asks for the folder again.
+  own FINAL FANTASY XIV folder, on a computer that has the game installed. The page reads the
+  models, effects, music and game text of the fight they start and keeps them in that browser. Nothing is
+  uploaded. Starting another fight later adds only what that one still lacks.
+- **What it takes:** about 3 minutes and 350 MB for the first fight on a fast computer, then 10 to 80 MB and up to a
+  minute for another one of the same instance, and one to two minutes for the first of another instance. All 108
+  fights in the menu take about 2.3 GB and an estimated quarter of an hour. Up to 3 GB of free memory, with the tab kept in front.
+  Later visits start straight away. After an update of the page only new or changed files are made; after a
+  patch of the game the old ones still work, and the page offers new ones.
 - **Browsers:** current Chrome, Edge, Vivaldi and other Chromium browsers, Firefox and Safari on a
   computer can all pick a folder. Only Chromium has been tried. Phones and tablets have no game folder to pick.
   Chromium browsers ask whether to "upload" the files; that is their word for letting a page read them.

@@ -1153,5 +1153,20 @@
     "caption": "The older Futures Rewritten scenarios stand on the right floor in every phase, not on the first phase's."
    }
   ]
+ },
+ {
+  "title": "Choosing which fights to extract",
+  "shots": [
+   {
+    "file": "shots/2026-12-27-005.webp",
+    "time": "2026-12-26T23:10:00.000Z",
+    "caption": "Starting a fight whose files your browser lacks now asks first, with the size and the time."
+   },
+   {
+    "file": "shots/2026-12-27-006.webp",
+    "time": "2026-12-26T23:10:00.000Z",
+    "caption": "A list shows which fights your browser has, adds more, and deletes the ones you don’t want."
+   }
+  ]
  }
 ]

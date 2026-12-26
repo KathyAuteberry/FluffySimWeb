@@ -94,23 +94,44 @@ The other fights: [FIGHTS.md](FIGHTS.md).
 
 ## Assets from the player's own install
 
-The page can extract its assets in the browser: "Extract from game folder…" picks the FINAL
-FANTASY XIV folder, and `tools/ExtractWeb` (the same extractor code, built for .NET WebAssembly)
-reads the sqpack files through a read-only Emscripten file system backed by `FileReaderSync`
-slices, so no archive is loaded whole. Output goes to Cache Storage (`fluffysim-assets`) and
-`public/asset-sw.js` serves it as `/assets/…`; where no service worker runs, `web/src/assets.ts`
-reads the cache directly. A full CT extraction takes 100 to 190 s and writes the same 5,752 files
-as the native extractor; character models differ in rounding only. It needs a few GB of free memory. Build it with `tools/sync-extract.sh`. The .NET runtime must be created
-at the worker's top level: created inside a message handler it never finishes starting.
-The extractor writes the game sheets too (`Sheets.cs`, only the columns the sim and the page look up),
-in development and in the browser alike.
+A built page has no game files at all (`web/ship.mjs`) and never asks the server for any. It lists every
+fight; starting one whose files this browser lacks asks to make just those out of the visitor's own game
+(`tools/ExtractWeb`, the same extractor code built for .NET WebAssembly). "Fights in this browser…" in the
+menu adds or deletes several.
 
-A built page has no game files at all (`web/ship.mjs`) and never asks the server for any: `start.ts`
-starts the simulator only when this browser holds a whole extraction, stamped with the extractor's
-build. It still ships the dump (`data/dump`): ids, a start position and stand-in party looks, no game
-text. Which pieces each map effect shows also comes from the install (`MapStates.cs`): the state bit
-picks one of the shared group's timelines, whose C104 entries show and hide pieces. The effects a
-change starts, and how long it fades, come from the same timelines (`mapplays.json`).
+- **Items.** The extractor makes one thing at a time (`Items.cs`): an arena, a boss, an effect, a texture, a
+  sound, or one of the parts all fights share (sheets, icons, action tables). An item always comes out the
+  same, whichever fight asked: a boss carries the animations of every fight it is in. So fights share items.
+- **The list.** `tools/extract.sh ""` writes `web/public/data/needs.json`: for each fight its items, and for each
+  item its size and a fingerprint of the files the reference extraction made. No version number is kept by
+  hand: whatever changes a file changes its fingerprint, and nothing else does. `ship.mjs` refuses a list
+  older than the extractor's source, a visitors' extractor older than that source, or one for other fights.
+- **What a browser holds** is in IndexedDB (`store.ts`): a record per item, written once all its files are in
+  Cache Storage (`fluffysim-files`), with the list's fingerprint, the list's code and the game version. An item
+  without a record doesn't count, so an extraction cut short goes on where it stopped.
+- **Comparing** (`plan.ts`, tested by `plan.test.mjs`): no record, or another fingerprint from other code, has to
+  be made before the fight starts. Another fingerprint from the same code means only the game was patched:
+  the page offers new files, and the old ones still work. The same when the visitor's own game is newer than
+  the files, which the page knows only while it can read the folder. When extractor and game change together,
+  the two can't be told apart and the changed files are asked for.
+- **A fight in progress** holds a lock (`fluffysim-run`) in every tab. Replacing or deleting files waits for it.
+- **The folder.** Every desktop browser can hand over a folder for one visit. Chrome and Edge can remember it
+  (File System Access), but refuse anything under Program Files, `~/.local/share` and macOS's Library, where
+  the game usually is. So the ordinary picker comes first and remembering is an extra. Firefox and Safari
+  have no such feature.
+- After a patch that adds effects, visitors get them only once the list is made again from that version.
+
+The sqpack files are read through a read-only Emscripten file system backed by `FileReaderSync` slices, so
+no archive is loaded whole. `public/asset-sw.js` serves the results as `/assets/…`; where no service worker
+runs, `web/src/assets.ts` reads the cache directly. Build the browser's extractor with
+`tools/sync-extract.sh`. The .NET runtime must be created at the worker's top level: created inside a
+message handler it never finishes starting.
+
+The build also ships the dump (`data/dump`): ids, a start position and stand-in party looks, no game text. The
+dump plays each fight with 41 seeds, because one seed missed things in 57 of the 141. Which pieces each map
+effect shows comes from the install (`MapStates.cs`): the state bit picks one of the shared group's timelines,
+whose C104 entries show and hide pieces. The effects a change starts, and how long it fades, come from the same
+timelines (`mapplays.json`).
 
 ## Next steps
 

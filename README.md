@@ -75,7 +75,7 @@ movement type (also in the menu, remembered). Space pause, Enter restart, Esc me
 - `sync-sim.sh` builds the WebAssembly sim into `web/public/_framework`: a Debug configuration
   (never Release), optimized and with the wasm debugger off, which makes it about 7× faster.
 - `extract.sh [filter]` dumps the scenarios matching the filter (FRU Crystallize Time by default,
-  `""` for all) and extracts what they use, game sheets included, into `web/public/assets`. The FRU arena alone is ~80 MB.
+  `""` for all, about half an hour) and extracts what they use, game sheets included, into `web/public/assets`. The FRU arena alone is ~80 MB.
 
 Paths: `FFXIV_SQPACK` overrides the game folder, `FLUFFYSIM_DIR` the FluffySim checkout.
 
@@ -88,8 +88,9 @@ committed, published or bundled.
   only: it refuses to start with `--host`.
 - **A build** (`npm run build`) has none of them. `web/ship.mjs` names what may go in, checks every
   file by content, and deletes the build if it finds game data; `vite preview` checks again before it
-  serves. `npm test` checks the check. The page then asks each visitor for their own game folder,
-  extracts in their browser and keeps the result there. See [docs/DEMO.md](docs/DEMO.md).
+  serves. `npm test` checks the check. The page then makes each fight's files from the visitor's own game
+  when they first start it, and keeps them in their browser. A build needs a full `tools/extract.sh ""`
+  and `tools/sync-extract.sh` first, for the list of what each fight needs. See [docs/DEMO.md](docs/DEMO.md).
 
 See [docs/ROADMAP.md](docs/ROADMAP.md) for status, known gaps and next steps.
 
