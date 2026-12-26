@@ -23,8 +23,8 @@ THREE.ShaderChunk.colorspace_fragment = `{
 // - strength mixes the streak over the sharp frame.
 export class ScreenPipeline {
   // UNVERIFIED: all matched to game footage of one arena. Saturation, contrast and gain stand in for
-  // the game's own colour grading, which is not extracted.
-  readonly look = { threshold: 1, knee: 0.3, bloom: 0.4, saturation: 1.25, contrast: 1.2, gain: 0.95 };
+  // the game's own colour grading, which is not extracted; spill is how much of what passes white pales it.
+  readonly look = { threshold: 1, knee: 0.3, bloom: 0.2, saturation: 1.05, contrast: 1.1, gain: 0.95, spill: 0.2 };
   private readonly scene = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
   private blurred: THREE.WebGLRenderTarget | null = null;
   private readonly mips = Array.from({ length: LEVELS }, () => new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false }));
@@ -80,15 +80,16 @@ export class ScreenPipeline {
       gl_FragColor = vec4(s / 16.0, 1.0);
     }`, THREE.AdditiveBlending);
 
-  private readonly outMaterial = pass({ tScene: { value: null }, tBloom: { value: null }, strength: { value: 0 }, grade: { value: new THREE.Vector3() } }, `
+  private readonly outMaterial = pass({ tScene: { value: null }, tBloom: { value: null }, strength: { value: 0 }, grade: { value: new THREE.Vector4() } }, `
     uniform sampler2D tScene, tBloom;
     uniform float strength;
-    uniform vec3 grade;
+    uniform vec4 grade;
     varying vec2 vUv;
     void main() {
       vec3 c = max(texture2D(tScene, vUv).rgb, 0.0) + strength * texture2D(tBloom, vUv).rgb;
       c = max(mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, grade.x), 0.0) * grade.z;
-      gl_FragColor = vec4(0.35 * pow(c / 0.35, vec3(grade.y)), 1.0);
+      c = 0.35 * pow(c / 0.35, vec3(grade.y));
+      gl_FragColor = vec4(c + grade.w * max(0.0, max(c.r, max(c.g, c.b)) - 1.0), 1.0);
     }`);
 
   private readonly quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.outMaterial);
@@ -137,7 +138,7 @@ export class ScreenPipeline {
     out.tScene.value = frame.texture;
     out.tBloom.value = this.mips[0].texture;
     out.strength.value = this.look.bloom;
-    out.grade.value.set(this.look.saturation, this.look.contrast, this.look.gain);
+    out.grade.value.set(this.look.saturation, this.look.contrast, this.look.gain, this.look.spill);
     this.draw(renderer, this.outMaterial, null);
   }
 

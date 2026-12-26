@@ -127,6 +127,7 @@ class Vec3Curve {
     return new THREE.Vector3(...v);
   }
   get empty(): boolean { return this.axes.every((a) => !a); }
+  get still(): boolean { return this.axes.every((a) => !a || a.keys.length === 1); }
   sample(frame: number, out: THREE.Vector3): THREE.Vector3 {
     return out.set(this.axes[0]?.value(frame) ?? this.fallback, this.axes[1]?.value(frame) ?? this.fallback, this.axes[2]?.value(frame) ?? this.fallback);
   }
@@ -450,7 +451,11 @@ class EffectDef {
         border: [omen && num(tc1, 'TBUT') === 2, omen && num(tc1, 'TBVT') === 2] as [boolean, boolean],
         colorToAlpha: num(tc1, 'bC2A') !== 0,
         uvSet: num(tc1, 'UvSN'),
-        uvSets: all<Tree>(p, 'UvSt').map((u) => ({ scale: new Vec3Curve(get(u, 'Scl'), 1), scroll: new Vec3Curve(get(u, 'Scr'), 0), rot: Curve.of(get(u, 'Rot')) ?? Curve.of(get(get<Tree>(u, 'Rot'), 'X')), turn: spreadOf(u, 'RotR') })),
+        uvSets: all<Tree>(p, 'UvSt').map((u) => ({ scale: new Vec3Curve(get(u, 'Scl'), 1), scroll: new Vec3Curve(get(u, 'Scr'), 0), rot: Curve.of(get(u, 'Rot')) ?? Curve.of(get(get<Tree>(u, 'Rot'), 'X')), turn: spreadOf(u, 'RotR') }))
+          // UNVERIFIED: a powder shows its whole picture unless its layout moves. 89 of them carry the double,
+          // half-shifted layout of a quarter ring with a whole glow, which it would cut in four (the pale
+          // faces of the Quicken and Slow clocks).
+          .map((u) => (num(p, 'PrVT') === Kind.Powder && u.scale.still && u.scroll.still ? { ...u, scale: new Vec3Curve(undefined, 1), scroll: new Vec3Curve(undefined, 0) } : u)),
         model: num(data, 'MdNo', num(data, 'MNO', -1)),
         width: Curve.of(get(data, 'Wd')),
         depthTest: num(p, 'DsDt', 1) !== 0,
