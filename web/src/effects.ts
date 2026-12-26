@@ -75,7 +75,7 @@ export class SceneEffects {
     }
     for (const a of snap.actors ?? []) {
       if (a.hidden) continue;
-      const worn = this.modelVfx(a.id);
+      const worn = this.visibility(a.id) > 0.5 ? this.modelVfx(a.id) : null;
       if (worn) this.keep(`model:${a.id}`, worn, this.actorAnchor(a.id, 0));
       for (const path of a.avfx ?? []) this.keep(`avfx:${a.id}:${path}`, path, this.actorAnchor(a.id, 0));
       for (const s of a.statuses) for (const path of this.vfx.statusLoopPaths(s.id)) this.keep(`status:${a.id}:${s.id}:${path}`, path, this.actorAnchor(a.id, 0));

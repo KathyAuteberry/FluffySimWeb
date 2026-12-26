@@ -821,6 +821,7 @@ export class SceneView {
     const group = buildOmen(shape);
     group.position.set(cast.x, cast.y + 0.05, cast.z);
     group.rotation.y = cast.rot;
+    group.visible = !played;
     this.scene.add(group);
     this.castOmens.set(a.id, { key, group });
   }
@@ -848,6 +849,7 @@ export class SceneView {
       const group = buildOmen(shape);
       group.position.set(v.x, v.y + 0.06, v.z);
       group.rotation.y = v.rot;
+      group.visible = !played;
       this.scene.add(group);
       this.vfxOmens.set(key, { key, group });
     }

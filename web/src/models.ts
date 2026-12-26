@@ -8,6 +8,9 @@ export interface ModelInstance { object: THREE.Object3D; clips: THREE.AnimationC
 export interface AnimFx { Time: number; Duration: number; Path: string }
 interface BnpcEntry { File: string | null; Scale: number; Type: number; Invisible?: boolean; Casts?: Record<string, string>; Skeleton?: string; CastFx?: Record<string, AnimFx[]>; Vfx?: string | null }
 
+// UNVERIFIED: what a variant names but a recording doesn't show, a bubble around Crystallize Time's dragon heads.
+const UNSEEN = new Set(['chara/monster/m0253/obj/body/b0001/vfx/eff/vm0002.avfx']);
+
 // A form a status turns an actor into is a model of its own, numbered this plus its Transformation row.
 export const FORM = 10_000_000;
 const PLAYER_SKELETON = 'c0801';
@@ -72,7 +75,7 @@ export class ModelLibrary {
   // ModelChara type 0 has no model at all: script helpers that retail never draws. A model variant
   // without a surface shows only the effect it carries.
   empty(bnpcBase: number): boolean { const e = this.manifest[bnpcBase]; return e?.Type === 0 || (!!e?.Vfx && !e.File); }
-  vfx(bnpcBase: number): string | null { return this.manifest[bnpcBase]?.Vfx ?? null; }
+  vfx(bnpcBase: number): string | null { const path = this.manifest[bnpcBase]?.Vfx; return path && !UNSEEN.has(path) ? path : null; }
 
   instance(bnpcBase: number): Promise<ModelInstance | null> {
     const entry = this.manifest[bnpcBase];
