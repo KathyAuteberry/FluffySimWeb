@@ -109,7 +109,8 @@ static class Materials
         var diffusePath = Find("_d.tex", "_base.tex")
                           ?? mtrl.Textures.FirstOrDefault(t => !new[] { "_n.tex", "_norm.tex", "_s.tex", "_m.tex", "_mask.tex", "_id.tex" }.Any(t.EndsWith) && !t.Contains("dummy") && !t.EndsWith("_e.tex"));
         var character = mtrl.Shader.StartsWith("character");
-        var indexPath = !character ? null : Find("_id.tex") is { } id && mtrl.Shader == "character.shpk" ? id : Find("_n.tex", "_norm.tex");
+        var idPath = character ? Find("_id.tex") : null;
+        var indexPath = !character ? null : idPath ?? Find("_n.tex", "_norm.tex");
         var useTable = character && mtrl.Table is not null && indexPath is not null;
 
         if (mtrl.Shader == "hair.shpk") return BakeHair(game, materialPath, Find("_norm.tex", "_n.tex"), Find("_mask.tex", "_m.tex"), maxTexture);
@@ -131,7 +132,7 @@ static class Materials
             {
                 var ix = index!.Value;
                 var px = Sample(ix, x * ix.W / w, y * ix.H / h);
-                var key = mtrl.Shader == "character.shpk" ? px.Z /* red, BGRA order */ : px.W;
+                var key = idPath is not null ? px.Z /* red, BGRA order */ : px.W;
                 var (row, glow) = Row(mtrl, key);
                 c = new Vector4(c.X * row.X + glow.X, c.Y * row.Y + glow.Y, c.Z * row.Z + glow.Z, c.W);
                 if (diffuse is null) c.W = 1;

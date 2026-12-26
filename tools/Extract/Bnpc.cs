@@ -102,10 +102,11 @@ static class Bnpc
     // each cast loop's timelines start ("_sp_<x>_1" and "_sp_<x>_2lp" → castFx[x]).
     private static void AddAnimations(GameData game, Glb glb, byte type, ushort model, Skeleton skeleton, int[] joints, Dictionary<string, List<Tmb.Fx>> castFx)
     {
-        var dir = $"chara/{Kind(type)}/{Prefix(type, model)}/animation/a0001/bt_common/resident";
-        var path = $"{dir}/{Kind(type)}.pap";
-        var file = game.GetFile(path) ?? game.GetFile(path = $"{dir}/idle.pap");
-        if (file is null) { Console.WriteLine($"  no animations at {path}"); return; }
+        // Some demihumans' set is an empty file. UNVERIFIED: those stand in their first special idle.
+        var dir = $"chara/{Kind(type)}/{Prefix(type, model)}/animation/a0001/bt_common";
+        var special = $"{dir}/idle_sp/idle_sp_1.pap";
+        var path = new[] { $"{dir}/resident/{Kind(type)}.pap", $"{dir}/resident/idle.pap", special }.FirstOrDefault(p => game.GetFile(p)?.Data.Length > 32);
+        if (path is null || game.GetFile(path) is not { } file) { Console.WriteLine($"  no animations in {dir}"); return; }
         Tagfile tf;
         try { tf = Pap.Havok(file.Data); }
         catch (Exception e) when (e is InvalidDataException or ArgumentException) { Console.WriteLine($"  no animations: {path}, {file.Data.Length} bytes: {e.Message}"); return; }
@@ -117,7 +118,13 @@ static class Bnpc
                     (castFx.TryGetValue(m.Groups[1].Value, out var l) ? l : castFx[m.Groups[1].Value] = []).Add(fx);
         foreach (var info in infos)
         {
-            try { glb.Animation(Pap.Sample(tf, info, skeleton), joints, skeleton); Console.WriteLine($"  anim {info.Name}"); }
+            try
+            {
+                var sampled = Pap.Sample(tf, info, skeleton);
+                if (path == special) sampled.Name += "_id0";
+                glb.Animation(sampled, joints, skeleton);
+                Console.WriteLine($"  anim {sampled.Name}");
+            }
             catch (Exception e) { Console.Error.WriteLine($"  anim {info.Name}: {e.Message}"); }
         }
     }
