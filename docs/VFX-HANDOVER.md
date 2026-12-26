@@ -254,22 +254,15 @@ combine flags `TCCT`/`TCAT`, `Data`) reads `web/public/assets/vfx/**/<name>.json
   the player who hugged the head and had followed them; in game it stays on the ground. Hit
   timelines still follow their target, with no evidence either way.
 - The light shaft at t≈28.9 is not the Rewind drop: it is `n4g2_b0_g02t0c`, a beam from the sky
-  onto the stacked group. In the game it lands as a narrow bright magenta pillar with a white core,
-  turning deep blue by t≈29.25. Its timeline starts emitters 9 and 10 only (the 32 m polyline, on
-  emitter 5, is never started). Emitter 9 hangs 40 m up turned over, and its light models (12–16)
-  draw the pillar: 16 magenta and 13 blue, both Screen with `snic001cc` as TC1 and a colour-to-alpha
-  glow on TC2. Ours builds them in the right place and size, but they barely show: the beam is visible only
-  against the sky above the arena's north rim. Two causes, neither settled:
-  - TC1's alpha averages 0.125, and our combine multiplies by it. VFXEditor names TCAT 1 "Max".
-    Nearly every TC1 in these effects carries TCAT 1, though, so read as Max everywhere it would
-    square off sprites. Read as Max only on light models with a mask, the beam came out lavender in
-    the viewer, but the fight looked no different.
-  - Over the bright arena floor a Screen blend adds almost nothing, while drawn additively the same
-    meshes show a white line down to the floor. Screen was tuned against the dragon heads' glow
-    (trxssq), so it was left alone.
-- Next, by size of the gap: the Maelstrom's ring and darkness; the stack beam
-  at t≈28.9 (see above); the clock tether's brightness; the Spell-in-Waiting marker's orange.
-- Joyless Dragonsong has no extracted effect; the fragment of fate needs a human model builder.
+  onto the stacked group. Since the bloom and the spreading of particles it stands at the right place and
+  time in the right colours, but dimmer, and without the game's white core at the start.
+- Next, by size of the gap: the Maelstrom's ring and darkness; the stack beam's
+  white core; the clock tether's brightness; the Spell-in-Waiting marker's orange.
+- Joyless Dragonsong has no extracted effect.
+- The dragon heads' variant names an effect (`m0253` `vm0002`) that draws a dark bubble round each head; the
+  recording shows none, so `models.ts` leaves it out (UNVERIFIED why the game does).
+- `TCCT` 1 read as "add to the colour" for models raised the error against the recording from 27.8 to 29.7 over
+  five moments; it stays a plain multiplication.
 
 **Rules:**
 - Debug only; jj with Conventional Commits; never push.

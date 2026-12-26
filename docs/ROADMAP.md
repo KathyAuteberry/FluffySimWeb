@@ -2,19 +2,22 @@
 
 ## Works today (FRU Crystallize Time)
 
+The other fights: [FIGHTS.md](FIGHTS.md).
+
 | Area | State |
 |---|---|
 | Simulation | FluffySim's own `Game`/`ScenarioSession` in WebAssembly; Mana strat clears with autopilot (seed 7, Succeeded at t≈80.6) |
 | Player | Any seat, drawn with that seat's job model; Standard or Legacy movement at 6 y/s; autopilot, pause, restart, seeds from an on-screen bar; anti-knockback (Arm's Length/Surecast), Rampart and the tank 40% cooldown on 1–3, resolved as FluffySim's UserActions does |
 | Frame rate | Crystallize Time's heaviest 33 s at 2580×1080 on the dev machine: 8.3 ms a frame typically, 1% above 15.1 ms (34 and 55 ms before the December 2026 work); with FFXIV running too, 9.2 and 15.4 ms, 0.5% of frames over the 16.6 ms that 60 fps allows. The fight is prepared while the page loads (about 15 s, 1.3 GB of memory); the first play then has 16 of 990 frames over that, the longest 29 ms. About 350 draw calls; the graphics card needs 3 ms. `tools/bench` measures it |
-| Asset dump | `tools/Dump` runs all 134 catalog scenarios headless (every strat clears) and lists the assets each one uses |
+| Asset dump | `tools/Dump` runs all 141 catalog scenarios headless (every strat clears) and lists the assets each one uses |
 | Arena | Real FRU geometry and textures from the territory's LGB/SGB layout. Shared groups follow the content director's map-effect slots (`ContentDirectorManagedSG` maps slot → layout instance), and each slot state shows the pieces a retail capture recorded for it (the P4 floor variant, one model per hourglass state); layers follow the sim's layer holds and their layer sets; a stand-in edge glow at the sim's boundary |
 | Bosses and NPCs | Usurper, Oracle, Gaia, drachen and the rest as skinned models with idle/death animations, the cast loop each cast bar names and each action's release animation |
-| Party | Female Miqo'te (c0801, with tail) per job in the job's top-level gear, idle and run animations |
+| Party | Female Miqo'te (c0801, with tail) per job in the job's top-level gear, weapon in hand; idle, run and knockback animations |
 | Telegraphs | Omens from the Action sheet's cast type and omen path (circle, cone, rect, donut, cross, charge) |
 | HUD | Party list with HP and real status icons, an enemy list with each boss's cast, a target bar, own statuses, banner, event log; a glowing red ring under the target |
 | Packets | The full multiplayer `GamePacket` stream reaches the page (seat ids resolved to party members); tethers, lock-ons, party signs (game icons, JP role labels) and map effects drawn from it |
-| Music | The phase's BGM, converted by FluffySim's own `ScdOgg`, following the sim's BGM calls; volume in the menu |
+| Music | The phase's BGM, converted by FluffySim's own `ScdOgg`, following the sim's BGM calls and looping between the file's own marks; volume in the menu |
+| Sound | The sounds that action, cast and effect timelines name (SCD, extracted by `Sounds.cs`), placed where they happen and played through Web Audio; volume in the menu |
 | Waymarks | Placed by the scenario, drawn with the game's waymark effects (letters face the camera, rising squares) |
 | Action effects | Each action's cast glow (ActionCastVFX) and the VFX entries of its cast, release and hit timelines (TMB C012), read by `tools/Extract/Tmb.cs` for the bosses' skeletons |
 | Started animations | Timelines a scenario starts by itself (actor control 0x197) play their effects, and their fades hide and show the actor (`vfx/played.json`, from the dump's timeline ids) |
@@ -64,12 +67,12 @@
   compute from the colour parameters; highlights aren't drawn. Face paint is hidden, and the
   eye-socket occlusion darkens by its alpha at 0.6 (UNVERIFIED). Characters are lit by a warm
   fill, a sun and a light that follows the camera, tuned by eye (UNVERIFIED).
-- **Humans.** Weapons missing; physics bones (skirts, capes, tail) stay in bind pose; gear with no
+- **Humans.** Physics bones (skirts, capes, tail) stay in bind pose; gear with no
   Miqo'te model borrows the nearest ancestor race's (c0201, then c0101), deformed by human.pbd;
   gear attributes that hide overlapped body parts aren't applied.
-- **Animation.** Party members have only idle/run/death; no knockback or jump motion.
+- **Animation.** Party members have no death clip, no jump and no action animations (the bots use no actions).
 - **Sheets** come from FluffySim's pinned xivapi download, not the local install.
-- **Sound effects** not played; music loops the whole track (SCD loop points not used).
+- **Sound effects.** Only a sound file's first entry is extracted, and six files with an unknown codec are skipped. Loudness against the music is by ear of the numbers, not compared with the game (UNVERIFIED).
 - **Movement feel.** Standard's backpedal speed (40% of run) and keyboard turn rate (180°/s) are
   UNVERIFIED; Standard's optional camera snap-behind isn't modelled; the camera can't be turned
   from the keyboard yet.
@@ -80,8 +83,9 @@
   pieces map effects switch, and the sim itself.
 - **Sim cost.** The .NET sim runs interpreted. Ahead-of-time compilation needs the `wasm-tools`
   workload (`sudo dotnet workload install wasm-tools`, then `RunAOTCompilation` in
-  `FluffySim.Web.Sim.csproj`); untried. Moving the sim to a worker would also take its spikes off
-  the drawing thread.
+  `FluffySim.Web.Sim.csproj`); untried. `?simworker` runs the sim in a worker, off the
+  drawing thread; 16 runs gave the same snapshots as in the page (`tools/bench/same.mjs`). It is not the
+  default: how it feels to play was not measured.
 - **Dump coverage.** It records what the sim tells the client. What the client derives on its own
   (an action's animation timeline and its VFX, a status's loop VFX, ModelChara files) has to be
   resolved from sheets by the extractor; only BNpc models, party jobs, the arena and icons are so far.
@@ -114,13 +118,12 @@ change starts, and how long it fades, come from the same timelines (`mapplays.js
 2. **VFX.** Layout VFX (hourglasses) from the SGBs; check the runtime's guesses against the game
    side by side.
    **Fragment of Fate:** BNpcBase 9020 has no model (ModelChara 480 is type 0), so its crystal is an
-   effect still to find; the figures inside are 17844, a human NPC (ModelChara 2720 type 1,
-   BNpcCustomize 875, NpcEquip 1834), which needs the human builder of step 4.
-3. **Animations.** Party action animations; SGB timelines for map-effect states.
+   effect still to find; the figures inside (17844) are built, as people from their sheet rows.
+3. **Animations.** SGB timelines for map-effect states.
 4. **Appearance from packets.** NPC spawn packets already carry `NpcAppearance` (customize +
    equipment). Build humans in the page from per-part GLBs keyed by race/slot/model, so a real
    player's look can be drawn instead of the job stand-in.
-5. **Audio.** Sound effects (action and VFX SCDs) through Web Audio; BGM loop points.
+5. **Audio.** The other entries of a sound file; the player's own actions.
 
 ## Web ↔ game multiplayer
 
