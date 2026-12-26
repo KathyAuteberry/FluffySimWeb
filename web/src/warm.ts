@@ -51,6 +51,7 @@ export class Warmer {
     for (const id of assets.tether ?? []) add(this.vfx.tetherPath(id));
     for (const id of assets.lockon ?? []) add(this.vfx.lockonPath(id));
     for (const id of assets.groundVfx ?? []) add(this.vfx.groundPath(id));
+    for (const base of bases) add(this.models.vfx(base));
     if (assets.eobj?.length) {
       const placed = await (await fetch(`${import.meta.env.BASE_URL}assets/eobj.json`)).json().catch(() => ({})) as Record<string, { path: string }[]>;
       for (const id of assets.eobj) for (const e of placed[id] ?? []) add(e.path);

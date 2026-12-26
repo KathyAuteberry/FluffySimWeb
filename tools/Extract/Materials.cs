@@ -56,7 +56,25 @@ static class Materials
         byte[]? second = null;
         if (constants?.ContainsKey("layers") == true && mtrl.Textures.Where(t => t.EndsWith("_d.tex")).Skip(1).FirstOrDefault() is { } d && Texture(game, d, maxTexture) is { } t2)
             second = Png.FromBgra(t2.Bgra, t2.W, t2.H);
+        // crystal.shpk (ice, mirrors) shows a cube picture of its surroundings, in the colour of its
+        // emissive constant. Written as the six faces below each other: +X, -X, +Y, -Y, +Z, -Z.
+        if (mtrl.Shader == "crystal.shpk" && mtrl.Textures.FirstOrDefault(t => t.EndsWith("_e.tex")) is { } env && Cube(game, env) is { } faces)
+            second = Png.FromBgra(faces.Bgra, faces.W, faces.H);
         return BakeTextures(game, materialPath, mtrl, maxTexture) with { Shader = mtrl.Shader, Constants = constants, Mask = mask, Second = second };
+    }
+
+    private static (byte[] Bgra, int W, int H)? Cube(GameData game, string path)
+    {
+        try
+        {
+            if (game.GetFile<TexFile>(path) is not { } file || !file.Header.Type.HasFlag(TexFile.Attribute.TextureTypeCube)) return null;
+            int size = file.Header.Width, bytes = size * size * 4;
+            var all = new byte[bytes * 6];
+            for (var face = 0; face < 6; face++)
+                file.TextureBuffer.Filter(0, face, TexFile.TextureFormat.B8G8R8A8).RawData.AsSpan(0, bytes).CopyTo(all.AsSpan(face * bytes));
+            return (all, size, size * 6);
+        }
+        catch (Exception e) { Console.Error.WriteLine($"  cube {path}: {e.Message}"); return null; }
     }
 
     private static float Coverage(byte[] bgra)
@@ -89,7 +107,7 @@ static class Materials
     {
         string? Find(params string[] suffixes) => mtrl.Textures.FirstOrDefault(t => suffixes.Any(t.EndsWith));
         var diffusePath = Find("_d.tex", "_base.tex")
-                          ?? mtrl.Textures.FirstOrDefault(t => !new[] { "_n.tex", "_norm.tex", "_s.tex", "_m.tex", "_mask.tex", "_id.tex" }.Any(t.EndsWith) && !t.Contains("dummy"));
+                          ?? mtrl.Textures.FirstOrDefault(t => !new[] { "_n.tex", "_norm.tex", "_s.tex", "_m.tex", "_mask.tex", "_id.tex" }.Any(t.EndsWith) && !t.Contains("dummy") && !t.EndsWith("_e.tex"));
         var character = mtrl.Shader.StartsWith("character");
         var indexPath = !character ? null : Find("_id.tex") is { } id && mtrl.Shader == "character.shpk" ? id : Find("_n.tex", "_norm.tex");
         var useTable = character && mtrl.Table is not null && indexPath is not null;

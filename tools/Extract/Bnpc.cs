@@ -29,6 +29,12 @@ static class Bnpc
             if (skl is not null) Eid.Add(game, opts.Out, skl);
             var paths = ModelPaths(mc.Type, mc.Model, mc.Base);
             if (paths.Count == 0) { Console.WriteLine($"bnpc {id}: ModelChara {bnpc.ModelChara.RowId} type {mc.Type} not supported"); manifest[id.ToString()] = new(null, bnpc.Scale, mc.Type, Skeleton: skl); continue; }
+            // UNVERIFIED for demihumans: the body piece's variant stands for the whole.
+            var folder = paths[0][..paths[0].IndexOf("/model/", StringComparison.Ordinal)];
+            var look = Imc.Read(game, folder, mc.Variant, mc.Type == 2 ? 1 : 0);
+            var worn = look is { } l0 ? Imc.Effect(game, folder, l0.Vfx, mc.Type == 3 ? 'm' : 'e') : null;
+            if (worn is not null) effects.Add(worn);
+            if (mc.Type == 3 && look is { Material: 0 }) { manifest[id.ToString()] = new(null, bnpc.Scale, mc.Type, Skeleton: skl, Vfx: worn); Console.WriteLine($"bnpc {id}: no surface, effect {worn}"); continue; }
             var glb = new Glb();
             var textures = new Dictionary<string, byte[]?>();
             var meshes = 0;
@@ -36,14 +42,14 @@ static class Bnpc
             var bones = skeleton?.Names.Select((n, i) => (n, i)).GroupBy(x => x.n).ToDictionary(g => g.Key, g => g.First().i);
             var skin = skeleton is null ? ((int, int[])?)null : glb.Skeleton(skeleton);
             foreach (var path in paths)
-                if (MeshExport.Build(game, glb, path, mc.Variant, textures, opts.MaxTexture, bones) is { } mesh) { glb.Node(Path.GetFileNameWithoutExtension(path), mesh, Matrix4x4.Identity, skin?.Item1); meshes++; }
+                if (MeshExport.Build(game, glb, path, look?.Material ?? mc.Variant, textures, opts.MaxTexture, bones) is { } mesh) { glb.Node(Path.GetFileNameWithoutExtension(path), mesh, Matrix4x4.Identity, skin?.Item1); meshes++; }
             var casts = new Dictionary<string, string>();
             var castFx = new Dictionary<string, List<Tmb.Fx>>();
             if (skeleton is not null && skin is { } sk) { AddAnimations(game, glb, mc.Type, mc.Model, skeleton, sk.Item2, castFx); AddActionAnimations(game, glb, mc.Type, mc.Model, skeleton, sk.Item2, opts.Actions, casts); }
             if (meshes == 0) { Console.WriteLine($"bnpc {id}: no model at {paths[0]}"); manifest[id.ToString()] = new(null, bnpc.Scale, mc.Type, Skeleton: skl); continue; }
             var file = $"{id}.glb";
             glb.Save(Path.Combine(dir, file));
-            manifest[id.ToString()] = new(file, bnpc.Scale, mc.Type, Casts: casts.Count > 0 ? casts : null, Skeleton: skl, CastFx: castFx.Count > 0 ? castFx : null);
+            manifest[id.ToString()] = new(file, bnpc.Scale, mc.Type, Casts: casts.Count > 0 ? casts : null, Skeleton: skl, CastFx: castFx.Count > 0 ? castFx : null, Vfx: worn);
             foreach (var fx in castFx.Values.SelectMany(l => l)) effects.Add(fx.Path);
             Console.WriteLine($"bnpc {id}: {paths[0]} v{mc.Variant} scale {bnpc.Scale} → {file}");
         }
@@ -117,7 +123,7 @@ static class Bnpc
         }
     }
 
-    public sealed record Entry(string? File, float Scale, byte Type, bool Invisible = false, Dictionary<string, string>? Casts = null, string? Skeleton = null, Dictionary<string, List<Tmb.Fx>>? CastFx = null);
+    public sealed record Entry(string? File, float Scale, byte Type, bool Invisible = false, Dictionary<string, string>? Casts = null, string? Skeleton = null, Dictionary<string, List<Tmb.Fx>>? CastFx = null, string? Vfx = null);
 
     private static List<string> ModelPaths(byte type, ushort model, byte @base) => type switch
     {

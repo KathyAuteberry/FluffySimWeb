@@ -20,6 +20,7 @@ export class PacketClient {
   // Party signs: Marker sheet row - 1 (FluffySim's Sign) → the marked object.
   readonly signs = new Map<number, number>();
   talk: Talk | null = null;
+  weather = { id: 0, since: 0 };
   // Map-effect slot → its state bits (FluffySim's MapEffect: 4 hidden, anything else shown).
   readonly mapEffects = new Map<number, number>();
   mapVersion = 0;
@@ -45,7 +46,7 @@ export class PacketClient {
   }
   clock = 0;
 
-  reset(): void { this.tethers.clear(); this.lockons.clear(); this.signs.clear(); this.mapEffects.clear(); this.mapPlays.length = 0; this.turning.clear(); this.actions.clear(); this.fired.length = 0; this.played.length = 0; this.ground.length = 0; this.mapVersion++; this.talk = null; }
+  reset(): void { this.tethers.clear(); this.lockons.clear(); this.signs.clear(); this.mapEffects.clear(); this.mapPlays.length = 0; this.turning.clear(); this.actions.clear(); this.fired.length = 0; this.played.length = 0; this.ground.length = 0; this.mapVersion++; this.talk = null; this.weather = { id: 0, since: 0 }; }
 
   // FluffySim's PacketActor: 1-8 are party seats in PartyRole order, 9 the receiving player,
   // anything above a spawned object's own id.
@@ -92,6 +93,7 @@ export class PacketClient {
           this.turning.set(p.Index as number, { state: (p.PacketFlags as number) & 0xFFFF, at: clock + this.fadeSeconds(p.Index as number, (p.PacketFlags as number) >>> 16) / 2 });
           this.turn(clock);
           break;
+        case 'weather': if (this.weather.id !== p.WeatherId) this.weather = { id: p.WeatherId as number, since: clock }; break;
         case 'battleTalk': this.talk = { text: `Battle talk #${p.TextId}`, until: clock + (p.DurationMs as number) / 1000 }; break;
         case 'npcYell': this.talk = { text: `Yell #${p.YellId}`, until: clock + 4 }; break;
       }

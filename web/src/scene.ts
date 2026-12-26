@@ -102,6 +102,16 @@ class ActorAnimation {
   }
 }
 
+// The light an arena has besides its spotlights. UNVERIFIED: the game takes it from the weather's
+// environment set, which is not read. Futures Rewritten's P4 is read off one recording; P2's only
+// keeps the ice outside its one spotlight from being black.
+interface Fill { sky: number; ground: number; strength: number }
+const FILL: Fill = { sky: 0xbfd4ff, ground: 0x202030, strength: 0.16 };
+const FILLS: Record<string, Fill> = {
+  '1238 P2': { sky: 0xbfd4ff, ground: 0x202030, strength: 1 },
+  '1238 P4': { sky: 0x1878d8, ground: 0x1878d8, strength: 1.6 },
+};
+
 type MapPlay = PacketClient['mapPlays'][number];
 interface ArenaState { phase: string | undefined; layers: Map<number, boolean>; mapEffects: Map<number, number> | 'any'; }
 
@@ -133,7 +143,10 @@ export class SceneView {
   }, (id) => {
     const b = this.lastActors.get(id)?.bnpcBase;
     return b ? this.models.scale(b) : 1;
-  }, (id, point, out) => this.bindPoint(id, point, out));
+  }, (id, point, out) => this.bindPoint(id, point, out), (id) => {
+    const b = this.lastActors.get(id)?.bnpcBase;
+    return b ? this.models.vfx(b) : null;
+  });
   private marks: Waymark[] = [];
   private arena: THREE.Object3D | null = null;
   private scenery: THREE.Object3D[] = [];
@@ -357,9 +370,8 @@ export class SceneView {
   // content director's map effects switch piece by piece.
   setArenaState(phase: string | undefined, layers: [number, boolean][], mapEffects: ArenaState['mapEffects'], version: number): void {
     const key = `${phase}|${JSON.stringify(layers)}|${version}`;
-    // UNVERIFIED: Crystallize Time's floor sits in a teal gloom; read off one recording.
-    if (phase === 'P4') { this.arenaFill.color.setHex(0x1878d8); this.arenaFill.groundColor.setHex(0x1878d8); this.arenaFill.intensity = 1.6; }
-    else { this.arenaFill.color.setHex(0xbfd4ff); this.arenaFill.groundColor.setHex(0x202030); this.arenaFill.intensity = 0.16; }
+    const fill = FILLS[`${this.arenaTerritory} ${phase}`] ?? FILL;
+    this.arenaFill.color.setHex(fill.sky); this.arenaFill.groundColor.setHex(fill.ground); this.arenaFill.intensity = fill.strength;
     if (key === this.arenaState) return;
     this.arenaState = key;
     this.shownState = { phase, layers: new Map(layers), mapEffects };
@@ -564,7 +576,7 @@ export class SceneView {
     const live = new Set<number>();
     const dt = Math.min(this.clock.getDelta(), 0.1) * (snap.paused ? 0 : 1);
     scrollMasks(dt);
-    if (snap.t !== undefined) tintSkies(snap.t);
+    tintSkies(client?.weather.id === PULSING_WEATHER ? client.clock - client.weather.since : null);
     for (const a of snap.actors ?? []) {
       live.add(a.id);
       this.lastActors.set(a.id, a);
@@ -960,19 +972,17 @@ function scrollMasks(dt: number): void {
   for (const s of scrolling) { s.texture.offset.x = (s.texture.offset.x + s.u * dt) % 1; s.texture.offset.y = (s.texture.offset.y + s.v * dt) % 1; }
 }
 
-// The space dome's grey clouds take a colour that steps round the hue circle every 2 s, flaring
-// and fading within each step: cyan from 3.1 s into the scenario, then blue, magenta, red, yellow,
-// green. UNVERIFIED: read off one recording of Crystallize Time; what drives it in the game (the
-// weather's environment set, most likely) is not extracted.
+// The space dome (n4gw_…_spa) of Futures Rewritten: its grey clouds pulse every two seconds through six
+// hues while the weather is 106, in Ultimate Relativity and Crystallize Time, and rest dark blue
+// otherwise. UNVERIFIED: read off a recording of Crystallize Time against the sim's clock; what drives
+// it in the game (the weather's environment set, most likely) is not extracted.
+const PULSING_WEATHER = 106;
 const skies: THREE.MeshBasicMaterial[] = [];
-// Crystallize Time's sky pulses every two seconds through six hues, fading between pulses, and
-// rests dark blue before and after. Read off a retail recording against the sim's clock.
 const SKY_HUES = [127, 200, 240, 288, 348, 47];
-function tintSkies(t: number): void {
-  const k = Math.floor((t - 1.75) / 2);
-  const resting = k < 0 || t > 63.5;
+function tintSkies(since: number | null): void {
+  const t = (since ?? 0) - 0.83, k = Math.floor(t / 2), resting = since === null || k < 0;
   const hue = resting ? 236 : SKY_HUES[k % SKY_HUES.length];
-  const fade = resting ? 0.12 : 0.4 * Math.exp(-0.9 * (t - 1.75 - 2 * k));
+  const fade = resting ? 0.12 : 0.4 * Math.exp(-0.9 * (t - 2 * k));
   for (const sky of skies) sky.color.setHSL(hue / 360, 1, 0.5).multiplyScalar(fade);
 }
 
@@ -1000,6 +1010,32 @@ diffuseColor *= mix(layer0, layer1, vSecond.z);`)
       .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\ntotalEmissiveRadiance += layerGlow * diffuseColor.rgb;');
   };
   material.customProgramCacheKey = () => 'layers';
+}
+
+// crystal.shpk's surroundings, seen in the surface: six faces below each other in one picture.
+// UNVERIFIED: added at the full emissive colour.
+function drawReflection(material: THREE.MeshStandardMaterial, tint: number[]): void {
+  const faces = material.aoMap!;
+  faces.colorSpace = THREE.SRGBColorSpace;
+  faces.wrapS = faces.wrapT = THREE.ClampToEdgeWrapping;
+  material.aoMap = null;
+  const uniforms = { second: { value: faces }, reflectTint: { value: new THREE.Color(...rgb(tint)) } };
+  material.userData.layerUniforms = uniforms;
+  material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, uniforms);
+    shader.fragmentShader = `uniform sampler2D second;\nuniform vec3 reflectTint;
+vec3 surroundings(vec3 d) {
+  vec3 a = abs(d); vec2 at; float face;
+  if (a.x >= a.y && a.x >= a.z) { face = d.x > 0.0 ? 0.0 : 1.0; at = vec2(d.x > 0.0 ? -d.z : d.z, -d.y) / a.x; }
+  else if (a.y >= a.z) { face = d.y > 0.0 ? 2.0 : 3.0; at = vec2(d.x, d.y > 0.0 ? d.z : -d.z) / a.y; }
+  else { face = d.z > 0.0 ? 4.0 : 5.0; at = vec2(d.z > 0.0 ? d.x : -d.x, -d.y) / a.z; }
+  return texture2D(second, vec2(at.x * 0.5 + 0.5, (face + clamp(at.y * 0.5 + 0.5, 0.01, 0.99)) / 6.0), -4.0).rgb;
+}
+${shader.fragmentShader}`
+      .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
+totalEmissiveRadiance += reflectTint * surroundings(inverseTransformDirection(reflect(-normalize(vViewPosition), normal), viewMatrix));`);
+  };
+  material.customProgramCacheKey = () => 'crystal';
 }
 
 function shadeAsGame(material: THREE.Material): THREE.Material {
@@ -1047,12 +1083,13 @@ function shadeAsGame(material: THREE.Material): THREE.Material {
       color: glow.multiplyScalar(1 / Math.max(1, glow.r, glow.g, glow.b)),
     });
     sky.userData = material.userData;
-    skies.push(sky);
+    if (/_spa\d/.test(material.name)) skies.push(sky);
     material.dispose();
     return sky;
   }
   // bg.shpk's emissive colour glows only through its mask (the extractor writes it as the
   // emissive map): unmasked, the floors came out far brighter and greener than retail.
+  if (data.shader === 'crystal.shpk' && material.aoMap && data.emissive) drawReflection(material, data.emissive);
   if (data.layers && material.map) drawLayers(material, data);
   else if (data.diffuse) material.color.multiply(new THREE.Color(...rgb(data.diffuse)));
   if (material.emissiveMap && data.emissive) {

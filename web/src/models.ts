@@ -6,7 +6,7 @@ import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js
 export interface ModelInstance { object: THREE.Object3D; clips: THREE.AnimationClip[]; }
 
 export interface AnimFx { Time: number; Duration: number; Path: string }
-interface BnpcEntry { File: string | null; Scale: number; Type: number; Invisible?: boolean; Casts?: Record<string, string>; Skeleton?: string; CastFx?: Record<string, AnimFx[]> }
+interface BnpcEntry { File: string | null; Scale: number; Type: number; Invisible?: boolean; Casts?: Record<string, string>; Skeleton?: string; CastFx?: Record<string, AnimFx[]>; Vfx?: string | null }
 
 const PLAYER_SKELETON = 'c0801';
 
@@ -64,8 +64,10 @@ export class ModelLibrary {
 
   invisible(bnpcBase: number): boolean { return !!this.manifest[bnpcBase]?.Invisible; }
 
-  // ModelChara type 0 has no model at all: script helpers that retail never draws.
-  empty(bnpcBase: number): boolean { return this.manifest[bnpcBase]?.Type === 0; }
+  // ModelChara type 0 has no model at all: script helpers that retail never draws. A model variant
+  // without a surface shows only the effect it carries.
+  empty(bnpcBase: number): boolean { const e = this.manifest[bnpcBase]; return e?.Type === 0 || (!!e?.Vfx && !e.File); }
+  vfx(bnpcBase: number): string | null { return this.manifest[bnpcBase]?.Vfx ?? null; }
 
   instance(bnpcBase: number): Promise<ModelInstance | null> {
     const entry = this.manifest[bnpcBase];
