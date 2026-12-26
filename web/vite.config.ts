@@ -11,5 +11,6 @@ export default defineConfig({
   // `vite preview --host` for other computers on the home network.
   preview: { port: 4173, allowedHosts: ['.trycloudflare.com', '.lan'] },
   build: { target: 'es2022', assetsInlineLimit: 0, copyPublicDir: false },
+  worker: { format: 'es' },
   plugins: [shipPlugin(import.meta.dirname)],
 });

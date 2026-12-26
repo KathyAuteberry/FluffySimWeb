@@ -60,7 +60,7 @@ async function boot(): Promise<void> {
     if (!OWN_FILES_ONLY) await initAssets(await registerAssetWorker());
     void showExtracted();
     const [loaded] = await Promise.all([Sim.load((t) => (status.textContent = t)), loadGameData(), models.load(), music.load()]);
-    catalog = loaded.catalog();
+    catalog = await loaded.catalog();
     await rehearse(loaded);
     sim = loaded;
     fillMenus();
@@ -152,7 +152,7 @@ async function start(): Promise<void> {
   status.textContent = 'Ready.';
   hud.clearLog();
   client.reset();
-  const error = sim.start(scenarioSelect.value, Number(stratSelect.value || 0), Number(seedInput.value) | 0, Number(roleSelect.value), autopilot.checked);
+  const error = await sim.start(scenarioSelect.value, Number(stratSelect.value || 0), Number(seedInput.value) | 0, Number(roleSelect.value), autopilot.checked);
   if (error) { hud.addLog(`Start failed: ${error}`); return; }
   paused = false;
   $('tb-pause').classList.remove('on');
@@ -194,18 +194,18 @@ $('tb-menu').addEventListener('click', () => menu.classList.toggle('hidden'));
 $('tb-pause').addEventListener('click', () => togglePause());
 $('tb-restart').addEventListener('click', () => void start());
 const ACTIONS: Record<string, string> = { Digit1: 'antikb', Digit2: 'rampart', Digit3: 'forty' };
-for (const kind of Object.values(ACTIONS)) $(`tb-${kind}`).addEventListener('click', () => useAction(kind));
+for (const kind of Object.values(ACTIONS)) $(`tb-${kind}`).addEventListener('click', () => void useAction(kind));
 window.addEventListener('keydown', (e) => {
   if ((e.target as HTMLElement).tagName === 'INPUT' || (e.target as HTMLElement).tagName === 'SELECT') return;
   if (e.code === 'Escape' && !targeting.clear()) menu.classList.toggle('hidden');
   if (e.code === 'Tab') { targeting.cycle(); e.preventDefault(); }
   if (e.code === 'Space') { togglePause(); e.preventDefault(); }
   if (e.code === 'Enter') void start();
-  if (ACTIONS[e.code] && !e.repeat) useAction(ACTIONS[e.code]);
+  if (ACTIONS[e.code] && !e.repeat) void useAction(ACTIONS[e.code]);
 });
 
-function useAction(kind: string): void {
-  const result = sim?.useAction(kind);
+async function useAction(kind: string): Promise<void> {
+  const result = await sim?.useAction(kind);
   if (result) hud.addLog(`You use ${result}.`);
 }
 
@@ -231,6 +231,8 @@ function loop(now: number): void {
     const mine = last?.actors?.find((a) => a.player);
     const move = controls.movement(dt, mine && !autopilot.checked ? mine.rot : NaN);
     last = sim.frame(dt, move.x, move.z, move.facing);
+  }
+  if (last) {
     const t0 = performance.now();
     if (last.actors) client.setParty(last.actors);
     if (last.packets) { client.apply(last.packets, last.clock); packetLog.push(...last.packets); if (packetLog.length > 2000) packetLog.splice(0, packetLog.length - 2000); }
@@ -272,7 +274,7 @@ setInterval(() => {
   while (left > 0) {
     const step = Math.min(0.1, left);
     last = sim.frame(step, 0, 0, NaN);
-    if (last.packets) client.apply(last.packets, last.clock);
+    if (last?.packets) client.apply(last.packets, last.clock);
     left -= step;
   }
 }, 250);
@@ -302,15 +304,15 @@ function mpResult(error: string): void {
   renderMp();
 }
 
-$('mp-host').addEventListener('click', () => {
+$('mp-host').addEventListener('click', async () => {
   if (!sim || !mpRelay.value.trim()) return;
   mpRemember();
-  mpResult(sim.mpHost(mpRelay.value.trim(), mpName.value.trim() || 'Web player'));
+  mpResult(await sim.mpHost(mpRelay.value.trim(), mpName.value.trim() || 'Web player'));
 });
-$('mp-join').addEventListener('click', () => {
+$('mp-join').addEventListener('click', async () => {
   if (!sim || !mpRelay.value.trim() || !mpCode.value.trim()) return;
   mpRemember();
-  mpResult(sim.mpJoin(mpRelay.value.trim(), mpCode.value.trim().toUpperCase(), mpName.value.trim() || 'Web player'));
+  mpResult(await sim.mpJoin(mpRelay.value.trim(), mpCode.value.trim().toUpperCase(), mpName.value.trim() || 'Web player'));
 });
 $('mp-leave').addEventListener('click', () => { sim?.mpLeave(); renderMp(); });
 roleSelect.addEventListener('change', () => { if (sim?.mpState().inSession) sim.mpClaim(Number(roleSelect.value)); });

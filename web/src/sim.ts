@@ -1,6 +1,6 @@
 import { PacketClient } from './client';
 import { omenPath } from './effects';
-import { relayImports } from './relay';
+import { startRuntime, type HostExports, type SimReply, type SimRequest } from './sim-host';
 import type { CatalogEntry, Snapshot } from './types';
 
 // The sheets DataminingGameData reads; tools/Extract writes them from the game install.
@@ -13,73 +13,56 @@ const SHEETS = [
 // The longest step the sim takes.
 const REHEARSAL_STEP = 0.1;
 
-interface HostExports {
-  AddSheet(name: string, csv: string): void;
-  Boot(): void;
-  Catalog(): string;
-  Start(id: string, strat: number, seed: number, role: number, botControlsPlayer: boolean): string;
-  Stop(): void;
-  SetPaused(paused: boolean): void;
-  SetBotControl(enabled: boolean): void;
-  UseAction(kind: string): string;
-  Frame(dt: number, moveX: number, moveZ: number, facing: number): string;
-  MpHost(relayUrl: string, name: string): string;
-  MpJoin(relayUrl: string, code: string, name: string): string;
-  MpLeave(): void;
-  MpClaim(role: number): void;
-  MpState(): string;
-  SetVerbose(verbose: boolean): void;
-}
-
 export interface MpMember { name: string; host: boolean; me: boolean; role?: string }
 export interface MpState {
   inSession: boolean; isHost: boolean; connected: boolean; reconnecting: boolean; code: string | null;
   error: string | null; waitingOn: string | null; waitingForHost: boolean; myRole?: string; members: MpMember[];
 }
 
-export class Sim {
-  private constructor(private readonly host: HostExports) {}
+// In the page a call answers at once, from a worker later.
+type Soon<T> = T | Promise<T>;
 
+export abstract class Sim {
+  protected abstract call(name: keyof HostExports, ...args: unknown[]): Soon<any>;
+
+  // Takes the sim `dt` seconds on. From a worker the answer comes a frame later: this returns the
+  // newest state there is, and never the same packets twice.
+  abstract frame(dt: number, moveX: number, moveZ: number, facing: number): Snapshot | null;
+
+  abstract mpState(): MpState;
+
+  // ?simworker runs the sim in a worker.
   static async load(progress: (text: string) => void): Promise<Sim> {
     progress('Loading .NET runtime…');
-    const frameworkUrl = `${import.meta.env.BASE_URL}_framework/dotnet.js`;
-    // Imported outside Vite's module graph: _framework is a static public folder, and Vite's dev
-    // server refuses to transform public files that are imported as modules.
-    const importStatic = new Function('url', 'return import(url)') as (url: string) => Promise<{ dotnet: any }>;
-    const { dotnet } = await importStatic(new URL(frameworkUrl, location.href).href);
-    const runtime = await dotnet.withApplicationArguments().create();
-    let exports: any;
-    runtime.setModuleImports('relay', relayImports(() => exports.FluffySim.Web.Host.WebRelay));
-    exports = await runtime.getAssemblyExports('FluffySim.Web.Sim');
-    const host = exports.FluffySim.Web.Host.SimHost as HostExports;
+    const params = new URLSearchParams(location.search);
+    const sim: Sim = params.has('simworker') ? new WorkerSim() : new PageSim(await startRuntime());
     let done = 0;
     await Promise.all(SHEETS.map(async (name) => {
       const response = await fetch(`${import.meta.env.BASE_URL}assets/sheets/${name}.csv`);
       if (!response.ok) throw new Error(`Sheet ${name}.csv missing (${response.status}); run tools/extract.sh`);
-      host.AddSheet(name, await response.text());
+      await sim.call('AddSheet', name, await response.text());
       progress(`Loading game data… ${++done}/${SHEETS.length}`);
     }));
     progress('Booting simulator…');
-    host.Boot();
-    host.SetVerbose(new URLSearchParams(location.search).has('verbose'));
-    return new Sim(host);
+    await sim.call('Boot');
+    await sim.call('SetVerbose', params.has('verbose'));
+    return sim;
   }
 
-  catalog(): CatalogEntry[] { return JSON.parse(this.host.Catalog()); }
+  async catalog(): Promise<CatalogEntry[]> { return JSON.parse(await this.call('Catalog')); }
 
-  start(id: string, strat: number, seed: number, role: number, bot: boolean): string {
-    return this.host.Start(id, strat, seed, role, bot);
+  start(id: string, strat: number, seed: number, role: number, bot: boolean): Soon<string> {
+    return this.call('Start', id, strat, seed, role, bot);
   }
 
-  stop(): void { this.host.Stop(); }
-  setPaused(paused: boolean): void { this.host.SetPaused(paused); }
-  setBotControl(enabled: boolean): void { this.host.SetBotControl(enabled); }
-  useAction(kind: string): string { return this.host.UseAction(kind); }
-  mpHost(relayUrl: string, name: string): string { return this.host.MpHost(relayUrl, name); }
-  mpJoin(relayUrl: string, code: string, name: string): string { return this.host.MpJoin(relayUrl, code, name); }
-  mpLeave(): void { this.host.MpLeave(); }
-  mpClaim(role: number): void { this.host.MpClaim(role); }
-  mpState(): MpState { return JSON.parse(this.host.MpState()); }
+  stop(): void { void this.call('Stop'); }
+  setPaused(paused: boolean): void { void this.call('SetPaused', paused); }
+  setBotControl(enabled: boolean): void { void this.call('SetBotControl', enabled); }
+  useAction(kind: string): Soon<string> { return this.call('UseAction', kind); }
+  mpHost(relayUrl: string, name: string): Soon<string> { return this.call('MpHost', relayUrl, name); }
+  mpJoin(relayUrl: string, code: string, name: string): Soon<string> { return this.call('MpJoin', relayUrl, code, name); }
+  mpLeave(): void { void this.call('MpLeave'); }
+  mpClaim(role: number): void { void this.call('MpClaim', role); }
 
   // Plays a scenario unseen from start to end. The runtime prepares each piece of code the first time
   // it runs, which in the middle of a fight held frames up by as much as 0.2 s. Returns the effects and
@@ -90,9 +73,9 @@ export class Sim {
     const effects = new Set<string>(), client = new PacketClient();
     let layout = '';
     try {
-      if (this.host.Start(id, strat, 1, role, true)) return effects;
+      if (await this.call('Start', id, strat, 1, role, true)) return effects;
       for (let n = 0; n < 6000; n++) {
-        const json = this.host.Frame(REHEARSAL_STEP, 0, 0, NaN);
+        const json: string = await this.call('Frame', REHEARSAL_STEP, 0, 0, NaN);
         for (const [path] of json.matchAll(/\w[\w/]*\.avfx/g)) effects.add(path);
         for (const [, omen] of json.matchAll(/"omen":"([^"]+)"/g)) effects.add(omenPath(omen));
         const now = /"phase":"[^"]*"/.exec(json)?.[0] + ' ' + /"layers":\[(?:\[[^\]]*\],?)*\]/.exec(json)?.[0];
@@ -107,15 +90,23 @@ export class Sim {
         if (n % 4 === 3) { if (!progress(n * REHEARSAL_STEP)) break; await new Promise((r) => { setTimeout(r); }); }
       }
     } finally {
-      this.host.Stop();
+      await this.call('Stop');
       // What the run still had to say goes unheard.
-      this.host.Frame(0, 0, 0, NaN);
+      await this.call('Frame', 0, 0, 0, NaN);
     }
     return effects;
   }
 
   // Milliseconds the last frame spent inside the .NET sim and parsing its snapshot.
   readonly cost = { step: 0, parse: 0, bytes: 0 };
+}
+
+class PageSim extends Sim {
+  constructor(private readonly host: HostExports) { super(); }
+
+  protected call(name: keyof HostExports, ...args: unknown[]): any { return (this.host[name] as (...a: unknown[]) => unknown)(...args); }
+
+  mpState(): MpState { return JSON.parse(this.host.MpState()); }
 
   frame(dt: number, moveX: number, moveZ: number, facing: number): Snapshot {
     const t0 = performance.now();
@@ -126,5 +117,81 @@ export class Sim {
     this.cost.parse = performance.now() - t1;
     this.cost.bytes = json.length;
     return snapshot;
+  }
+}
+
+const NO_SESSION: MpState = { inSession: false, isHost: false, connected: false, reconnecting: false, code: null, error: null, waitingOn: null, waitingForHost: false, members: [] };
+// The longest pause the sim catches up on.
+const CATCH_UP = 5;
+
+class WorkerSim extends Sim {
+  private readonly worker = new Worker(new URL('./sim-worker.ts', import.meta.url), { type: 'module' });
+  private readonly waiting = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();
+  private nextId = 1;
+  // The frame asked for and not yet answered; time passing meanwhile goes with the next one.
+  private asked = 0;
+  private owed = 0;
+  private arrived: string[] = [];
+  private latest: Snapshot | null = null;
+  private session = NO_SESSION;
+  private asking = false;
+
+  constructor() {
+    super();
+    this.worker.onmessage = (e: MessageEvent<SimReply>) => this.hear(e.data);
+    this.worker.onerror = (e) => { for (const w of this.waiting.values()) w.reject(new Error(e.message)); this.waiting.clear(); };
+  }
+
+  private hear(m: SimReply): void {
+    if (m.id === this.asked) {
+      this.asked = 0;
+      if (m.error) console.error('sim worker:', m.error);
+      this.arrived.push(...m.frames ?? []);
+      this.cost.step = m.step ?? 0;
+      return;
+    }
+    const w = this.waiting.get(m.id);
+    this.waiting.delete(m.id);
+    if (m.error) w?.reject(new Error(m.error)); else w?.resolve(m.result);
+  }
+
+  private send(m: SimRequest): void { this.worker.postMessage(m); }
+
+  protected call(name: keyof HostExports, ...args: unknown[]): Promise<any> {
+    const id = this.nextId++;
+    return new Promise((resolve, reject) => { this.waiting.set(id, { resolve, reject }); this.send({ id, name, args }); });
+  }
+
+  // What the run before still had to say must not reach the new one.
+  start(id: string, strat: number, seed: number, role: number, bot: boolean): Promise<string> {
+    this.arrived = [];
+    this.asked = this.owed = 0;
+    return super.start(id, strat, seed, role, bot) as Promise<string>;
+  }
+
+  mpState(): MpState {
+    if (!this.asking) {
+      this.asking = true;
+      void this.call('MpState').then((json: string) => { this.session = JSON.parse(json); }).catch(() => {}).finally(() => { this.asking = false; });
+    }
+    return this.session;
+  }
+
+  frame(dt: number, moveX: number, moveZ: number, facing: number): Snapshot | null {
+    this.owed = Math.min(CATCH_UP, this.owed + dt);
+    if (!this.asked) {
+      this.asked = this.nextId++;
+      this.send({ id: this.asked, frame: { dt: this.owed, moveX, moveZ, facing } });
+      this.owed = 0;
+    }
+    const began = performance.now(), snapshots = this.arrived.map((json) => JSON.parse(json) as Snapshot);
+    this.cost.bytes = this.arrived.reduce((n, json) => n + json.length, 0);
+    this.arrived = [];
+    const base = snapshots.pop() ?? this.latest;
+    if (!base) return null;
+    this.latest = { ...base, packets: undefined, events: [] };
+    this.cost.parse = performance.now() - began;
+    if (!snapshots.length) return base;
+    return { ...base, packets: [...snapshots.flatMap((s) => s.packets ?? []), ...base.packets ?? []], events: [...snapshots.flatMap((s) => s.events ?? []), ...base.events ?? []] };
   }
 }

@@ -1,0 +1,37 @@
+import { relayImports } from './relay';
+
+// The .NET sim's own entry points (sim Host/SimHost*.cs).
+export interface HostExports {
+  AddSheet(name: string, csv: string): void;
+  Boot(): void;
+  Catalog(): string;
+  Start(id: string, strat: number, seed: number, role: number, botControlsPlayer: boolean): string;
+  Stop(): void;
+  SetPaused(paused: boolean): void;
+  SetBotControl(enabled: boolean): void;
+  UseAction(kind: string): string;
+  Frame(dt: number, moveX: number, moveZ: number, facing: number): string;
+  MpHost(relayUrl: string, name: string): string;
+  MpJoin(relayUrl: string, code: string, name: string): string;
+  MpLeave(): void;
+  MpClaim(role: number): void;
+  MpState(): string;
+  SetVerbose(verbose: boolean): void;
+}
+
+// Starts the runtime where it is called: the page or sim-worker.ts.
+export async function startRuntime(): Promise<HostExports> {
+  // Imported outside Vite's module graph: _framework is a static public folder, and Vite's dev
+  // server refuses to transform public files that are imported as modules.
+  const importStatic = new Function('url', 'return import(url)') as (url: string) => Promise<{ dotnet: any }>;
+  const { dotnet } = await importStatic(new URL(`${import.meta.env.BASE_URL}_framework/dotnet.js`, self.location.origin).href);
+  const runtime = await dotnet.withApplicationArguments().create();
+  let exports: any;
+  runtime.setModuleImports('relay', relayImports(() => exports.FluffySim.Web.Host.WebRelay));
+  exports = await runtime.getAssemblyExports('FluffySim.Web.Sim');
+  return exports.FluffySim.Web.Host.SimHost as HostExports;
+}
+
+// What the page asks of a sim in a worker, and what it hears back.
+export type SimRequest = { id: number; name: keyof HostExports; args: unknown[] } | { id: number; frame: { dt: number; moveX: number; moveZ: number; facing: number } };
+export interface SimReply { id: number; result?: unknown; frames?: string[]; step?: number; error?: string }
