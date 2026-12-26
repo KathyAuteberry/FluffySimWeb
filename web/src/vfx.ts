@@ -1184,8 +1184,9 @@ export class Effect {
     } else if (def.billboard) {
       // A camera-facing particle ignores its emitter's rotation: the Quicken clock's emitter turns
       // 90° about X, and with it the clock face lay flat instead of facing the camera.
+      // A model shows its +Z side, the front of nearly all of them: the clock hands over a player turn
+      // clockwise, and the release's ribbon passes close by the camera, as in the game.
       o.quaternion.copy(facing);
-      if (def.kind === Kind.Model || def.kind === Kind.LightModel) o.quaternion.multiply(HALF_TURN);
       o.quaternion.multiply(q1.setFromEuler(e1.set(rot.x, rot.y, rot.z, def.order)));
     } else {
       o.quaternion.copy(pt.turned || pt.emitter.lens ? q2 : this.ownerTurn);
@@ -1555,9 +1556,6 @@ const EULER_ORDERS: THREE.EulerOrder[] = ['ZYX', 'XZY', 'YXZ', 'YZX', 'ZXY', 'XY
 const eulerOrder = (order: number): THREE.EulerOrder => EULER_ORDERS[order] ?? 'YXZ';
 // A quad's rotation base names the axis its face points along before rotation: 0 X, 1 Y, 2 Z.
 // It's applied first, so a base-X quad turned 90° about Z lies flat (the return marker's ring).
-// A camera-facing model looks away from the camera: the release's tube of clock rings runs from the
-// Oracle back into the arena, and its rings keep their size. Turned the other way it ran into the lens.
-const HALF_TURN = new THREE.Quaternion(0, 1, 0, 0);
 const QUAD_BASE: (THREE.Quaternion | null)[] = [
   new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2),
   new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2),
