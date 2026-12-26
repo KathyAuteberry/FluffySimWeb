@@ -22,11 +22,23 @@ static class Music
             if (ogg is null) { Console.WriteLine($"bgm {id}: {path}: {error}"); continue; }
             var file = $"{id}.ogg";
             File.WriteAllBytes(Path.Combine(dir, file), ogg);
-            manifest[id.ToString()] = new(file, AnoMech.Core.Game.ScdOgg.SoundVolume(scd.Data));
+            manifest[id.ToString()] = new(file, AnoMech.Core.Game.ScdOgg.SoundVolume(scd.Data), Mark(ogg, "LoopStart="), Mark(ogg, "LoopEnd="));
             Console.WriteLine($"bgm {id}: {path} → {file} ({ogg.Length / 1024} KiB)");
         }
         File.WriteAllText(manifestPath, JsonSerializer.Serialize(manifest, new JsonSerializerOptions { WriteIndented = true }));
     }
 
-    public sealed record Entry(string File, float Volume);
+    // A loop point in seconds: the game's Vorbis comments hold it in samples.
+    private static double? Mark(byte[] ogg, string name)
+    {
+        var head = ogg.AsSpan(0, Math.Min(ogg.Length, 8192));
+        var rate = head.IndexOf("\u0001vorbis"u8);
+        var at = head.IndexOf(System.Text.Encoding.ASCII.GetBytes(name));
+        if (rate < 0 || at < 0) return null;
+        long samples = 0;
+        for (var i = at + name.Length; i < head.Length && head[i] is >= (byte)'0' and <= (byte)'9'; i++) samples = samples * 10 + head[i] - '0';
+        return (double)samples / BitConverter.ToInt32(ogg, rate + 12);
+    }
+
+    public sealed record Entry(string File, float Volume, double? LoopStart = null, double? LoopEnd = null);
 }

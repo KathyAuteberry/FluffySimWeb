@@ -18,3 +18,12 @@ The first ("cold") run loads assets and compiles shaders; its hitches are report
 - `pair.mjs --video <recording> --offset 8.45 --at 5,12.3 --width 900 --out pairs.png <dir>/<label> …`
   lays saved frames beside a game recording's, one row a moment, one column a label. `--offset` is
   the video time at which the sim's clock reads 0.
+
+`tour.mjs --filter "<part of a fight's name>"` plays every fight that matches once, on autopilot, and
+lists what the page could not show: files asked for in vain, errors, actors without a model, telegraphs
+and tethers drawn with a stand-in. It saves a picture every 5 s and a summary in `tour.json`. A fight's
+files have to be extracted first (`Extract dump web/public/data/dump`, all fights in one run: the lists
+of actions, timelines and sounds are written anew each time).
+
+`same.mjs --filter "<fight>" --seeds 1,7` plays the same runs with the sim in the page and in a worker
+(`?simworker`) and compares every snapshot of the two, its timings aside.

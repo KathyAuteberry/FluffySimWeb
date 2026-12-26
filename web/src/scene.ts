@@ -628,6 +628,8 @@ export class SceneView {
     this.updateLabels(snap, focus, client);
   }
 
+  set heard(play: (path: string, from: THREE.Vector3) => void) { this.effects.heard = this.effects.vfx.heard = play; }
+
   // From an actor's feet to a bind point, in the pose it stands in now.
   private bindPoint(id: number, point: number, out: THREE.Vector3): boolean {
     const view = this.actors.get(id), a = this.lastActors.get(id);

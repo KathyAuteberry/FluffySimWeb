@@ -33,7 +33,7 @@ export async function launch({ web, out, width, height, browser: path, heard = (
 
   const browser = spawn(path ?? process.env.BENCH_BROWSER ?? chromium(), [
     '--headless=new', `--user-data-dir=${join(profileDir, 'data')}`, '--remote-debugging-port=0', `--window-size=${width},${height}`,
-    '--no-first-run', '--no-default-browser-check', '--mute-audio', '--disable-extensions', '--force-device-scale-factor=1',
+    '--no-first-run', '--no-default-browser-check', '--mute-audio', '--autoplay-policy=no-user-gesture-required', '--disable-extensions', '--force-device-scale-factor=1',
     '--ignore-gpu-blocklist', '--enable-gpu', '--use-angle=gl', '--disable-gpu-vsync', '--disable-frame-rate-limit',
     '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', 'about:blank',
   ], { stdio: ['ignore', 'ignore', 'pipe'], detached: true });

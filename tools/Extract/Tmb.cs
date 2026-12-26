@@ -12,6 +12,9 @@ static class Tmb
     // Bind origin: 0 default, 1 caster, 2 target. Bind point -1 is the actor's own root.
     public sealed record Fx(int Time, int Duration, string Path, int Origin, int Bind, int Origin2, int Bind2, float[] Scale, float[] Rotation, float[] Position);
 
+    // A C063 entry: from Time (frames) the file's sound plays.
+    public sealed record Sound(int Time, string Path);
+
     public sealed record ActionFx(string? CastVfx, string? Cast, string? Release, string? Hit);
 
     // A C094 entry: from Time the actor fades over Frames from one visibility to another (0 gone, 1 shown).
@@ -52,6 +55,24 @@ static class Tmb
                 list.Add(new Fx(H(10), I(12), Str(d, at + 8 + I(20)), (sbyte)d[at + 24], H(26), (sbyte)d[at + 28], H(30),
                     Floats(d, at, 32, 1), Floats(d, at, 40, 0), Floats(d, at, 48, 0)));
             }
+            at += size;
+        }
+        return list;
+    }
+
+    public static List<Sound> SoundsOf(byte[] d) => SoundsOf(d, 0);
+
+    private static List<Sound> SoundsOf(byte[] d, int start)
+    {
+        var list = new List<Sound>();
+        var end = Math.Min(d.Length, start + BinaryPrimitives.ReadInt32LittleEndian(d.AsSpan(start + 4)));
+        for (var at = start + 12; at + 8 <= end;)
+        {
+            var size = BinaryPrimitives.ReadInt32LittleEndian(d.AsSpan(at + 4));
+            if (size <= 0) break;
+            if (Encoding.ASCII.GetString(d, at, 4) == "C063" && size >= 0x18
+                && Str(d, at + 8 + BinaryPrimitives.ReadInt32LittleEndian(d.AsSpan(at + 20))) is var path && path.EndsWith(".scd"))
+                list.Add(new Sound(BinaryPrimitives.ReadInt16LittleEndian(d.AsSpan(at + 10)), path));
             at += size;
         }
         return list;
@@ -119,10 +140,11 @@ static class Tmb
             keys.Add(key);
         }
         var files = new SortedDictionary<string, List<Fx>>();
+        var sounds = new SortedDictionary<string, List<Sound>>();
         foreach (var key in keys)
             foreach (var path in key.Contains("[SKL_ID]") ? skeletons.Select(s => TmbPath(key, s)) : [TmbPath(key, "")])
                 if (game.GetFile(path) is { } f)
-                    try { if (Read(f.Data) is { Count: > 0 } list) files[path] = list; }
+                    try { if (Read(f.Data) is { Count: > 0 } list) files[path] = list; if (SoundsOf(f.Data) is { Count: > 0 } heard) sounds[path] = heard; }
                     catch (Exception e) { Console.Error.WriteLine($"  tmb {path}: {e.Message}"); }
         var dir = Path.Combine(opts.Out, "vfx");
         Directory.CreateDirectory(dir);
@@ -130,6 +152,8 @@ static class Tmb
         File.WriteAllText(Path.Combine(dir, "actions.json"), JsonSerializer.Serialize(table, json));
         File.WriteAllText(Path.Combine(dir, "tmb.json"), JsonSerializer.Serialize(files, json));
         File.WriteAllText(Path.Combine(dir, "played.json"), JsonSerializer.Serialize(new { played, fades }, json));
+        File.WriteAllText(Path.Combine(dir, "sounds.json"), JsonSerializer.Serialize(sounds, json));
+        Sounds.Wanted.UnionWith(sounds.Values.SelectMany(l => l.Select(x => x.Path)));
         Console.WriteLine($"tmb: {table.Count} actions, {files.Count} timelines with effects");
         return table.Values.Select(v => v.CastVfx).OfType<string>().Concat(files.Values.SelectMany(l => l.Select(x => x.Path))).Where(p => p.EndsWith(".avfx")).Distinct();
     }

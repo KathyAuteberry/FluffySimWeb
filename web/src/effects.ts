@@ -31,6 +31,9 @@ export class SceneEffects {
   private readonly queued: { at: number; path: string; anchor: Anchor; hold: number }[] = [];
   // Actor → the fades of the last timeline a scenario played on it, and when that began.
   private readonly fading = new Map<number, { fades: Fade[]; at: number }>();
+  // Timeline sounds waiting for their frame, and what plays them.
+  private readonly ringing: { at: number; path: string; from: THREE.Vector3 }[] = [];
+  heard: ((path: string, from: THREE.Vector3) => void) | null = null;
   private readonly lastSeen = new Map<number, THREE.Vector3>();
   // EObj row → the effects its shared group places, relative to the object.
   private eobjEffects = new Map<number, PlacedEffect[]>();
@@ -61,7 +64,7 @@ export class SceneEffects {
 
   update(snap: Snapshot, client: PacketClient | undefined, dt: number, camera: THREE.Camera, waymarks: Waymark[]): void {
     // A run starting over shows everyone again.
-    if ((snap.t ?? 0) < this.runTime) { this.fading.clear(); this.queued.length = 0; }
+    if ((snap.t ?? 0) < this.runTime) { this.fading.clear(); this.queued.length = this.ringing.length = 0; }
     this.runTime = snap.t ?? 0;
     this.actors.clear();
     for (const a of snap.actors ?? []) this.actors.set(a.id, a);
@@ -152,6 +155,11 @@ export class SceneEffects {
       this.queueTimeline(key, p.actor, this.follow(p.actor));
       this.fading.set(p.actor, { fades: this.vfx.fades(key, this.skeleton(p.actor)), at: this.clock });
     }
+    for (let i = this.ringing.length - 1; i >= 0; i--) {
+      if (this.ringing[i].at > this.clock) continue;
+      const [r] = this.ringing.splice(i, 1);
+      this.heard?.(r.path, r.from);
+    }
     for (let i = this.queued.length - 1; i >= 0; i--) {
       const q = this.queued[i];
       if (q.at > this.clock) continue;
@@ -162,6 +170,7 @@ export class SceneEffects {
 
   private queueTimeline(key: string | undefined, owner: number, position: (out: THREE.Vector3) => THREE.Vector3 | null,
     target?: (out: THREE.Vector3) => THREE.Vector3 | null, targetId?: number): void {
+    if (this.heard) for (const e of this.vfx.timelineSounds(key, this.skeleton(owner))) this.ringing.push({ at: this.clock + e.time / 30, path: e.path, from: position(new THREE.Vector3()) ?? new THREE.Vector3() });
     for (const e of this.vfx.timeline(key, this.skeleton(owner))) {
       if (!e.path.endsWith('.avfx')) continue;
       const scale = e.scale.some((v) => v !== 1) ? new THREE.Vector3(e.scale[0], e.scale[1], e.scale[2]) : undefined;

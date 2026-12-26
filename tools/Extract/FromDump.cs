@@ -56,6 +56,7 @@ static class FromDump
         foreach (var p in EObjs.Run(game, opts, eobjs)) effects.Add(p);
         foreach (var p in Tmb.Run(game, opts, actions, timelines, bnpcs.Select(b => Bnpc.SkeletonOf(game, b)).OfType<string>().Distinct())) effects.Add(p);
         Vfx.Run(game, opts.With(string.Join(',', effects)));
+        Sounds.Run(game, opts);
     }
 
     private static IEnumerable<uint> Ids(JsonElement assets, string kind)

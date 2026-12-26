@@ -62,7 +62,7 @@ try {
     await send('Page.navigate', { url: `${origin}/?autostart&autopilot&seed=${seed}&scenario=${encodeURIComponent(id)}${args.query ? `&${args.query}` : ''}` });
     await new Promise((r) => { setTimeout(r, 500); });
     await loaded(run);
-    const stuck = setInterval(() => { void run('JSON.stringify([document.getElementById("load-status").textContent, __fsw.last?.t, __fsw.last?.status, __fsw.last?.scenario])').then((s) => console.error('…', s)); }, 20000);
+    const stuck = setInterval(() => { void run('JSON.stringify([document.getElementById("load-status").textContent, __fsw.last?.t, __fsw.last?.status])').then((s) => console.error("still loading", s)); }, 60000);
     await run(`__bench.load(${dt})`);
     clearInterval(stuck);
     if (await run('__fsw.last.scenario') !== id) { console.log(`${id}: not in the page's menu`); continue; }

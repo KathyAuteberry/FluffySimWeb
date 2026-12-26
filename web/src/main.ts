@@ -13,6 +13,7 @@ import { PacketClient } from './client';
 import { ModelLibrary } from './models';
 import { PerfOverlay } from './perf';
 import { Music } from './audio';
+import { Sounds } from './sounds';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const status = $('load-status');
@@ -27,8 +28,10 @@ const menu = $('menu');
 
 const models = new ModelLibrary();
 const music = new Music();
+const sounds = new Sounds();
 const volumeInput = $<HTMLInputElement>('volume');
 const view = new SceneView($<HTMLCanvasElement>('view'), $('overlay'), models);
+view.heard = (path, from) => sounds.play(path, from.distanceTo(focus));
 const controls = new Controls($('view'));
 if (controls.pinned) {
   // The game's default field of view, so a pinned recording lines up with one made in game.
@@ -59,7 +62,7 @@ async function boot(): Promise<void> {
   try {
     if (!OWN_FILES_ONLY) await initAssets(await registerAssetWorker());
     void showExtracted();
-    const [loaded] = await Promise.all([Sim.load((t) => (status.textContent = t)), loadGameData(), models.load(), music.load()]);
+    const [loaded] = await Promise.all([Sim.load((t) => (status.textContent = t)), loadGameData(), models.load(), music.load(), sounds.load()]);
     catalog = await loaded.catalog();
     await rehearse(loaded);
     sim = loaded;
@@ -185,9 +188,12 @@ function detectMasochist(): void {
 }
 autopilot.addEventListener('change', () => sim?.setBotControl(autopilot.checked));
 $('start').addEventListener('click', () => void start());
-$('stop').addEventListener('click', () => { sim?.stop(); music.stop(); });
+$('stop').addEventListener('click', () => { sim?.stop(); music.stop(); sounds.setPaused(true); });
 volumeInput.value = String(music.volume);
 volumeInput.addEventListener('input', () => music.setVolume(Number(volumeInput.value)));
+const soundInput = $<HTMLInputElement>('sound-volume');
+soundInput.value = String(sounds.volume);
+soundInput.addEventListener('input', () => sounds.setVolume(Number(soundInput.value)));
 $('pause').addEventListener('click', () => togglePause());
 $('reroll').addEventListener('click', () => { seedInput.value = String((Math.random() * 1e6) | 0); });
 $('tb-menu').addEventListener('click', () => menu.classList.toggle('hidden'));
@@ -219,7 +225,7 @@ const perf = new PerfOverlay(view.renderer);
 const client = new PacketClient();
 client.fadeSeconds = (slot, timeline) => view.fadeSeconds(slot, timeline);
 const packetLog: Packet[] = [];
-(window as unknown as { __fsw: unknown }).__fsw = { perf, client, packetLog, view, controls, focus, get sim() { return sim; }, get last() { return last; } };
+(window as unknown as { __fsw: unknown }).__fsw = { perf, music, sounds, client, packetLog, view, controls, focus, get sim() { return sim; }, get last() { return last; } };
 
 let previous = performance.now();
 function loop(now: number): void {
@@ -252,6 +258,7 @@ function loop(now: number): void {
     hud.update(last, client);
     targeting.update(last.actors ?? []);
     music.update(last);
+    sounds.setPaused(!!last.paused);
     update = performance.now() - t0;
   }
   controls.apply(view.camera, focus);

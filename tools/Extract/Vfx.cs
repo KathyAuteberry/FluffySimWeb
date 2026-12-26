@@ -10,7 +10,7 @@ using Lumina.Data.Files;
 static class Vfx
 {
     // Chunks whose payload is data, never nested chunks, though it can happen to parse as them.
-    private static readonly HashSet<string> Leaves = ["Keys", "VDrw", "VIdx", "VNum", "VEmt", "Clip", "Tex", "Path"];
+    private static readonly HashSet<string> Leaves = ["Keys", "VDrw", "VIdx", "VNum", "VEmt", "Clip", "Tex", "Path", "SdNm"];
 
     public static void Run(GameData game, Options opts)
     {
@@ -109,8 +109,10 @@ static class Vfx
             case "VIdx": return Enumerable.Range(0, size / 2).Select(i => (int)BinaryPrimitives.ReadUInt16LittleEndian(d.AsSpan(at + i * 2))).ToArray();
             case "Tex":
             case "Path":
+            case "SdNm":
                 var text = Encoding.UTF8.GetString(span).TrimEnd('\0');
                 if (name == "Tex" && text.Length > 0) textures.Add(text);
+                if (name == "SdNm" && text.EndsWith(".scd")) Sounds.Wanted.Add(text);
                 return text;
         }
         if (size == 1) return span[0];

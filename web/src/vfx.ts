@@ -301,6 +301,7 @@ interface EmitterDef {
   life: number;
   loop: [number, number];
   count: Curve | null; interval: Curve | null;
+  sound: string | null;
   pos: Vec3Curve; rot: Vec3Curve; scl: Vec3Curve;
   color: ColorCurve | null;
   radius: Curve | null; length: Curve | null; model: number;
@@ -404,6 +405,8 @@ class EffectDef {
         radius: Curve.of(get(data, 'Rads')) ?? Curve.of(get(data, 'Rad')), length: Curve.of(get(data, 'Len')), model: num(data, 'MdNo', -1),
         // The emitter items come after a repeat of the particle items.
         particles, emitters: items('ItEm').slice(particles.length), effector: num(e, 'EfNo', -1),
+        // UNVERIFIED: a sound number other than 0 names a later sound of the file, which is not extracted.
+        sound: num(e, 'SdNo', -1) === 0 ? get<string>(e, 'SdNm') ?? null : null,
       };
     });
     this.particles = all<Tree>(root, 'Ptcl').map((p) => {
@@ -882,10 +885,14 @@ export class Effect {
         const life = def.life >= 0 ? (window >= 0 ? Math.min(def.life, window) : def.life) : window;
         const run: EmitterRun = { def, age: 0, life, next: 0, matrix: new THREE.Matrix4(), rotation: new THREE.Quaternion(), binder: this.def.binders[binderIndex] ?? null, lens: !!this.def.binders[binderIndex]?.lens, size: 1, done: false, created: new Map(), pending: [], spread: { pos: def.pos.spread(), rot: def.rot.spread(), scl: def.scl.spread() } };
         this.runs.push(run);
+        this.sound(def);
         this.startEffector(run, window);
       });
     }
   }
+
+  heard: ((path: string, from: THREE.Vector3) => void) | null = null;
+  private sound(def: EmitterDef): void { if (def.sound) this.heard?.(def.sound, this.anchor.position(new THREE.Vector3())); }
 
   // UNVERIFIED: an effector lasts its timeline item's window, or its own curves without one; the
   // Crystallize Time release's blur keys 90 frames on an emitter that lives 16, and the game's
@@ -976,6 +983,7 @@ export class Effect {
         const at = points ? new THREE.Vector3().fromArray(this.def.emitPoints[run.def.model], (n % points) * 6) : new THREE.Vector3();
         const child: EmitterRun = { def, age: 0, life: def.life, next: 0, matrix: new THREE.Matrix4(), rotation: new THREE.Quaternion(), binder: null, lens: run.lens, size: run.size, done: false, created: new Map(), pending: [], spread: { pos: def.pos.spread(), rot: def.rot.spread(), scl: def.scl.spread() }, parent: { run, at, scaled: item.scaled } };
         this.runs.push(child);
+        this.sound(def);
         this.startEffector(child, -1);
       }
     }
@@ -1563,10 +1571,14 @@ export class VfxSystem {
   private readonly live = new Set<Effect>();
   private actions: Record<string, ActionFx> = {};
   private timelines: Record<string, TimelineFx[]> = {};
+  private sounds: Record<string, { time: number; path: string }[]> = {};
   private played: { played: Record<string, string>; fades: Record<string, Fade[]> } = { played: {}, fades: {} };
   private readonly oneShots = new Map<Effect, number>();
   private index: { channeling: Record<string, { path: string }>; lockon: Record<string, string>; vfx: Record<string, string>; statusLoop: Record<string, string[]> } | null = null;
   private readonly base = `${import.meta.env.BASE_URL}assets/`;
+
+  // Told of every sound an effect starts.
+  heard: ((path: string, from: THREE.Vector3) => void) | null = null;
 
   readonly ready: Promise<unknown>; // The lists of which effects belong to what have arrived.
 
@@ -1577,6 +1589,7 @@ export class VfxSystem {
     fetch(`${this.base}vfx/index.json`).then((r) => (r.ok ? r.json() : null)).then((j) => { this.index = j; }).catch(() => {}),
     fetch(`${this.base}vfx/actions.json`).then((r) => (r.ok ? r.json() : null)).then((j) => { if (j) this.actions = j; }).catch(() => {}),
     fetch(`${this.base}vfx/tmb.json`).then((r) => (r.ok ? r.json() : null)).then((j) => { if (j) this.timelines = j; }).catch(() => {}),
+    fetch(`${this.base}vfx/sounds.json`).then((r) => (r.ok && (r.headers.get('content-type') ?? '').includes('json') ? r.json() : null)).then((j) => { if (j) this.sounds = j; }).catch(() => {}),
     fetch(`${this.base}vfx/played.json`).then((r) => (r.ok ? r.json() : null)).then((j) => { if (j) this.played = j; }).catch(() => {}),
     ]);
   }
@@ -1592,6 +1605,10 @@ export class VfxSystem {
     if (!key) return [];
     if (key.includes('[SKL_ID]') && !skeleton) return [];
     return this.timelines[timelinePath(key, skeleton)] ?? [];
+  }
+
+  timelineSounds(key: string | undefined, skeleton: string | null): { time: number; path: string }[] {
+    return key && (skeleton || !key.includes('[SKL_ID]')) ? this.sounds[timelinePath(key, skeleton)] ?? [] : [];
   }
 
   // An effect that ends by itself: when every part has run out, or after `hold` seconds for one
@@ -1624,6 +1641,7 @@ export class VfxSystem {
     const def = await this.load(path);
     if (!def) return null;
     const effect = new Effect(def, anchor);
+    effect.heard = this.heard;
     this.live.add(effect);
     this.group.add(effect.group);
     this.lens.add(effect.lens);

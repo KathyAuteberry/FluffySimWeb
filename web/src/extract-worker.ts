@@ -71,7 +71,7 @@ const NEEDED = ['sheets/Action.csv', 'sheets/Status.csv', 'icons/manifest.json',
 
 function contentType(name: string): string {
   const ext = name.slice(name.lastIndexOf('.') + 1).toLowerCase();
-  return ({ json: 'application/json', csv: 'text/csv; charset=utf-8', png: 'image/png', glb: 'model/gltf-binary', ogg: 'audio/ogg', bin: 'application/octet-stream' } as Record<string, string>)[ext]
+  return ({ json: 'application/json', csv: 'text/csv; charset=utf-8', png: 'image/png', glb: 'model/gltf-binary', ogg: 'audio/ogg', wav: 'audio/wav', bin: 'application/octet-stream' } as Record<string, string>)[ext]
     ?? 'application/octet-stream';
 }
 
