@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ASSET_CACHE } from './extract-types';
+import { ASSET_CACHE } from './store';
 
 // Assets extracted in this browser sit in Cache Storage. The service worker serves them as
 // /assets/…; where a browser won't run one, the page reads the cache itself: fetch and three.js

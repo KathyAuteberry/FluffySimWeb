@@ -1,10 +1,13 @@
 // Runs the asset extractor (tools/ExtractWeb, .NET wasm) over the player's own game install.
 // The picked sqpack files are mounted read-only: each read is a synchronous slice of the File,
-// so the multi-gigabyte archives are never loaded whole. What the extractor writes is stored in
-// the page's cache, where the service worker serves it as /assets/….
+// so the multi-gigabyte archives are never loaded whole. Items are made one at a time; what each one's
+// files are is stored in the page's cache, and its record follows once they all are.
 /// <reference lib="webworker" />
 
-import { ASSET_CACHE, EXTRACT_STAMP, extractorBuild, type ExtractMessage, type ExtractRequest, type GameFile } from './extract-types';
+import type { ExtractMessage, ExtractRequest, GameFile } from './extract-types';
+import { UNREADABLE } from './extract-types';
+import { essential, kind, type Kept } from './plan';
+import { ASSET_CACHE, LISTS, RUN_LOCK, assetUrlOf, forget, json, keep } from './store';
 
 const post = (m: ExtractMessage) => (self as unknown as DedicatedWorkerGlobalScope).postMessage(m);
 
@@ -18,56 +21,97 @@ const runtime = (async () => {
   return dotnet.create();
 })();
 
-run().catch((err: unknown) => post({ kind: 'done', error: String((err as Error)?.stack ?? err), stored: 0 }));
+const failed: string[] = [];
+run().then((error) => post({ kind: 'done', error, failed }), (err: unknown) => post({
+  kind: 'done', error: String((err as Error)?.stack ?? err), full: (err as Error)?.name === 'QuotaExceededError', failed,
+}));
 
-async function run(): Promise<void> {
-  const { files, filter } = await request;
+async function run(): Promise<string> {
+  const job = await request;
   post({ kind: 'log', line: 'Starting the extractor…' });
   const rt = await runtime;
-  rt.setModuleImports('extract', { log: (line: string) => post({ kind: 'log', line }) });
+  rt.setModuleImports('extract', { log: (line: string) => console.debug(line) });
   const FS = rt.Module.FS;
-
   FS.mkdir('/game');
-  FS.mount(readOnlyFiles(FS), { files }, '/game');
-  FS.mkdir('/dump');
-  const index = await (await fetch(`${origin}data/dump/index.json`)).text();
-  FS.writeFile('/dump/index.json', index);
-  for (const s of JSON.parse(index).scenarios as { file: string }[])
-    FS.writeFile(`/dump/${s.file}`, await (await fetch(`${origin}data/dump/${encodeURIComponent(s.file)}`)).text());
-
-  post({ kind: 'log', line: `Reading ${files.length} game files…` });
+  FS.mount(readOnlyFiles(FS), { files: job.files }, '/game');
   await rt.runMain();
-  const exports = await rt.getAssemblyExports('FluffySim.Web.Extract');
-  const error: string = exports.ExtractWeb.Run('/game/sqpack', '/dump', '/out', filter);
+  const { ExtractWeb } = await rt.getAssemblyExports('FluffySim.Web.Extract');
+  const error: string = ExtractWeb.Open('/game/sqpack', JSON.stringify(job.recipe));
+  if (error) return `${UNREADABLE}${error}`;
 
-  if (error) { post({ kind: 'done', error, stored: 0 }); return; }
-
-  // Without its stamp an extraction counts as unfinished, so that one cut short isn't played from.
   const cache = await caches.open(ASSET_CACHE);
-  await cache.delete(`${origin}${EXTRACT_STAMP}`);
-  let stored = 0;
-  const walk = async (dir: string, rel: string): Promise<void> => {
+  const lists: Record<string, Record<string, unknown>> = {}, touched = new Set<string>();
+  for (const list of Object.keys(LISTS)) lists[list] = await (await cache.match(assetUrlOf(list)))?.json() ?? {};
+
+  let made: Kept[] = [], last = performance.now();
+  // Lists first, then the records that vouch for them.
+  const commit = async (): Promise<void> => {
+    for (const list of touched) await cache.put(assetUrlOf(list), json(lists[list]));
+    touched.clear();
+    await keep(made);
+    post({ kind: 'kept', items: made });
+    made = [];
+    last = performance.now();
+  };
+
+  // For the times in plan.ts.
+  const took: Record<string, [items: number, mb: number, seconds: number]> = {};
+  for (const [n, { id, replaces }] of job.items.entries()) {
+    const began = performance.now();
+    const out = `/out${n}`;
+    const { lines, error: broken } = JSON.parse(ExtractWeb.Make(id, out)) as { lines?: Record<string, Record<string, unknown>>; error?: string };
+    const files = take(FS, out);
+    if (broken) console.warn(id, broken);
+    const empty = !!broken || (!files.length && !Object.keys(lines ?? {}).length);
+    if (empty && essential(id)) { failed.push(id); continue; }
+    const store = async (): Promise<void> => {
+      // An item half replaced must not pass for a whole one.
+      if (replaces) { await commit(); await forget([id]); }
+      try {
+        for (let i = 0; i < files.length; i += 100)
+          await Promise.all(files.slice(i, i + 100).map((f) => cache.put(assetUrlOf(f.name), new Response(f.bytes, { headers: { 'content-type': contentType(f.name) } }))));
+      } catch (e) {
+        await Promise.all(files.map((f) => cache.delete(assetUrlOf(f.name))));
+        // The items before this one are whole. Their lists may still not fit.
+        await commit().catch(() => {});
+        throw e;
+      }
+      for (const [list, own] of Object.entries(lines ?? {})) { Object.assign(lists[list] ??= {}, own); touched.add(list); }
+      made.push({ id, print: job.prints[id], code: job.code, ref: job.ref, game: job.game, files: files.map((f) => f.name), size: files.reduce((t, f) => t + f.bytes.length, 0), ...(empty ? { lost: true } : {}) });
+      if (replaces) await commit();
+    };
+    await (replaces ? alone(store) : store());
+    const t = took[kind(id)] ??= [0, 0, 0];
+    t[0]++; t[1] += files.reduce((sum, f) => sum + f.bytes.length, 0) / 1e6; t[2] += (performance.now() - began) / 1000;
+    if (made.length >= 100 || performance.now() - last > 1000) await commit();
+  }
+  await commit();
+  post({ kind: 'log', line: `Took ${JSON.stringify(took, (_, v) => typeof v === 'number' ? Number(v.toFixed(2)) : v)}` });
+  return '';
+}
+
+// While no tab has a fight running, so that none finds its files changed under it.
+async function alone(act: () => Promise<void>): Promise<void> {
+  const slow = setTimeout(() => post({ kind: 'waiting', on: true }), 1000);
+  await navigator.locks.request(RUN_LOCK, async () => { clearTimeout(slow); post({ kind: 'waiting', on: false }); await act(); });
+}
+
+// Everything the extractor wrote into a folder, which is emptied.
+function take(FS: any, top: string): { name: string; bytes: Uint8Array<ArrayBuffer> }[] {
+  const files: { name: string; bytes: Uint8Array<ArrayBuffer> }[] = [];
+  const walk = (dir: string, rel: string): void => {
     for (const name of FS.readdir(dir) as string[]) {
       if (name === '.' || name === '..') continue;
       const path = `${dir}/${name}`;
-      if (FS.isDir(FS.stat(path).mode)) { await walk(path, `${rel}${name}/`); continue; }
-      const bytes: Uint8Array = FS.readFile(path);
-      await cache.put(`${origin}assets/${rel}${name}`, new Response(bytes as Uint8Array<ArrayBuffer>, { headers: { 'content-type': contentType(name) } }));
+      if (FS.isDir(FS.stat(path).mode)) { walk(path, `${rel}${name}/`); continue; }
+      files.push({ name: `${rel}${name}`, bytes: FS.readFile(path) });
       FS.unlink(path);
-      if (++stored % 100 === 0) post({ kind: 'progress', stored });
     }
+    FS.rmdir(dir);
   };
-  await walk('/out', '');
-  const missing: string[] = [];
-  for (const need of NEEDED) if (!(await cache.match(`${origin}assets/${need}`))) missing.push(need);
-  if (missing.length) { post({ kind: 'done', error: `The game folder seems incomplete: ${missing.join(', ')} could not be made from it.`, stored }); return; }
-  const build = await extractorBuild(origin);
-  if (build) await cache.put(`${origin}${EXTRACT_STAMP}`, new Response(build, { headers: { 'content-type': 'text/plain' } }));
-  post({ kind: 'done', error: '', stored });
+  if (FS.analyzePath(top).exists) walk(top, '');
+  return files;
 }
-
-// What the page cannot start without.
-const NEEDED = ['sheets/Action.csv', 'sheets/Status.csv', 'icons/manifest.json', 'bnpc/manifest.json', 'humans/manifest.json', 'territory/1238/arena.glb'];
 
 function contentType(name: string): string {
   const ext = name.slice(name.lastIndexOf('.') + 1).toLowerCase();

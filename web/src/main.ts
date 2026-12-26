@@ -1,11 +1,16 @@
 import { initAssets, OWN_FILES_ONLY } from './assets';
-import { clearExtracted, extractButton, extractedCount, extractedIsStale, registerAssetWorker } from './extract';
+import { registerAssetWorker } from './extract';
+import { Library } from './library';
+import { getFight, openLibrary } from './library-ui';
+import { params, resumeWith } from './resume';
+import { fightRunning } from './store';
 import { Targeting } from './targeting';
 import * as THREE from 'three';
 import { Sim } from './sim';
 import { SceneView } from './scene';
 import { Controls, type MovementType } from './input';
-import { Hud, esc } from './hud';
+import { esc } from './escape';
+import { Hud } from './hud';
 import { loadGameData } from './gamedata';
 import { ROLES, ROLE_SHORT } from './roles';
 import type { CatalogEntry, Packet, Snapshot } from './types';
@@ -39,17 +44,35 @@ if (controls.pinned) {
   view.camera.updateProjectionMatrix();
 }
 const hud = new Hud();
-const extractStatus = $('extract-status');
-async function showExtracted(): Promise<void> {
-  const n = await extractedCount();
-  extractStatus.textContent = !n ? 'Nothing extracted in this browser yet.'
-    : await extractedIsStale() ? `${n} files extracted in this browser by an older version: extract again to get every model and effect.`
-    : `${n} files extracted in this browser.`;
+// What this browser has been given, in a built copy.
+let library: Library | null = null;
+const has = (id: string): boolean => !library || library.ready(id);
+
+// Asks for a fight's files if some are missing. False when it can't start now.
+let asking = false;
+async function getFiles(id: string): Promise<boolean> {
+  if (!library) return true;
+  if (asking) return false;
+  asking = true;
+  const before = has(id), answer = await getFight(library, id);
+  asking = false;
+  if (answer === 'reload') resumeWith({ scenario: id, strat: stratSelect.value, seed: seedInput.value, role: roleSelect.value, autostart: '', ...(autopilot.checked ? { autopilot: '' } : {}) });
+  if (answer !== 'ready') return false;
+  if (!before) await filesCame();
+  return true;
 }
-extractButton($<HTMLButtonElement>('extract'), extractStatus, () => {});
-$('clear-assets').addEventListener('click', () => { void clearExtracted().then(() => { if (OWN_FILES_ONLY) location.reload(); else void showExtracted(); }); });
+
+// The lists name the new files; nothing asked for them before.
+async function filesCame(): Promise<void> {
+  await Promise.all([models.load(), music.load(), sounds.load()]);
+  const id = scenarioSelect.value;
+  fillScenarios();
+  scenarioSelect.value = id;
+  chooseFight();
+}
+$('files').addEventListener('click', () => { if (library) void openLibrary(library).then((replaced) => (replaced ? location.reload() : filesCame())); });
 const targeting = new Targeting($('view'), $('overlay'), view.camera, view.scene);
-const DEFAULT_SCENARIO = 'Crystallize Time';
+const DEFAULT_SCENARIO = 'Crystallize Time', DEFAULT_ID = 'Futures Rewritten (Ultimate) — P4 Crystallize Time';
 const LOADING = 'Preparing the fight…', SKIP = ' Press Start again to skip.';
 
 let sim: Sim | null = null;
@@ -61,10 +84,12 @@ const focus = new THREE.Vector3(100, 0, 100);
 async function boot(): Promise<void> {
   try {
     if (!OWN_FILES_ONLY) await initAssets(await registerAssetWorker());
-    void showExtracted();
+    // On the development server every file is there: nothing is asked for.
+    if (OWN_FILES_ONLY) { const lib = await Library.open(); if (typeof lib !== 'string') library = lib; }
+    $('files').hidden = !library;
     const [loaded] = await Promise.all([Sim.load((t) => (status.textContent = t)), loadGameData(), models.load(), music.load(), sounds.load()]);
     // The older scenarios FluffySim remade stay out of the menu; a link can still name one.
-    const wanted = new URLSearchParams(location.search).get('scenario');
+    const wanted = params.get('scenario');
     catalog = (await loaded.catalog()).filter((c) => c.native || c.id === wanted);
     await rehearse(loaded);
     sim = loaded;
@@ -72,7 +97,7 @@ async function boot(): Promise<void> {
     status.textContent = LOADING;
     void view.prepared().then(() => { if (status.textContent === LOADING) status.textContent = 'Ready.'; });
     // ?autostart lets the page start straight into a run, for automated checks and bookmarks.
-    if (new URLSearchParams(location.search).has('autostart') || early) void start();
+    if (params.has('autostart') || early) void start();
   } catch (e) {
     console.error(e);
     status.textContent = `Failed to load: ${(e as Error).message}`;
@@ -80,14 +105,13 @@ async function boot(): Promise<void> {
 }
 
 function preferredScenario(): CatalogEntry | undefined {
-  const params = new URLSearchParams(location.search);
   return catalog.find((c) => c.id === params.get('scenario'))
+    ?? (library && !library.ready(DEFAULT_ID) ? catalog.find((c) => library!.chosen.has(c.id) && library!.ready(c.id)) : undefined)
     ?? catalog.find((c) => c.type.includes('FruNative.CrystallizeTime'))
     ?? catalog.find((c) => c.name.includes(DEFAULT_SCENARIO));
 }
 
 function fillMenus(): void {
-  const params = new URLSearchParams(location.search);
   const duties = [...new Set(catalog.map((c) => c.duty))];
   dutySelect.innerHTML = duties.map((d) => `<option>${esc(d)}</option>`).join('');
   const preferred = preferredScenario();
@@ -114,7 +138,8 @@ function fillScenarios(): void {
     }
     const opt = document.createElement('option');
     opt.value = entry.id;
-    opt.textContent = entry.name;
+    opt.textContent = has(entry.id) ? entry.name : `${entry.name}  ⇣`;
+    if (!has(entry.id)) opt.title = 'Its files are made from your game when you first start it';
     group.appendChild(opt);
   }
 }
@@ -122,7 +147,8 @@ function fillScenarios(): void {
 function fillStrats(): void {
   const entry = catalog.find((c) => c.id === scenarioSelect.value);
   stratSelect.innerHTML = (entry?.strats ?? []).map((s, i) => `<option value="${i}">${s}</option>`).join('');
-  if (entry) view.warm(entry.id);
+  // What isn't there yet must not be asked for: the page would remember it as missing.
+  if (entry && has(entry.id)) view.warm(entry.id);
 }
 
 // Plays the chosen fight through unseen, and loads its arena meanwhile, so that starting it stalls on
@@ -130,9 +156,9 @@ function fillStrats(): void {
 async function rehearse(loaded: Sim): Promise<void> {
   if (new URLSearchParams(location.search).has('norehearsal')) return;
   const id = preferredScenario()?.id;
-  if (!id) return;
+  if (!id || !has(id)) return;
   let opening: Snapshot | undefined;
-  const effects = await loaded.rehearse(id, 0, Number(new URLSearchParams(location.search).get('role') ?? 4),
+  const effects = await loaded.rehearse(id, 0, Number(params.get('role') ?? 4),
     (s) => { opening = s; if (s.territory && s.origin) view.setArena(s.territory, new THREE.Vector3(...s.origin), 20); },
     (phase, layers, mapEffects, plays) => { view.expectArena(phase, layers, mapEffects); view.expectPlays(plays); },
     (seconds) => { status.textContent = `Rehearsing the fight… ${seconds.toFixed(0)} s${early ? SKIP : ''}`; return !hurry; }).catch((e) => { console.warn('rehearsal failed', e); return new Set<string>(); });
@@ -154,6 +180,7 @@ async function start(): Promise<void> {
     early = true;
     return;
   }
+  if (!sim || !await getFiles(scenarioSelect.value)) return;
   status.textContent = 'Ready.';
   hud.clearLog();
   client.reset();
@@ -167,7 +194,7 @@ async function start(): Promise<void> {
 // Only the preferred fight is rehearsed. Another one's arena is prepared for all its phase could show.
 function chooseFight(): void {
   fillStrats();
-  view.expectPhase(catalog.find((c) => c.id === scenarioSelect.value)?.phase);
+  if (has(scenarioSelect.value)) view.expectPhase(catalog.find((c) => c.id === scenarioSelect.value)?.phase);
 }
 dutySelect.addEventListener('change', () => { fillScenarios(); chooseFight(); });
 scenarioSelect.addEventListener('change', chooseFight);
@@ -263,6 +290,7 @@ function loop(now: number): void {
     targeting.update(last.actors ?? []);
     music.update(last);
     sounds.setPaused(!!last.paused);
+    fightRunning(last.status === 'Running');
     update = performance.now() - t0;
   }
   controls.apply(view.camera, focus);
@@ -354,6 +382,7 @@ function renderMp(): void {
   // A peer's fight starts when the host's does: get the menu out of the way.
   const running = s.inSession && !s.isHost && !!last?.scenario && (last.status === 'Running');
   if (running && !mpWasRunning) menu.classList.add('hidden');
+  if (running && !mpWasRunning && last?.scenario && !has(last.scenario)) hud.addLog('Your browser doesn’t have all of this fight’s files. Get them with “Fights in this browser…” in the menu, then join again.');
   mpWasRunning = running;
 }
 setInterval(renderMp, 500);

@@ -1,6 +1,7 @@
 import type { Actor, Snapshot, Status } from './types';
 import type { PacketClient } from './client';
 import { ROLES, ROLE_SHORT } from './roles';
+import { esc } from './escape';
 import { statusIconUrl, statusInfo } from './gamedata';
 
 // DOM HUD: party list, the player's own statuses, event log. Boss casts show in the enemy list,
@@ -80,8 +81,4 @@ function abbrev(name: string): string {
 
 function roleClass(role: string): string {
   return role.endsWith('Tank') ? 'tank' : role.endsWith('Healer') ? 'healer' : 'dps';
-}
-
-export function esc(s: string): string {
-  return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 }

@@ -23,15 +23,21 @@
     <h1>FluffySim <span>Web</span></h1>
     <h2>This needs your own FINAL FANTASY XIV files</h2>
     <p id="need-why"></p>
-    <p>FluffySim ships no Square Enix files: no models, arenas, effects, icons, music or game text. It reads
-      them from the game installed on your computer, once, and keeps what it needs in this browser. Until then
-      there is nothing to show, so the simulator hasn't started.</p>
-    <p><b>Nothing is uploaded.</b> The files are only read, and everything made from them stays in this
-      browser. Your browser may still ask whether to “upload” the folder: that is its word for letting a page read it.</p>
-    <p>Pick the <b>game</b> folder inside your FINAL FANTASY XIV folder. It takes a few minutes, about 400 MB of
-      disk and up to 3 GB of free memory. Keep this tab open and in front.</p>
-    <div class="buttons"><button id="need-extract">Extract from game folder…</button></div>
-    <p id="need-status"></p>
+    <div id="need-intro">
+      <p>FluffySim ships no Square Enix files: no models, arenas, effects, icons, music or game text. It reads
+        them from the game installed on your computer and keeps what a fight needs in this browser. Until then
+        there is nothing to show, so the simulator hasn't started.</p>
+      <p><b>Nothing is uploaded.</b> The files are only read, and everything made from them stays in this
+        browser. Your browser may still ask whether to “upload” the folder: that is its word for letting a page read it.</p>
+      <p>Pick the <b>game</b> folder inside your FINAL FANTASY XIV folder. The first fight takes longest, because
+        it brings along what all of them share. You can add others whenever you like.</p>
+    </div>
+    <div id="need-pick" hidden>
+      <label>Instance <select id="need-duty"></select></label>
+      <label>Mechanic <select id="need-fight"></select></label>
+      <div id="need-get"></div>
+      <button id="need-more" type="button" class="quiet">Choose several fights…</button>
+    </div>
     <a id="need-licenses" href="licenses.txt" target="_blank">Licences</a>
   </div>
   <div id="masochist" hidden>Huh. Masochist detected. 🙀<br><small>Standard movement is on.</small></div>
@@ -68,14 +74,7 @@
       <p id="mp-status"></p>
       <ul id="mp-members"></ul>
     </details>
-    <details id="assets-box">
-      <summary>Game assets</summary>
-      <p class="hint">Models, effects and music come from your own game install: pick your FINAL FANTASY XIV
-        folder (or its game or sqpack folder). Files are read in place and nothing leaves your computer;
-        the results are kept in this browser.</p>
-      <div class="buttons"><button id="extract">Extract from game folder…</button><button id="clear-assets">Forget extracted</button></div>
-      <p id="extract-status"></p>
-    </details>
+    <button id="files" type="button" class="quiet" hidden title="Extract more fights from your game, or delete some">Fights in this browser…</button>
     <a id="progress-link" href="progress/index.html" target="_blank">Development progress →</a>
   </div>
   <script type="module" src="/src/start.ts"></script>

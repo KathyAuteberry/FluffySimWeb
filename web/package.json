@@ -8,7 +8,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
-    "test": "node --test ship.test.mjs"
+    "test": "node --test ship.test.mjs plan.test.mjs"
   },
   "dependencies": {
     "brotli-dec-wasm": "^2.3.2",

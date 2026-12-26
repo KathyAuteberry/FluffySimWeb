@@ -101,3 +101,27 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0d1020; col
 #need-files button:disabled { opacity: .5; cursor: default; }
 #need-files a { color: #8fa6ff; font-size: 12px; }
 .needs-files > :not(#need-files) { display: none; }
+#need-pick label { display: flex; align-items: center; gap: 8px; margin: 8px 0; }
+#need-pick select { flex: 1; min-width: 0; background: #0d1020; color: #e8ecf5; border: 1px solid #3b4670; border-radius: 4px; padding: 4px; }
+#need-files button.quiet, #menu button.quiet, .files button.quiet { background: none; border-color: transparent; color: #8fa6ff; padding-left: 4px; padding-right: 4px; }
+#need-files button.quiet:hover, #menu button.quiet:hover, .files button.quiet:hover { text-decoration: underline; }
+#files { font-size: 12px; margin-top: 6px; }
+.getter .buttons, .files .buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.getter progress { width: 100%; margin-top: 10px; accent-color: #ffb86b; }
+.getter .estimate { margin: 12px 0 0; }
+.getter .outcome, .files .outcome { color: #ffb86b; min-height: 1.5em; margin: 6px 0; }
+.getter .hint { color: #99a; font-size: 12px; margin: 6px 0; }
+.getter [hidden], .files [hidden] { display: none; }
+.files { width: min(620px, calc(100vw - 32px)); max-height: calc(100vh - 32px); overflow: auto; box-sizing: border-box; background: #151a2e; color: #e8ecf5; border: 1px solid #3b4670; border-radius: 10px; padding: 18px 22px; line-height: 1.5; }
+.files::backdrop { background: #05070fb0; }
+.files h2 { margin: 0 0 8px; font-size: 18px; }
+.files button { background: #2d3a6b; color: #fff; border: 1px solid #4d5d99; border-radius: 5px; padding: 6px 14px; cursor: pointer; }
+.files button:disabled { opacity: .5; cursor: default; }
+.fights { max-height: 42vh; overflow: auto; border: 1px solid #2a3355; border-radius: 6px; padding: 6px 10px; }
+.fights summary { cursor: pointer; padding: 4px 0; }
+.fights label { display: flex; align-items: baseline; gap: 8px; padding: 2px 0; }
+.fights details label { padding-left: 18px; }
+.fights .state { margin-left: auto; color: #99a; font-size: 12px; text-align: right; }
+.fights .state[data-state=here] { color: #8fd18f; }
+.fights .state[data-state=update], .fights .state[data-state=unfinished] { color: #ffb86b; }
+.needs-files > dialog.files { display: block; }

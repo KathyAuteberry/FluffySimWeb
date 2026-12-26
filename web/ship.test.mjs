@@ -44,6 +44,8 @@ test('game formats and media under an allowed name', () => {
 test('game text in the data files', () => {
   refuses('data/dump/extra.json', JSON.stringify({ id: 'x', assets: { status: [{ name: 'Some status' }] } }), /has text at .assets.status.name/);
   refuses('data/dump/extra.json', JSON.stringify({ id: 'x', assets: { vfx: ['Some status'] } }), /has text at .assets.vfx/);
+  refuses('data/needs.json', JSON.stringify({ items: [['Some status', 1, '0123abcd']] }), /has text at .items/);
+  refuses('data/needs.json', JSON.stringify({ recipe: { party: [{ note: 'Some status' }] } }), /has text at .recipe.party.note/);
 });
 
 test('pieces of an extraction on this computer, wherever they are', () => {
@@ -54,6 +56,12 @@ test('pieces of an extraction on this computer, wherever they are', () => {
   writeFileSync(join(game, 'data/sheets/Status.csv'), `#,Description\n1,${line}\n`);
   refuses('_framework/Inside.wasm', wasm(secret.subarray(1000, 3000).toString('latin1')), /holds part of assets\/vfx\/a\.bin/, game);
   refuses('_framework/Inside.wasm', wasm(Buffer.from(line, 'utf16le').toString('latin1')), /holds part of data\/sheets\/Status\.csv/, game);
+  // A path in the lists is only a name; the same file's contents beside it are not.
+  const path = 'bg/ex2/05_zon_z3/common/vfx/eff/b1325deko1_u.avfx', inside = `{"path":"${path}","position":[100.25,0,99.5],"rotation":[0,0.7071,0,1]}`;
+  writeFileSync(join(game, 'assets/vfx/effects.json'), `[${Array(23).fill(inside).join()}]`);
+  const list = join(copy, 'data/needs.json'), kept = readFileSync(list);
+  writeFileSync(list, JSON.stringify({ items: [[path, 1, '0123abcd']] })); check(copy, game); writeFileSync(list, kept);
+  refuses('data/needs.json', `[${inside},${inside}]`, /holds part of assets\/vfx\/effects\.json/, game);
   refuses('app/text.js', `const a = "${line}"`, /holds part of data\/sheets\/Status\.csv/, game);
 });
 

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Actor } from './types';
-import { esc } from './hud';
+import { esc } from './escape';
 import { ROLE_SHORT } from './roles';
 
 // The player's target: a click on a character picks it, Tab cycles the enemies, Esc lets go.

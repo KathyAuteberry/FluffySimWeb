@@ -12,7 +12,7 @@ const ALLOWED = [
   /^index\.html$/, /^asset-sw\.js$/, /^licenses\.txt$/,
   new RegExp(`^${CODE_DIR}/[\\w.-]+\\.(js|css|wasm)$`),
   /^(extract\/)?_framework\/[\w.-]+\.(js|wasm)$/,
-  /^data\/dump\/[\w.-]+\.json$/,
+  /^data\/dump\/[\p{L}\p{N}_.-]+\.json$/u, /^data\/needs\.json$/,
 ];
 
 // ---- Copying ---------------------------------------------------------------------------------
@@ -21,6 +21,7 @@ export function ship(publicDir, dist, notices) {
   cpSync(join(publicDir, "asset-sw.js"), join(dist, "asset-sw.js"));
   for (const runtime of ["_framework", "extract/_framework"]) copyRuntime(join(publicDir, runtime), join(dist, runtime));
   copyDump(join(publicDir, "data/dump"), join(dist, "data/dump"));
+  copyNeeds(publicDir, dist);
   writeFileSync(join(dist, "licenses.txt"), notices);
 }
 
@@ -42,7 +43,7 @@ function copyRuntime(from, to) {
   writeFileSync(join(to, "dotnet.js"), text.replace(/\n\/\/# sourceMappingURL=.*/g, ""));
 }
 
-// The simulator's notes on which ids each scenario uses: the extractor's shopping list. Copied field
+// The simulator's notes on which ids each scenario uses. Copied field
 // by field, so that text can only come along under a name that is ours.
 function copyDump(from, to) {
   mkdirSync(to, { recursive: true });
@@ -53,6 +54,34 @@ function copyDump(from, to) {
     const { assets, runs } = read(file);
     write(file, { id, runs: [{ origin: runs[0].origin }], assets });
   }
+}
+
+// What each fight needs from the visitor's game, and how the extractor makes it: names, sizes and
+// fingerprints (tools/Extract, Items.cs). A list written by other code than the extractor in the build
+// would ask visitors for the wrong files, so that is refused.
+function copyNeeds(publicDir, dist) {
+  const path = join(publicDir, "data/needs.json");
+  if (!existsSync(path)) throw new Error("No list of the files each fight needs: run tools/extract.sh \"\" first.");
+  const { source, code, game, recipe, items, common, scenarios } = JSON.parse(readFileSync(path, "utf8"));
+  const now = extractorSource();
+  if (source !== now) throw new Error("The extractor has changed since it wrote data/needs.json: run tools/extract.sh \"\" again.");
+  if (readFileSync(join(publicDir, "extract/source.txt"), "utf8").trim() !== now) throw new Error("The visitors' extractor is older than its source: run tools/sync-extract.sh again.");
+  const dumped = JSON.parse(readFileSync(join(publicDir, "data/dump/index.json"), "utf8")).scenarios.map((s) => s.id).join();
+  if (scenarios.map((s) => s.id).join() !== dumped) throw new Error("data/needs.json and data/dump name different fights: run tools/extract.sh \"\" again.");
+  const { actions, timelines, eObjs, bnpcs, arenas, party } = recipe;
+  writeFileSync(join(dist, "data/needs.json"), JSON.stringify({
+    code, game, recipe: { actions, timelines, eObjs, bnpcs, arenas, party }, items, common,
+    scenarios: scenarios.map(({ id, duty, phase, name, native, items }) => ({ id, duty, phase, name, native, items })),
+  }));
+}
+
+// The same fingerprint as Source() in tools/Extract/Items.cs.
+export function extractorSource() {
+  const dir = resolve(import.meta.dirname, "../tools/Extract"), hash = createHash("sha256");
+  const files = readdirSync(dir).filter((f) => f.endsWith(".cs") && f !== "Program.cs").map((f) => [f, join(dir, f)]);
+  files.push(["ScdOgg.cs", resolve(dir, "../../../FluffySim/AnoMech/Core/Game/ScdOgg.cs")]);
+  for (const [, file] of files.sort((a, b) => (a[0] < b[0] ? -1 : 1))) hash.update(readFileSync(file));
+  return hash.digest("hex").slice(0, 8);
 }
 
 // ---- Checking --------------------------------------------------------------------------------
@@ -82,10 +111,14 @@ export function check(dist, publicDir) {
   };
   walk(dist);
   const local = fingerprints(publicDir);
-  for (const { at, bytes } of files) for (const p of [...contents(at, bytes), ...local(bytes)]) problems.push(`${at}: ${p}`);
+  for (const { at, bytes } of files) for (const p of [...contents(at, bytes), ...local(at.startsWith("data/") ? unnamed(bytes) : bytes)]) problems.push(`${at}: ${p}`);
   if (problems.length) throw new Error(`This build must not be served:\n  ${problems.slice(0, 40).join("\n  ")}${problems.length > 40 ? `\n  and ${problems.length - 40} more` : ""}`);
   return { files: files.length, bytes: files.reduce((n, f) => n + f.bytes.length, 0), compared: local.count };
 }
+
+// The lists name game files by path, and some extracted files name the same ones. Only a whole string that
+// is nothing but such a path is left out of the comparison.
+const unnamed = (bytes) => Buffer.from(bytes.toString("latin1").replace(/"[a-z0-9_]+(\/[\w.-]+)+\.(avfx|atex|tex|scd)"/g, '""'), "latin1");
 
 function* contents(at, bytes) {
   const raw = bytes.toString("latin1");
@@ -117,10 +150,13 @@ function* dump(at, text) {
   for (const [path, value] of strings) {
     // FluffySim's own names for its scenarios and seats, effect paths, and "slot:state" pairs.
     const fine = path === ".id" || path === ".scenarios.id" || path === ".scenarios.file" || path === ".party.Name"
-      || (path === ".assets.vfx" && /^[\w/]+\.avfx$/.test(value)) || (path === ".assets.mapEffect" && /^\d+:[0-9A-F]{8}$/.test(value));
+      || (at === "data/needs.json" && listed(path, value)) || (path === ".assets.vfx" && /^[\w/]+\.avfx$/.test(value)) || (path === ".assets.mapEffect" && /^\d+:[0-9A-F]{8}$/.test(value));
     if (!fine) yield `has text at ${path}`;
   }
 }
+
+const listed = (path, value) => /^\.scenarios\.(id|duty|phase|name)$/.test(path) || (path === ".code" && /^[0-9a-f]{8}$/.test(value)) || (path === ".game" && /^[\d.]+$/.test(value))
+  || (path === ".items" && /^([0-9a-f]{8}|sheets|icons|tables|(territory|bnpc|humans|bgm)\/\d+|[\w/.-]+\.(avfx|atex|tex|scd))$/.test(value));
 
 // Pieces of whatever game data this computer has extracted, to look for in the build: a few from
 // every file, and the longer texts of the sheets in the two encodings a program would hold them in.
