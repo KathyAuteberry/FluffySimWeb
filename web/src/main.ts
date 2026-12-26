@@ -224,6 +224,7 @@ function togglePause(): void {
 const perf = new PerfOverlay(view.renderer);
 const client = new PacketClient();
 client.fadeSeconds = (slot, timeline) => view.fadeSeconds(slot, timeline);
+client.stateOf = (row) => view.modelState(row);
 const packetLog: Packet[] = [];
 (window as unknown as { __fsw: unknown }).__fsw = { perf, music, sounds, client, packetLog, view, controls, focus, get sim() { return sim; }, get last() { return last; } };
 
@@ -242,6 +243,7 @@ function loop(now: number): void {
     const t0 = performance.now();
     if (last.actors) client.setParty(last.actors);
     if (last.packets) { client.apply(last.packets, last.clock); packetLog.push(...last.packets); if (packetLog.length > 2000) packetLog.splice(0, packetLog.length - 2000); }
+    for (const [actor, action] of last.acted ?? []) client.act(actor, action);
     client.turn(last.clock);
     if (last.territory && last.origin) {
       view.setArena(last.territory, new THREE.Vector3(...last.origin), 20);

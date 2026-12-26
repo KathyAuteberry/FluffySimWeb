@@ -1572,7 +1572,7 @@ export class VfxSystem {
   private actions: Record<string, ActionFx> = {};
   private timelines: Record<string, TimelineFx[]> = {};
   private sounds: Record<string, { time: number; path: string }[]> = {};
-  private played: { played: Record<string, string>; fades: Record<string, Fade[]> } = { played: {}, fades: {} };
+  private played: { played: Record<string, string>; fades: Record<string, Fade[]>; states?: Record<string, number> } = { played: {}, fades: {} };
   private readonly oneShots = new Map<Effect, number>();
   private index: { channeling: Record<string, { path: string }>; lockon: Record<string, string>; vfx: Record<string, string>; statusLoop: Record<string, string[]> } | null = null;
   private readonly base = `${import.meta.env.BASE_URL}assets/`;
@@ -1598,6 +1598,7 @@ export class VfxSystem {
 
   // A timeline key's effect entries, its [SKL_ID] filled with the actor's skeleton.
   // The timeline a scenario plays by number, and how it fades its actor in or out.
+  modelState(row: number): number { return this.played.states?.[row] ?? 0; }
   playedKey(id: number): string | undefined { return this.played.played[id]; }
   fades(key: string, skeleton: string | null): Fade[] { return this.played.fades[timelinePath(key, skeleton)] ?? []; }
 

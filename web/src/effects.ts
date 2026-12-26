@@ -30,7 +30,7 @@ export class SceneEffects {
   // Timeline effects waiting for their frame.
   private readonly queued: { at: number; path: string; anchor: Anchor; hold: number }[] = [];
   // Actor → the fades of the last timeline a scenario played on it, and when that began.
-  private readonly fading = new Map<number, { fades: Fade[]; at: number }>();
+  private readonly fading = new Map<number, { fades: Fade[]; at: number; until?: number }>();
   // Timeline sounds waiting for their frame, and what plays them.
   private readonly ringing: { at: number; path: string; from: THREE.Vector3 }[] = [];
   heard: ((path: string, from: THREE.Vector3) => void) | null = null;
@@ -52,7 +52,7 @@ export class SceneEffects {
   // fades (the warp a boss returns with) shows its actor.
   visibility(id: number): number {
     const f = this.fading.get(id);
-    if (!f) return 1;
+    if (!f || this.clock > (f.until ?? Infinity)) return 1;
     const frame = (this.clock - f.at) * 30;
     let shown = f.fades.length ? f.fades[0].from : 1;
     for (const k of f.fades) if (frame >= k.time) shown = k.from + (k.to - k.from) * Math.min(1, (frame - k.time) / Math.max(1, k.frames));
@@ -141,6 +141,12 @@ export class SceneEffects {
       const f = client.fired.shift()!;
       const fx = this.vfx.action(f.action);
       if (!fx) continue;
+      // An action can hide its actor too. UNVERIFIED: only one kept under "hide" leaves it hidden, until the
+      // next thing it does.
+      const fades = fx.release ? this.vfx.fades(fx.release, this.skeleton(f.actor)) : [];
+      const last = fades.at(-1);
+      if (last) this.fading.set(f.actor, { fades, at: this.clock, until: fx.release!.includes('/hide/') ? Infinity : this.clock + (last.time + last.frames) / 30 });
+      else if (this.fading.get(f.actor)?.until) this.fading.delete(f.actor);
       const spot = f.x || f.y || f.z ? new THREE.Vector3(f.x, f.y, f.z) : null;
       // A release's goal stays where its target stood when the action landed: the donut that
       // follows a dragon head's pop binds to the player who hugged it, and in game it stays put

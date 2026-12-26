@@ -80,6 +80,7 @@ export interface Snapshot {
   boundary?: { shape: 'circle' | 'square'; size: number };
   bgm?: { track: number; plays: number; offset: number };
   events: string[];
+  acted?: [actor: number, action: number][];
   packets?: Packet[];
 }
 

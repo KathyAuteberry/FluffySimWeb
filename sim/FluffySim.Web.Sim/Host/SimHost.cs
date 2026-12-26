@@ -23,6 +23,8 @@ public static partial class SimHost
     private static Game? game;
     private static IScenario? scenario;
     private static readonly List<string> events = [];
+    // What the player used since the last snapshot, which the sim resolves without a packet.
+    private static readonly List<(uint Actor, uint Action)> acted = [];
     private static readonly Dictionary<(uint Entity, ushort Status, uint Source), (float Remaining, float SeenAt)> statusClock = new();
     private static readonly Dictionary<FakeVfxHandle, float> vfxBorn = new();
     private static float clock;
@@ -176,6 +178,7 @@ public static partial class SimHost
         if (kind == "antikb") game.World.PracticeAntiKnockback.Activate(true);
         player.AddStatus(use.Status, use.Seconds);
         fake.UserActions.Act(new PlayerAction(PlayerActionStep.Resolved, FFXIVClientStructs.FFXIV.Client.Game.ActionType.Action, use.Action, player.EntityId));
+        acted.Add((player.EntityId, use.Action));
         return Natives.Data.Action(use.Action)?.Name ?? kind;
     }
 
@@ -309,6 +312,10 @@ public static partial class SimHost
                 w.WritePropertyName("packets");
                 w.WriteRawValue(JsonSerializer.Serialize(recorder.Drain()));
             }
+            w.WriteStartArray("acted");
+            foreach (var (actor, action) in acted) { w.WriteStartArray(); w.WriteNumberValue(actor); w.WriteNumberValue(action); w.WriteEndArray(); }
+            acted.Clear();
+            w.WriteEndArray();
             w.WriteStartArray("events");
             foreach (var e in events) w.WriteStringValue(e);
             lock (ConsoleLog.Pending)

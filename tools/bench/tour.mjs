@@ -29,7 +29,7 @@ function watch() {
     for (const a of last.actors ?? []) {
       const shown = view.actors.get(a.id);
       if (a.hidden || !shown?.root.visible) continue;
-      if (a.bnpcBase && !models.empty(a.bnpcBase) && !models.has(a.bnpcBase)) note(`no model: ${a.bnpcBase} ${a.displayName ?? a.name}${models.invisible(a.bnpcBase) ? ' (crystal stand-in)' : ''}`);
+      if (a.bnpcBase && !models.empty(a.bnpcBase) && !models.has(a.bnpcBase) && !models.copies(a.bnpcBase)) note(`no model: ${a.bnpcBase} ${a.displayName ?? a.name}`);
       if (a.role && !models.hasHuman(a.job)) note(`no model: job ${a.job}`);
       if (a.bnpcBase && a.cast && models.has(a.bnpcBase) && !models.castLoop(a.bnpcBase, a.cast.action)) note(`no cast animation: ${a.bnpcBase} ${a.displayName ?? a.name}, ${a.cast.action} ${a.cast.name}`);
       if (a.cast?.omen && view.castOmens.get(a.id)?.group.visible) note(`stand-in telegraph: ${a.cast.action} ${a.cast.name} ${a.cast.omen}`);

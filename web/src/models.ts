@@ -70,11 +70,14 @@ export class ModelLibrary {
 
   has(bnpcBase: number): boolean { return !!this.manifest[bnpcBase]?.File; }
 
-  invisible(bnpcBase: number): boolean { return !!this.manifest[bnpcBase]?.Invisible; }
+  // A person without a look of their own, which the server fills in with a player's (the projections of
+  // Fate Calibration).
+  copies(bnpcBase: number | undefined): boolean { const e = this.manifest[bnpcBase ?? 0]; return e?.Type === 1 && !e.File; }
 
-  // ModelChara type 0 has no model at all: script helpers that retail never draws. A model variant
-  // without a surface shows only the effect it carries.
-  empty(bnpcBase: number): boolean { const e = this.manifest[bnpcBase]; return e?.Type === 0 || (!!e?.Vfx && !e.File); }
+  // ModelChara type 0 has no model at all: script helpers that retail never draws. Neither do those with
+  // the game's invisible body, whose places the arena fills (Crystallize Time's hourglasses and crystal).
+  // A model variant without a surface shows only the effect it carries.
+  empty(bnpcBase: number): boolean { const e = this.manifest[bnpcBase]; return e?.Type === 0 || !!e?.Invisible || (!!e?.Vfx && !e.File); }
   vfx(bnpcBase: number): string | null { const path = this.manifest[bnpcBase]?.Vfx; return path && !UNSEEN.has(path) ? path : null; }
 
   instance(bnpcBase: number): Promise<ModelInstance | null> {

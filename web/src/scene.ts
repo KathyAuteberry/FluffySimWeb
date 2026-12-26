@@ -33,6 +33,9 @@ const BLEND = 0.2;
 const STILL = '_noanim_trans';
 const bindMatrix = new THREE.Matrix4();
 
+// ModelState → the idle it stands for, as the game's BNpcState rows pair them; 11 is the plain one.
+const STATE_IDLES: Record<number, string> = { 4: '_idle_sp1', 5: '_idle_sp2', 6: '_idle_sp3', 7: '_idle_sp4', 8: '_idle_sp1_high', 9: '_idle_sp2_high', 10: '_idle_sp3_high' };
+
 class ActorAnimation {
   private readonly mixer: THREE.AnimationMixer;
   private current: string | null = null;
@@ -45,30 +48,35 @@ class ActorAnimation {
     this.mixer.addEventListener('finished', () => {
       if (this.current === '_ded') return;
       if (this.oneShot) this.oneShot = null;
-      else if (this.castStage === 'start') this.castStage = 'loop';
+      else if (this.castStage === 'start' && this.looped) this.castStage = 'loop';
+      else return; // UNVERIFIED: a cast without a loop holds its last frame.
       this.current = null;
     });
   }
 
+  private readonly found = new Map<string, THREE.AnimationClip | undefined>();
   private clip(suffix: string): THREE.AnimationClip | undefined {
-    return this.clips.find((c) => c.name.endsWith(suffix));
+    if (!this.found.has(suffix)) this.found.set(suffix, this.clips.find((c) => c.name.endsWith(suffix)));
+    return this.found.get(suffix);
   }
 
-  // The action's release animation, when the extractor found one for this skeleton.
-  play(action: number): void {
-    if (!this.clip(`act_${action}`)) return;
-    this.oneShot = `act_${action}`;
+  // An action's release animation or a timeline's, when the extractor found one for this skeleton.
+  play(clip: string): void {
+    if (!this.clip(clip)) return;
+    this.oneShot = clip;
     this.castStage = null;
     this.current = null;
   }
 
-  // A cast loop's start and loop clips. UNVERIFIED: a skeleton without "_sp_<x>_1"/"_2lp" plays
-  // "_show_sp_<x>_start"/"_loop" (the Usurper carries only those for loop a, which most of its
-  // casts name).
+  // A cast's start and loop clips: a file of its own ("=<action>"), a show or hide pair ("show_a"), or the
+  // resident loop of that letter. A skeleton without it stays in its idle, as the recording shows the
+  // Usurper and the Oracle through Akh Morn.
+  private looped = false;
   private castClips(cast: string): [string | null, string | null] {
-    if (this.clip(`_sp_${cast}_1`) || this.clip(`_sp_${cast}_2lp`))
-      return [this.clip(`_sp_${cast}_1`) ? `_sp_${cast}_1` : null, this.clip(`_sp_${cast}_2lp`) ? `_sp_${cast}_2lp` : null];
-    return [this.clip(`_show_sp_${cast}_start`) ? `_show_sp_${cast}_start` : null, this.clip(`_show_sp_${cast}_loop`) ? `_show_sp_${cast}_loop` : null];
+    const has = (name: string): string | null => (this.clip(name) ? name : null);
+    if (cast[0] === '=') return [has(`cast_${cast.slice(1)}`), null];
+    const paired = /^(show|hide)_(.+)$/.exec(cast);
+    return paired ? [has(`_${paired[1]}_sp_${paired[2]}_start`), has(`_${paired[1]}_sp_${paired[2]}_loop`)] : [has(`_sp_${cast}_1`), has(`_sp_${cast}_2lp`)];
   }
 
   // UNVERIFIED: the first knockback clip read as the flight, the second as getting up from it.
@@ -80,8 +88,9 @@ class ActorAnimation {
     this.current = null;
   }
 
-  update(dead: boolean, moving: boolean, dt: number, cast: string | null): void {
+  update(dead: boolean, moving: boolean, dt: number, cast: string | null, state = 0): void {
     const [start, loop] = cast ? this.castClips(cast) : [null, null];
+    this.looped = !!loop;
     if (!cast) this.castStage = null;
     else if (!this.castStage && !this.oneShot) this.castStage = start ? 'start' : 'loop';
     let want: string, once = false;
@@ -89,7 +98,7 @@ class ActorAnimation {
     else if (this.oneShot) { want = this.oneShot; once = true; }
     else if (start && this.castStage === 'start') { want = start; once = true; }
     else if (loop) want = loop;
-    else want = moving ? '_02f_lp0' : '_id0';
+    else want = moving ? '_02f_lp0' : STATE_IDLES[state] && this.clip(STATE_IDLES[state]) ? STATE_IDLES[state] : '_id0';
     if (want !== this.current) {
       this.current = want;
       const clip = this.clip(want) ?? this.clip('_id0');
@@ -236,6 +245,7 @@ export class SceneView {
     this.arena = group;
     this.scenery = [];
     this.groupEffects.clear();
+    this.groupPlays = {};
     this.arenaScene.add(group);
     try {
       const url = `${import.meta.env.BASE_URL}assets/territory/${territory}/arena.glb`;
@@ -360,6 +370,10 @@ export class SceneView {
   private groupPlays: Record<string, Record<string, { Faded: number; Effects: [number, number, number][] }>> = {};
   private readonly expectedPlays: MapPlay[] = [];
 
+  // Map-effect slot → what it plays now, and which of those effects have no end.
+  private readonly held = new Map<number, MapPlay & { at: number; groups?: object; lasting?: [SceneryEffect, number, number][] }>();
+  private mapClock = 0;
+
   private playsOf(p: MapPlay): [SceneryEffect, number, number][] {
     const group = this.mapEffectGroups.get(p.slot);
     return Object.entries(this.groupPlays[String(group)] ?? {}).filter(([bit]) => p.timeline & Number(bit))
@@ -368,6 +382,9 @@ export class SceneView {
         return e ? [[e, from, to] as [SceneryEffect, number, number]] : [];
       }));
   }
+
+  // The ModelState a BNpcState row sets.
+  modelState(row: number): number { return this.effects.vfx.modelState(row); }
 
   // How long a map effect's timeline takes to fade from one look to the next.
   fadeSeconds(slot: number, timeline: number): number {
@@ -613,6 +630,7 @@ export class SceneView {
     const dt = Math.min(this.clock.getDelta(), 0.1) * (snap.paused ? 0 : 1);
     scrollMasks(dt);
     tintSkies(client?.weather.id === PULSING_WEATHER ? client.clock - client.weather.since : null);
+    this.party = (snap.actors ?? []).filter((a) => a.role || a.player);
     for (const a of snap.actors ?? []) {
       a.bnpcBase = this.models.shape(a.bnpcBase, a.form);
       live.add(a.id);
@@ -633,8 +651,8 @@ export class SceneView {
       view.root.position.set(a.x, a.y, a.z);
       view.root.rotation.y = a.rot;
       (view.body.material as THREE.MeshStandardMaterial).opacity = a.hp > 0 || !a.role ? 1 : 0.35;
-      for (const action of client?.takeActions(a.id) ?? []) view.anim?.play(action);
-      view.anim?.update(a.hp <= 0 && a.maxHp > 0, view.speed > 1.5 && !sliding, dt, a.cast && a.bnpcBase ? this.models.castLoop(a.bnpcBase, a.cast.action) : null);
+      for (const clip of client?.takeClips(a.id) ?? []) view.anim?.play(clip);
+      view.anim?.update(a.hp <= 0 && a.maxHp > 0, view.speed > 1.5 && !sliding, dt, a.cast && a.bnpcBase ? this.models.castLoop(a.bnpcBase, a.cast.action) : null, client?.modelStates.get(a.id));
       this.updateCastOmen(a);
     }
     for (const [id, view] of this.actors) if (!live.has(id)) this.removeActor(id, view);
@@ -644,8 +662,16 @@ export class SceneView {
     }
     this.updateVfx(snap);
     this.updateScenery();
-    for (const p of client?.mapPlays.splice(0) ?? [])
-      for (const [e, from, to] of this.playsOf(p)) this.effects.sceneryOnce(e.path, e.position, e.rotation, e.scale, from / 30, (to ? to - from : 300) / 30);
+    for (const p of client?.mapPlays.splice(0) ?? []) {
+      this.held.set(p.slot, { ...p, at: this.mapClock });
+      if (!p.settled) for (const [e, from, to] of this.playsOf(p)) if (to) this.effects.sceneryOnce(e.path, e.position, e.rotation, e.scale, from / 30, (to - from) / 30);
+    }
+    // An effect no timeline stops stays until its slot changes: the Fragment of Fate's crystal.
+    this.mapClock += dt;
+    for (const p of this.held.values()) {
+      if (p.groups !== this.groupPlays) { p.groups = this.groupPlays; p.lasting = this.playsOf(p).filter(([, , to]) => !to); }
+      for (const [e, from] of p.lasting!) if (p.settled || this.mapClock - p.at >= from / 30) this.effects.scenery(e.name, e.path, e.position, e.rotation, e.scale);
+    }
     this.effects.update(snap, client, dt, this.camera, this.marks);
     // The game's own ground markers replace the icon stand-ins once they load.
     this.waymarks.visible = !this.marks.some((m) => this.effects.has(`waymark:${m.slot}:${m.x}:${m.z}`));
@@ -742,6 +768,14 @@ export class SceneView {
     this.actors.delete(id);
   }
 
+  // Whose look a copy of a player has: it appears where its owner stands.
+  private ownerJob(a: Actor): number {
+    let best = 0, near = Infinity;
+    for (const p of this.party) { const d = Math.hypot(p.x - a.x, p.z - a.z); if (d < near) { near = d; best = p.job; } }
+    return best;
+  }
+  private party: Actor[] = [];
+
   private createActor(a: Actor): ActorView {
     const root = new THREE.Group();
     const isParty = !!a.role || a.player;
@@ -773,15 +807,6 @@ export class SceneView {
       root.add(halo);
     }
     if (!isParty && a.bnpcBase && this.models.empty(a.bnpcBase)) { body.visible = false; nose.visible = false; }
-    else if (!isParty && a.bnpcBase && this.models.invisible(a.bnpcBase)) {
-      // Retail draws these through layout objects and VFX the page doesn't render yet; a faint
-      // crystal marks where they stand.
-      body.visible = false; nose.visible = false;
-      const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.6), new THREE.MeshStandardMaterial({ color: 0xc9b6ff, emissive: 0x3a2a66, transparent: true, opacity: 0.55 }));
-      crystal.scale.set(1, 1.8, 1);
-      crystal.position.y = 1.4;
-      root.add(crystal);
-    }
     if (!isParty && a.bnpcBase && this.models.has(a.bnpcBase)) {
       body.visible = false; nose.visible = false;
       const scale = this.models.scale(a.bnpcBase);
@@ -797,8 +822,9 @@ export class SceneView {
     label.className = 'nameplate' + (isParty ? ' party' : ' enemy');
     this.overlay.appendChild(label);
     const view: ActorView = { key: actorKey(a), root, body, ring, label, marker: null, anim: null, speed: 0, thrown: 0 };
-    if (isParty && this.models.hasHuman(a.job)) {
-      void this.models.human(a.job).then((model) => {
+    const job = isParty ? a.job : this.models.copies(a.bnpcBase) ? this.ownerJob(a) : 0;
+    if (this.models.hasHuman(job)) {
+      void this.models.human(job).then((model) => {
         if (!model) return;
         body.visible = false; nose.visible = false;
         root.add(model.object);
@@ -1089,7 +1115,7 @@ function shadeAsGame(material: THREE.Material): THREE.Material {
   // Seen at a slant, the floor's fine lines blur into bands without it.
   if (material instanceof THREE.MeshStandardMaterial)
     for (const t of [material.map, material.emissiveMap, material.normalMap]) if (t) t.anisotropy = 8;
-  const data = material.userData as { shader?: string; diffuse?: number[]; emissive?: number[]; color?: number[]; scroll1?: number[]; layers?: number[]; multiDiffuse?: number[]; uvScale?: number[] };
+  const data = material.userData as { shader?: string; diffuse?: number[]; emissive?: number[]; color?: number[]; scroll?: number[]; scroll1?: number[]; layers?: number[]; multiDiffuse?: number[]; uvScale?: number[] };
   if (!(material instanceof THREE.MeshStandardMaterial) || !data.shader) return material;
   if (data.shader === 'lightshaft.shpk') {
     // Unlit: a lit material would add the arena lights' highlights on top of the glow.
@@ -1146,12 +1172,13 @@ function shadeAsGame(material: THREE.Material): THREE.Material {
     const glow = new THREE.Color(...rgb(data.emissive));
     material.emissive.copy(glow).multiplyScalar(1 / Math.max(1, glow.r, glow.g, glow.b));
     if (data.shader === 'bguvscroll.shpk') {
-      // UNVERIFIED: a second layer scrolls over the mask (an hourglass's sand), which is not
-      // extracted: an even, see-through glow comes closest to retail.
-      material.emissiveMap = null;
-      material.emissive.multiplyScalar(0.16);
+      // The mask glides over the piece (an hourglass's sand). UNVERIFIED: how see-through it is.
+      const [u, v] = data.scroll ?? [];
+      if (u || v) scrolling.push({ texture: material.emissiveMap, u: u ?? 0, v: v ?? 0 });
+      // Its constant is HDR (0, 9, 9) and its mask mostly dark. UNVERIFIED: how much of it shows, by eye.
+      material.emissiveIntensity = Math.sqrt(Math.max(1, glow.r, glow.g, glow.b));
       material.transparent = material.forceSinglePass = true;
-      material.opacity = 0.65;
+      material.opacity = 0.7;
     }
   } else material.emissive.setRGB(0, 0, 0);
   return material;
