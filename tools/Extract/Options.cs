@@ -17,6 +17,8 @@ sealed class Options
     public List<uint> Actions = [];
     // Per battle NPC, the actions of the scenarios it is in; without it, each gets all of Actions.
     public Dictionary<uint, SortedSet<uint>>? ActionsOf;
+    // Per battle NPC, the ActionTimeline rows its scenarios play by number.
+    public Dictionary<uint, SortedSet<uint>>? TimelinesOf;
 
     public Options With(string positional, Vector2[]? centers = null, float? radius = null)
     {

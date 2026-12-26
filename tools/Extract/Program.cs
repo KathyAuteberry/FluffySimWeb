@@ -33,6 +33,9 @@ if (args.Length > 1 && args[0] == "mtrl") { var g = new GameData(Options.Parse([
 if (args.Length > 2 && args[0] == "tex") { var g = new GameData(Options.Parse([]).Game, new LuminaOptions { PanicOnSheetChecksumMismatch = false }); foreach (var p in args[2..]) { if (g.GetFile<TexFile>(p) is not { } t) { Console.WriteLine($"missing {p}"); continue; } File.WriteAllBytes(Path.Combine(args[1], Path.GetFileNameWithoutExtension(p) + ".png"), Png.FromBgra(t.ImageData, t.Header.Width, t.Header.Height)); } return 0; }
 if (args.Length > 2 && args[0] == "pbd") { PbdProbe.Run(new GameData(Options.Parse([]).Game, new LuminaOptions { PanicOnSheetChecksumMismatch = false }), int.Parse(args[1]), args[2..].Select(int.Parse).ToArray()); return 0; }
 if (args.Length > 1 && args[0] == "lights") { Lights.Run(new GameData(Options.Parse([]).Game, new LuminaOptions { PanicOnSheetChecksumMismatch = false }), args[1..]); return 0; }
+if (args.Length > 1 && args[0] == "motion") { MotionProbe.Run(new GameData(Options.Parse([]).Game, new LuminaOptions { PanicOnSheetChecksumMismatch = false }), args[1]); return 0; }
+if (args.Length > 1 && args[0] == "ls") { var g = new GameData(Options.Parse([]).Game, new LuminaOptions { PanicOnSheetChecksumMismatch = false }); foreach (var p in args[1..]) MotionProbe.Folder(g, p); return 0; }
+if (args.Length > 1 && args[0] == "pap") { var g = new GameData(Options.Parse([]).Game, new LuminaOptions { PanicOnSheetChecksumMismatch = false }); foreach (var p in args[1..]) MotionProbe.Names(g, p); return 0; }
 if (args.Length > 0 && args[0] == "probe") { foreach (var a in args.Skip(1)) Probe.Dump(a); return 0; }
 
 var opts = Options.Parse(args);
@@ -45,7 +48,7 @@ switch (opts.Command)
     case "arena": Arena.Run(game, opts); break;
     case "mapstates": Arena.Run(game, opts, statesOnly: true); break;
     case "bnpc": Vfx.Run(game, opts.With(string.Join(',', Bnpc.Run(game, opts)))); break;
-    case "human": Human.Run(game, opts, new Dictionary<uint, Human.Preset>()); break;
+    case "human": opts.Actions = [.. Human.Buttons]; Human.Run(game, opts, new Dictionary<uint, Human.Preset>()); break;
     case "vfx": Vfx.Run(game, opts); break;
     case "binds": foreach (var s in opts.Positional.SelectMany(a => a.Split(','))) Eid.Add(game, opts.Out, s); break;
     case "eobj": Vfx.Run(game, opts.With(string.Join(',', EObjs.Run(game, opts, opts.Positional.SelectMany(a => a.Split(',')).Select(uint.Parse))))); break;

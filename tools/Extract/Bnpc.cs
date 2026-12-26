@@ -61,7 +61,11 @@ static class Bnpc
                 if (MeshExport.Build(game, glb, path, Imc.Read(game, Folder(path), variant, slot)?.Material ?? variant, textures, opts.MaxTexture, bones) is { } mesh) { glb.Node(Path.GetFileNameWithoutExtension(path), mesh, Matrix4x4.Identity, skin?.Item1); meshes++; }
             var casts = new Dictionary<string, string>();
             var castFx = new Dictionary<string, List<Tmb.Fx>>();
-            if (skeleton is not null && skin is { } sk) { AddAnimations(game, glb, mc.Type, mc.Model, skeleton, sk.Item2, castFx); AddActionAnimations(game, glb, mc.Type, mc.Model, skeleton, sk.Item2, opts.ActionsOf?.GetValueOrDefault(id) ?? [.. opts.Actions], casts); }
+            if (skeleton is not null && skin is { } sk) 
+            {
+                var resident = AddAnimations(game, glb, mc.Type, mc.Model, skeleton, sk.Item2, castFx);
+                AddActionAnimations(game, glb, mc.Type, mc.Model, skeleton, sk.Item2, resident, opts.ActionsOf?.GetValueOrDefault(id) ?? [.. opts.Actions], opts.TimelinesOf?.GetValueOrDefault(id) ?? [], casts);
+            }
             if (meshes == 0) { Console.WriteLine($"bnpc {id}: no model at {main.Path}"); manifest[id.ToString()] = new(null, scale, mc.Type, Skeleton: skl); return; }
             var file = $"{id}.glb";
             glb.Save(Path.Combine(dir, file));
@@ -98,65 +102,96 @@ static class Bnpc
         catch (Exception e) { Console.Error.WriteLine($"  skeleton {path}: {e.Message}"); return null; }
     }
 
-    // Every animation of the resident battle set (idle, deaths, generic casts), and the effects
-    // each cast loop's timelines start ("_sp_<x>_1" and "_sp_<x>_2lp" → castFx[x]).
-    private static void AddAnimations(GameData game, Glb glb, byte type, ushort model, Skeleton skeleton, int[] joints, Dictionary<string, List<Tmb.Fx>> castFx)
+    // Every animation of the resident battle set (idle, deaths, generic casts), the special idles a model
+    // state picks, and the effects each cast loop's timelines start ("_sp_<x>_1" and "_sp_<x>_2lp" → castFx[x]).
+    // Returns the names of the clips it stored.
+    private static HashSet<string> AddAnimations(GameData game, Glb glb, byte type, ushort model, Skeleton skeleton, int[] joints, Dictionary<string, List<Tmb.Fx>> castFx)
     {
-        // Some demihumans' set is an empty file. UNVERIFIED: those stand in their first special idle.
         var dir = $"chara/{Kind(type)}/{Prefix(type, model)}/animation/a0001/bt_common";
-        var special = $"{dir}/idle_sp/idle_sp_1.pap";
-        var path = new[] { $"{dir}/resident/{Kind(type)}.pap", $"{dir}/resident/idle.pap", special }.FirstOrDefault(p => game.GetFile(p)?.Data.Length > 32);
-        if (path is null || game.GetFile(path) is not { } file) { Console.WriteLine($"  no animations in {dir}"); return; }
-        Tagfile tf;
-        try { tf = Pap.Havok(file.Data); }
-        catch (Exception e) when (e is InvalidDataException or ArgumentException) { Console.WriteLine($"  no animations: {path}, {file.Data.Length} bytes: {e.Message}"); return; }
-        var infos = Pap.Animations(file.Data);
-        var timelines = Tmb.FromPap(file.Data);
-        for (var i = 0; i < infos.Count && i < timelines.Count; i++)
-            if (System.Text.RegularExpressions.Regex.Match(infos[i].Name, @"_sp_([a-z0-9]+)_(1|2lp)$") is { Success: true } m)
-                foreach (var fx in timelines[i].Where(f => f.Path.EndsWith(".avfx")))
-                    (castFx.TryGetValue(m.Groups[1].Value, out var l) ? l : castFx[m.Groups[1].Value] = []).Add(fx);
-        foreach (var info in infos)
+        var names = new HashSet<string>();
+        // A demihuman's set is spread over the files a person's is, some of them empty.
+        foreach (var name in new[] { Kind(type), "idle", "move_a" }) Add($"{dir}/resident/{name}.pap");
+        var stands = names.Any(n => n.EndsWith("_id0"));
+        for (var n = 1; n <= 5; n++)
         {
-            try
+            Add($"{dir}/idle_sp/idle_sp_{n}.pap");
+            Add($"{dir}/idle_sp/idle_sp_{n}_high.pap");
+        }
+        // UNVERIFIED: one without an idle of its own stands in its first special one.
+        if (!stands && names.FirstOrDefault(n => n.EndsWith("_idle_sp1")) is { } special) glb.SameAnimation(special, special + "_id0");
+        if (names.Count == 0) Console.WriteLine($"  no animations in {dir}");
+        return names;
+
+        void Add(string path)
+        {
+            if (game.GetFile(path) is not { Data.Length: > 32 } file) return;
+            Tagfile tf;
+            try { tf = Pap.Havok(file.Data); }
+            catch (Exception e) when (e is InvalidDataException or ArgumentException) { Console.WriteLine($"  no animations: {path}, {file.Data.Length} bytes: {e.Message}"); return; }
+            var infos = Pap.Animations(file.Data);
+            var timelines = Tmb.FromPap(file.Data);
+            for (var i = 0; i < infos.Count && i < timelines.Count; i++)
+                if (System.Text.RegularExpressions.Regex.Match(infos[i].Name, @"_sp_([a-z0-9]+)_(1|2lp)$") is { Success: true } m)
+                    foreach (var fx in timelines[i].Where(f => f.Path.EndsWith(".avfx")))
+                        (castFx.TryGetValue(m.Groups[1].Value, out var l) ? l : castFx[m.Groups[1].Value] = []).Add(fx);
+            foreach (var info in infos)
             {
-                var sampled = Pap.Sample(tf, info, skeleton);
-                if (path == special) sampled.Name += "_id0";
-                glb.Animation(sampled, joints, skeleton);
-                Console.WriteLine($"  anim {sampled.Name}");
+                if (!names.Add(info.Name)) continue;
+                try
+                {
+                    glb.Animation(Pap.Sample(tf, info, skeleton), joints, skeleton);
+                    Console.WriteLine($"  anim {info.Name}");
+                }
+                catch (Exception e) { names.Remove(info.Name); Console.Error.WriteLine($"  anim {info.Name}: {e.Message}"); }
             }
-            catch (Exception e) { Console.Error.WriteLine($"  anim {info.Name}: {e.Message}"); }
         }
     }
 
-    // Per action: its release animation (Action.AnimationEnd, a mon_sp file of this skeleton) as
-    // clip "act_<id>", and which resident cast loop its cast bar plays (Action.AnimationStart →
-    // "battle/mon_sp_<x>_start", the resident "<…>_sp_<x>_1" then "_sp_<x>_2lp").
-    private static void AddActionAnimations(GameData game, Glb glb, byte type, ushort model, Skeleton skeleton, int[] joints, IEnumerable<uint> actions, Dictionary<string, string> casts)
+    // Per action: its release animation (Action.AnimationEnd) as clip "act_<id>", and what its cast bar plays
+    // (Action.AnimationStart → "battle/mon_sp_<x>_start", the resident "<…>_sp_<x>_1" then "_sp_<x>_2lp"):
+    // the loop's letter, or "=<id>" for a file of its own, clip "cast_<id>". Per timeline a scenario plays by
+    // number, clip "tl_<id>".
+    private static void AddActionAnimations(GameData game, Glb glb, byte type, ushort model, Skeleton skeleton, int[] joints, HashSet<string> resident,
+        IEnumerable<uint> actions, IEnumerable<uint> timelines, Dictionary<string, string> casts)
     {
-        var stored = new Dictionary<string, string>();
+        var skl = Prefix(type, model);
+        var stored = new Dictionary<string, string?>();
         var sheet = game.GetExcelSheet<Lumina.Excel.Sheets.Action>()!;
         foreach (var id in actions)
         {
             if (sheet.GetRowOrDefault(id) is not { } action) continue;
             var start = action.AnimationStart.ValueNullable?.Name.ValueNullable?.Key.ToString() ?? "";
-            if (System.Text.RegularExpressions.Regex.Match(start, @"^battle/mon_sp_([a-z0-9]+)_start$") is { Success: true } m) casts[id.ToString()] = m.Groups[1].Value;
-            var key = action.AnimationEnd.ValueNullable?.Key.ToString() ?? "";
-            if (!key.Contains("[SKL_ID]")) continue;
-            var path = $"chara/{Kind(type)}/{Prefix(type, model)}/animation/a0001/bt_common/{key.Replace("[SKL_ID]", Prefix(type, model))}.pap";
-            if (stored.TryGetValue(path, out var twin)) { glb.SameAnimation(twin, $"act_{id}"); continue; }
-            if (game.GetFile(path) is not { } file) continue;
-            try
+            if (System.Text.RegularExpressions.Regex.Match(start, @"/mon_sp_([a-z0-9]+)_start$") is { Success: true } m) casts[id.ToString()] = (start.Contains("/show/") ? "show_" : start.Contains("/hide/") ? "hide_" : "") + m.Groups[1].Value;
+            else if (Clip(start, $"cast_{id}")) casts[id.ToString()] = $"={id}";
+            Clip(action.AnimationEnd.ValueNullable?.Key.ToString() ?? "", $"act_{id}");
+        }
+        var rows = game.GetExcelSheet<Lumina.Excel.Sheets.ActionTimeline>()!;
+        foreach (var id in timelines) Clip(rows.GetRowOrDefault(id)?.Key.ToString() ?? "", $"tl_{id}");
+
+        // A timeline's animation is in a file of its own name, or in the resident set.
+        bool Clip(string key, string name)
+        {
+            if (key == "") return false;
+            key = key.Replace("[SKL_ID]", skl);
+            if (!stored.TryGetValue(key, out var twin))
             {
-                var tf = Pap.Havok(file.Data);
-                var info = Pap.Animations(file.Data).First();
-                var sampled = Pap.Sample(tf, info, skeleton);
-                sampled.Name = $"act_{id}";
-                glb.Animation(sampled, joints, skeleton);
-                stored[path] = sampled.Name;
-                Console.WriteLine($"  action {id} {action.Name}: {key}");
+                twin = null;
+                if (game.GetFile($"chara/{Kind(type)}/{skl}/animation/a0001/bt_common/{key}.pap") is { Data.Length: > 32 } file)
+                    try
+                    {
+                        var sampled = Pap.Sample(Pap.Havok(file.Data), Pap.Animations(file.Data).First(), skeleton);
+                        sampled.Name = twin = name;
+                        glb.Animation(sampled, joints, skeleton);
+                        Console.WriteLine($"  {name}: {key}");
+                    }
+                    catch (Exception e) { twin = null; Console.Error.WriteLine($"  {name} {key}: {e.Message}"); }
+                else if (game.GetFile($"chara/action/{key}.tmb") is { } tmb && Tmb.Clip(tmb.Data) is { } own && resident.Contains(own)) { twin = own; glb.SameAnimation(own, name); }
+                stored[key] = twin;
+                return twin is not null;
             }
-            catch (Exception e) { Console.Error.WriteLine($"  action {id} {path}: {e.Message}"); }
+            if (twin is null) return false;
+            glb.SameAnimation(twin, name);
+            return true;
         }
     }
 

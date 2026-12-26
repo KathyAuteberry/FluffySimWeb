@@ -60,6 +60,10 @@ static class Tmb
         return list;
     }
 
+    // The animation a timeline plays (C010), as a PAP names it: cbbm_sp_b_1. Clip names all begin with cb and
+    // two letters more.
+    public static string? Clip(byte[] d) => System.Text.RegularExpressions.Regex.Match(Encoding.Latin1.GetString(d), @"cb[a-z]{2}_[a-z0-9_]+(?=\0)") is { Success: true } m ? m.Value : null;
+
     public static List<Sound> SoundsOf(byte[] d) => SoundsOf(d, 0);
 
     private static List<Sound> SoundsOf(byte[] d, int start)
@@ -78,6 +82,7 @@ static class Tmb
         return list;
     }
 
+    // The actor's own: a timeline may move others too, whose tracks follow and begin at their own start.
     private static List<Fade> Fades(byte[] d)
     {
         var list = new List<Fade>();
@@ -86,7 +91,7 @@ static class Tmb
         {
             var size = BinaryPrimitives.ReadInt32LittleEndian(d.AsSpan(at + 4));
             if (size <= 0) break;
-            if (Encoding.ASCII.GetString(d, at, 4) == "C094" && size >= 0x1C)
+            if (Encoding.ASCII.GetString(d, at, 4) == "C094" && size >= 0x1C && (list.Count == 0 || BinaryPrimitives.ReadInt16LittleEndian(d.AsSpan(at + 10)) >= list[^1].Time))
                 list.Add(new Fade(BinaryPrimitives.ReadInt16LittleEndian(d.AsSpan(at + 10)), BinaryPrimitives.ReadInt32LittleEndian(d.AsSpan(at + 12)),
                     BinaryPrimitives.ReadSingleLittleEndian(d.AsSpan(at + 20)), BinaryPrimitives.ReadSingleLittleEndian(d.AsSpan(at + 24))));
             at += size;
@@ -139,6 +144,9 @@ static class Tmb
             played[id.ToString()] = key;
             keys.Add(key);
         }
+        foreach (var key in table.Values.Select(v => v.Release).OfType<string>().Distinct())
+            foreach (var path in key.Contains("[SKL_ID]") ? skeletons.Select(s => TmbPath(key, s)) : [TmbPath(key, "")])
+                if (game.GetFile(path) is { } f && Fades(f.Data) is { Count: > 0 } list) fades[path] = list;
         var files = new SortedDictionary<string, List<Fx>>();
         var sounds = new SortedDictionary<string, List<Sound>>();
         foreach (var key in keys)
@@ -151,7 +159,7 @@ static class Tmb
         var json = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull };
         File.WriteAllText(Path.Combine(dir, "actions.json"), JsonSerializer.Serialize(table, json));
         File.WriteAllText(Path.Combine(dir, "tmb.json"), JsonSerializer.Serialize(files, json));
-        File.WriteAllText(Path.Combine(dir, "played.json"), JsonSerializer.Serialize(new { played, fades }, json));
+        File.WriteAllText(Path.Combine(dir, "played.json"), JsonSerializer.Serialize(new { played, fades, states = game.GetExcelSheet<Lumina.Excel.Sheets.BNpcState>()!.Where(r => r.ModelState != 0).ToDictionary(r => r.RowId.ToString(), r => r.ModelState) }, json));
         File.WriteAllText(Path.Combine(dir, "sounds.json"), JsonSerializer.Serialize(sounds, json));
         Sounds.Wanted.UnionWith(sounds.Values.SelectMany(l => l.Select(x => x.Path)));
         Console.WriteLine($"tmb: {table.Count} actions, {files.Count} timelines with effects");

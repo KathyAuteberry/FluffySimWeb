@@ -17,6 +17,7 @@ static class Materials
         [0x38A64362] = "emissive", // g_EmissiveColor
         [0x3F8AC211] = "multiDiffuse", // g_MultiDiffuseColor
         [0xA5D02C52] = "uvScale", // g_ColorUVScale: the first layer's, then the second's
+        [0x9A696A17] = "scroll", // bguvscroll.shpk: UNVERIFIED, read as each layer's scroll in texture widths a second
         [0xD27C58B9] = "color", // lightshaft.shpk's tint
         [0x5926A043] = "scroll0", // lightshaft.shpk: UNVERIFIED, read as its first texture's scroll
         [0xC02FF1F9] = "scroll1", // lightshaft.shpk: UNVERIFIED, read as its second texture's scroll

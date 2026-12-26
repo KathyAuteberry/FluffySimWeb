@@ -11,6 +11,10 @@ static class Human
 {
     private static readonly string[] Slots = ["met", "top", "glv", "dwn", "sho"];
 
+    // The actions behind the page's buttons, besides those the bots use: arm's length, surecast, rampart and
+    // each tank's strongest mitigation.
+    public static readonly uint[] Buttons = [7548, 7559, 7531, 36920, 36923, 36927, 36935];
+
     public sealed record Look(byte Tribe, byte Face, byte Hairstyle, byte TailShape, byte SkinColor = 0, byte EyeColor = 0, byte HairColor = 0, byte Gender = 1);
     public sealed record Preset(byte ClassJob, uint Body, uint Hands, uint Legs, uint Feet, Look Look);
 
@@ -40,7 +44,7 @@ static class Human
             Console.WriteLine($"job {jobId} {abbreviation} c{race}: {string.Join(", ", gear.Select(g => $"{g.Key} e{g.Value.Model:D4} v{g.Value.Variant}"))}");
 
             var tint = preset is null ? null : Palette.Tint(game, preset.Look);
-            var glb = Build(game, opts, race, gear, face, hair, tail, tint, (glb, joints, bones, textures) => Weapons.Attach(game, glb, items, abbreviation, preset is not null, race, joints, bones, textures, opts.MaxTexture), pushed: true);
+            var glb = Build(game, opts, race, gear, face, hair, tail, tint, (glb, joints, bones, textures) => Weapons.Attach(game, glb, items, abbreviation, preset is not null, race, joints, bones, textures, opts.MaxTexture), pushed: true, Own(game, abbreviation, opts.Actions));
             var name = $"job_{jobId}.glb";
             glb.Save(Path.Combine(dir, name));
             manifest[jobId.ToString()] = name;
@@ -50,7 +54,7 @@ static class Human
 
     // A figure's body, gear and hair on its race's skeleton, with the clips it stands and runs in.
     private static Glb Build(GameData game, Options opts, string race, Dictionary<string, (int Model, int Variant)> gear, int face, int hair, int? tail,
-        Func<Materials.Baked, Vector4?>? tint, Func<Glb, int[], Dictionary<string, int>, Dictionary<string, byte[]?>, string?>? arm, bool pushed)
+        Func<Materials.Baked, Vector4?>? tint, Func<Glb, int[], Dictionary<string, int>, Dictionary<string, byte[]?>, string?>? arm, bool pushed, IEnumerable<Lumina.Excel.Sheets.Action>? actions = null)
     {
         var pbd = new Pbd(game.GetFile("chara/xls/boneDeformer/human.pbd")!.Data);
         var skeleton = Skeleton.FromSklb((game.GetFile($"chara/human/c{race}/skeleton/base/b0001/skl_c{race}b0001.sklb") ?? throw new FileNotFoundException($"no skeleton for c{race}")).Data);
@@ -83,7 +87,7 @@ static class Human
         var armed = arm?.Invoke(glb, joints, bones, textures);
         // A stance's own idle and run come first, so the page finds them before the unarmed ones.
         if (armed is { } stance)
-            foreach (var pap in new[] { "idle", "move_a" }) Borrowed($"chara/human/c0101/animation/a0001/{stance}/resident/{pap}.pap", n => n.EndsWith("_id0") || n.EndsWith("_02f_lp0"));
+            foreach (var pap in new[] { "idle", "move_a" }) Borrowed(game.GetFile($"chara/human/c0101/animation/a0001/{stance}/resident/{pap}.pap"), n => n.EndsWith("_id0") || n.EndsWith("_02f_lp0"));
         foreach (var pap in new[] { "idle", "move_a" })
         {
             var file = game.GetFile($"chara/human/c{race}/animation/a0001/bt_common/resident/{pap}.pap")
@@ -97,31 +101,59 @@ static class Human
                 catch (Exception e) { Console.Error.WriteLine($"  anim {info.Name}: {e.Message}"); }
             }
         }
-        if (pushed) Borrowed("chara/human/c0101/animation/a0001/bt_common/resident/action.pap", n => n.Contains("_pc_knockback_"));
+        const string common = "chara/human/c0101/animation/a0001/bt_common";
+        if (pushed) Borrowed(game.GetFile($"{common}/resident/action.pap"), n => n.Contains("_pc_knockback_"));
+        // The file with a person's deaths, whose name nobody has worked out: only its hash is known.
+        Borrowed(ByHash(game, $"{common}/resident", 0xDEEAB310), n => n.EndsWith("_ded"));
+        foreach (var action in actions ?? [])
+        {
+            // UNVERIFIED: a weapon's own version of an action, where it has one, before the common one.
+            var key = action.AnimationEnd.ValueNullable?.Key.ToString() ?? "";
+            var own = armed is null ? null : game.GetFile($"chara/human/c0101/animation/a0001/{armed}/{key}.pap");
+            if ((own ?? game.GetFile($"{common}/{key}.pap")) is { } file) Borrowed(file, _ => true, $"act_{action.RowId}");
+            else if (game.GetFile($"chara/action/{key}.tmb") is { } tmb && Tmb.Clip(tmb.Data) is { } clip) Borrowed(game.GetFile($"{common}/resident/action.pap"), n => n == clip, $"act_{action.RowId}");
+        }
 
         // Only the Hyuran man has these. Another body keeps its own bone lengths and takes the turns;
         // what moves (the hips, a grip) moves in proportion to the leg. UNVERIFIED against the game.
-        void Borrowed(string path, Func<string, bool> wanted)
+        void Borrowed(Lumina.Data.FileResource? file, Func<string, bool> wanted, string? name = null)
         {
-            if (game.GetFile(path) is not { } file) { Console.WriteLine($"  missing {path}"); return; }
+            if (file is null) { Console.WriteLine("  an animation to borrow is missing"); return; }
             var lender = Skeleton.FromSklb(game.GetFile("chara/human/c0101/skeleton/base/b0001/skl_c0101b0001.sklb")!.Data);
             var hips = Array.IndexOf(lender.Names, "n_hara");
             var size = hips >= 0 && bones.TryGetValue("n_hara", out var own) ? skeleton.Translations[own].Length() / lender.Translations[hips].Length() : 1;
             var tf = Pap.Havok(file.Data);
-            foreach (var info in Pap.Animations(file.Data).Where(i => wanted(i.Name)))
+            foreach (var info in Pap.Animations(file.Data).Where(i => wanted(i.Name)).Take(name is null ? int.MaxValue : 1))
                 try
                 {
                     var from = Pap.Sample(tf, info, lender);
-                    var to = new SampledAnimation { Name = from.Name, Frames = from.Frames, FrameDuration = from.FrameDuration };
+                    var to = new SampledAnimation { Name = name ?? from.Name, Frames = from.Frames, FrameDuration = from.FrameDuration };
                     foreach (var (bone, (t, r, sc)) in from.Tracks)
                         if (bones.TryGetValue(lender.Names[bone], out var mine))
                             to.Tracks[mine] = ([.. t.Select(v => skeleton.Translations[mine] + (v - lender.Translations[bone]) * size)], r, sc);
                     glb.Animation(to, joints, skeleton);
-                    Console.WriteLine($"  anim {info.Name}, borrowed at {size:F2}");
+                    Console.WriteLine($"  anim {info.Name}{(name is null ? "" : $" as {name}")}, borrowed at {size:F2}");
                 }
                 catch (Exception e) { Console.Error.WriteLine($"  anim {info.Name}: {e.Message}"); }
         }
         return glb;
+    }
+
+    // The players' actions among these that a job has.
+    private static IEnumerable<Lumina.Excel.Sheets.Action> Own(GameData game, string job, IEnumerable<uint> actions)
+    {
+        var has = typeof(ClassJobCategory).GetProperty(job);
+        var sheet = game.GetExcelSheet<Lumina.Excel.Sheets.Action>()!;
+        return actions.Select(sheet.GetRowOrDefault).OfType<Lumina.Excel.Sheets.Action>()
+            .Where(a => a.ClassJobCategory.ValueNullable is { RowId: not 0 } c && has?.GetValue(c) is true && a.AnimationEnd.RowId != 0);
+    }
+
+    private static Lumina.Data.FileResource? ByHash(GameData game, string folder, uint file)
+    {
+        var hash = (ulong)GameData.ParseFilePath(folder + "/x").FolderHash << 32 | file;
+        foreach (var category in game.Repositories.Values.SelectMany(r => r.Categories.Values).SelectMany(c => c))
+            if (category.IndexHashTableEntries?.TryGetValue(hash, out var entry) == true) return category.GetFile<Lumina.Data.FileResource>(entry.DataFileId, entry.Offset);
+        return null;
     }
 
     // A human among the battle NPCs, from the look and gear the sheets give it. Null when they give none:
