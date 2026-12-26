@@ -12,7 +12,7 @@ const WAYMARK_EFFECTS = !new URLSearchParams(location.search).has('waymarkicons'
 const OMEN_EFFECTS = !new URLSearchParams(location.search).has('omenshapes');
 const GROUND_SECONDS = 8; // UNVERIFIED: how long a placed ground effect plays before it is let go.
 
-interface Live { effect: Effect | null; pending: boolean; seen: number }
+interface Live { effect: Effect | null; pending: boolean; seen: number; failed?: boolean }
 interface PlacedEffect { path: string; position: number[]; rotation: number[]; scale: number[] }
 
 // Keeps the game's own effects in step with what the sim shows: tethers, effects attached to
@@ -56,7 +56,8 @@ export class SceneEffects {
     return shown;
   }
 
-  has(key: string): boolean { return !!this.live.get(key)?.effect; }
+  // Also while it loads: a stand-in must not flash for the first frame.
+  has(key: string): boolean { const l = this.live.get(key); return !!l && !l.failed; }
 
   update(snap: Snapshot, client: PacketClient | undefined, dt: number, camera: THREE.Camera, waymarks: Waymark[]): void {
     // A run starting over shows everyone again.
@@ -238,7 +239,7 @@ export class SceneEffects {
     const entry: Live = { effect: null, pending: true, seen: this.frame };
     this.live.set(key, entry);
     void this.vfx.spawn(path, anchor).then((e) => {
-      if (!e) return;
+      if (!e) { entry.failed = true; return; }
       if (!entry.pending) this.vfx.remove(e); else entry.effect = e;
     });
   }

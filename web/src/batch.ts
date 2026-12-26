@@ -8,8 +8,9 @@ export interface BatchUv { name: string; layout: string }
 function strideOf(textures: number): number { return PLACE + Math.ceil((textures * 6 + 2) / 4) * 4; }
 
 // Whether a kind's shader stays within the 16 attributes WebGL promises: position, uv and colour,
-// `more` of the model's own, and the batch's.
-export function fitsBatch(textures: number, more: number): boolean { return 3 + more + strideOf(textures) / 4 <= 16; }
+// `more` of the model's own, and the batch's. One is kept spare: a shader of exactly 16 was refused
+// here with "Too many attributes" (seen once, in Light Rampant; the reason is not known).
+export function fitsBatch(textures: number, more: number): boolean { return 3 + more + strideOf(textures) / 4 <= 15; }
 
 // Many particles of one kind in one draw, in the order they were added.
 export class ParticleBatch {
