@@ -78,6 +78,9 @@ export class ModelLibrary {
   // the game's invisible body, whose places the arena fills (Crystallize Time's hourglasses and crystal).
   // A model variant without a surface shows only the effect it carries.
   empty(bnpcBase: number): boolean { const e = this.manifest[bnpcBase]; return e?.Type === 0 || !!e?.Invisible || (!!e?.Vfx && !e.File); }
+  // UNVERIFIED: ModelChara type 5 names no model in any of its 24 rows. One that can't be targeted is a
+  // helper with nothing to draw (the great wyrm of Darklit Dragonsong); Alexander's plasma shield can be.
+  nameless(bnpcBase: number | undefined): boolean { const e = this.manifest[bnpcBase ?? 0]; return e?.Type === 5 && !e.File; }
   vfx(bnpcBase: number): string | null { const path = this.manifest[bnpcBase]?.Vfx; return path && !UNSEEN.has(path) ? path : null; }
 
   instance(bnpcBase: number): Promise<ModelInstance | null> {

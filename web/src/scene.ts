@@ -692,7 +692,7 @@ export class SceneView {
       // The player's job and seat are set when a run starts, after the actor first shows up.
       if (view && view.key !== actorKey(a)) { this.removeActor(a.id, view); view = undefined; }
       if (!view) { view = this.createActor(a); this.actors.set(a.id, view); }
-      view.root.visible = !a.hidden && this.effects.visibility(a.id) > 0.5;
+      view.root.visible = !a.hidden && this.effects.visibility(a.id) > 0.5 && (a.targetable || !this.models.nameless(a.bnpcBase));
       const moved = Math.hypot(a.x - view.root.position.x, a.z - view.root.position.z);
       view.speed = dt > 0 ? view.speed * 0.7 + (moved / dt) * 0.3 : view.speed;
       // Faster than anyone runs but no teleport, for more than a moment: something pushes them.

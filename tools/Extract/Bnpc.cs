@@ -163,6 +163,7 @@ static class Bnpc
             var start = action.AnimationStart.ValueNullable?.Name.ValueNullable?.Key.ToString() ?? "";
             if (System.Text.RegularExpressions.Regex.Match(start, @"/mon_sp_([a-z0-9]+)_start$") is { Success: true } m) casts[id.ToString()] = (start.Contains("/show/") ? "show_" : start.Contains("/hide/") ? "hide_" : "") + m.Groups[1].Value;
             else if (Clip(start, $"cast_{id}")) casts[id.ToString()] = $"={id}";
+            else if (start != "") Console.WriteLine($"  cast {id}: nothing for {start}");
             Clip(action.AnimationEnd.ValueNullable?.Key.ToString() ?? "", $"act_{id}");
         }
         var rows = game.GetExcelSheet<Lumina.Excel.Sheets.ActionTimeline>()!;

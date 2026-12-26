@@ -1630,6 +1630,9 @@ export class VfxSystem {
 
   private load(path: string): Promise<EffectDef | null> {
     let p = this.defs.get(path);
+    // The sim has no game sheets: a head marker a scenario attaches itself carries its number for a name.
+    const marker = /^vfx\/lockon\/eff\/(\d+)\.avfx$/.exec(path);
+    if (!p && marker) this.defs.set(path, p = this.ready.then(() => { const named = this.lockonPath(Number(marker[1])); return named && named !== path ? this.load(named) : null; }));
     if (!p) {
       p = fetch(`${this.base}${path.replace(/\.avfx$/, '.json')}`)
         .then((r) => (r.ok ? r.json() : null))
