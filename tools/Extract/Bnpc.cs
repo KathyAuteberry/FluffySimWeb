@@ -3,7 +3,7 @@ using System.Text.Json;
 using Lumina;
 
 // Battle NPC models: BNpcBase → ModelChara → the monster body or demihuman equipment models, as
-// bind-pose glTF. Humans (ModelChara type 1) need race bodies and NpcEquip and are not built yet.
+// bind-pose glTF. Humans (ModelChara type 1) are built by Human.
 static class Bnpc
 {
     // Returns the effect files the models' cast animations start.
@@ -21,20 +21,35 @@ static class Bnpc
         foreach (var arg in opts.Positional.SelectMany(a => a.Split(',')))
         {
             var id = uint.Parse(arg);
-            if (bases.GetRowOrDefault(id) is not { } bnpc) { Console.WriteLine($"bnpc {id}: no row"); continue; }
+            // One monster that can't be read leaves the rest of the fight its own.
+            try { One(id); } catch (Exception e) { Console.WriteLine($"bnpc {id}: failed: {e}"); }
+        }
+        File.WriteAllText(manifestPath, JsonSerializer.Serialize(manifest, new JsonSerializerOptions { WriteIndented = true }));
+        return effects;
+
+        void One(uint id)
+        {
+            if (bases.GetRowOrDefault(id) is not { } bnpc) { Console.WriteLine($"bnpc {id}: no row"); return; }
             var mc = bnpc.ModelChara.Value;
             var skl = mc.Type is 2 or 3 ? Prefix(mc.Type, mc.Model) : null;
             // The generic helper body: retail never draws it, the encounter's VFX stand in.
-            if (mc.Type == 3 && mc.Model == 9994) { manifest[id.ToString()] = new(null, bnpc.Scale, mc.Type, true, Skeleton: skl); Console.WriteLine($"bnpc {id}: invisible helper"); continue; }
+            if (mc.Type == 3 && mc.Model == 9994) { manifest[id.ToString()] = new(null, bnpc.Scale, mc.Type, true, Skeleton: skl); Console.WriteLine($"bnpc {id}: invisible helper"); return; }
             if (skl is not null) Eid.Add(game, opts.Out, skl);
+            if (mc.Type == 1 && Human.Npc(game, opts, bnpc) is { } figure)
+            {
+                figure.Save(Path.Combine(dir, $"{id}.glb"));
+                manifest[id.ToString()] = new($"{id}.glb", bnpc.Scale, mc.Type);
+                Console.WriteLine($"bnpc {id}: a person, scale {bnpc.Scale} → {id}.glb");
+                return;
+            }
             var paths = ModelPaths(mc.Type, mc.Model, mc.Base);
-            if (paths.Count == 0) { Console.WriteLine($"bnpc {id}: ModelChara {bnpc.ModelChara.RowId} type {mc.Type} not supported"); manifest[id.ToString()] = new(null, bnpc.Scale, mc.Type, Skeleton: skl); continue; }
+            if (paths.Count == 0) { Console.WriteLine($"bnpc {id}: ModelChara {bnpc.ModelChara.RowId} type {mc.Type} not supported"); manifest[id.ToString()] = new(null, bnpc.Scale, mc.Type, Skeleton: skl); return; }
             // UNVERIFIED for demihumans: the body piece's variant stands for the whole.
             var folder = paths[0][..paths[0].IndexOf("/model/", StringComparison.Ordinal)];
             var look = Imc.Read(game, folder, mc.Variant, mc.Type == 2 ? 1 : 0);
             var worn = look is { } l0 ? Imc.Effect(game, folder, l0.Vfx, mc.Type == 3 ? 'm' : 'e') : null;
             if (worn is not null) effects.Add(worn);
-            if (mc.Type == 3 && look is { Material: 0 }) { manifest[id.ToString()] = new(null, bnpc.Scale, mc.Type, Skeleton: skl, Vfx: worn); Console.WriteLine($"bnpc {id}: no surface, effect {worn}"); continue; }
+            if (mc.Type == 3 && look is { Material: 0 }) { manifest[id.ToString()] = new(null, bnpc.Scale, mc.Type, Skeleton: skl, Vfx: worn); Console.WriteLine($"bnpc {id}: no surface, effect {worn}"); return; }
             var glb = new Glb();
             var textures = new Dictionary<string, byte[]?>();
             var meshes = 0;
@@ -46,15 +61,13 @@ static class Bnpc
             var casts = new Dictionary<string, string>();
             var castFx = new Dictionary<string, List<Tmb.Fx>>();
             if (skeleton is not null && skin is { } sk) { AddAnimations(game, glb, mc.Type, mc.Model, skeleton, sk.Item2, castFx); AddActionAnimations(game, glb, mc.Type, mc.Model, skeleton, sk.Item2, opts.Actions, casts); }
-            if (meshes == 0) { Console.WriteLine($"bnpc {id}: no model at {paths[0]}"); manifest[id.ToString()] = new(null, bnpc.Scale, mc.Type, Skeleton: skl); continue; }
+            if (meshes == 0) { Console.WriteLine($"bnpc {id}: no model at {paths[0]}"); manifest[id.ToString()] = new(null, bnpc.Scale, mc.Type, Skeleton: skl); return; }
             var file = $"{id}.glb";
             glb.Save(Path.Combine(dir, file));
             manifest[id.ToString()] = new(file, bnpc.Scale, mc.Type, Casts: casts.Count > 0 ? casts : null, Skeleton: skl, CastFx: castFx.Count > 0 ? castFx : null, Vfx: worn);
             foreach (var fx in castFx.Values.SelectMany(l => l)) effects.Add(fx.Path);
             Console.WriteLine($"bnpc {id}: {paths[0]} v{mc.Variant} scale {bnpc.Scale} → {file}");
         }
-        File.WriteAllText(manifestPath, JsonSerializer.Serialize(manifest, new JsonSerializerOptions { WriteIndented = true }));
-        return effects;
     }
 
     // The skeleton id a [SKL_ID] timeline key resolves with.
@@ -81,7 +94,9 @@ static class Bnpc
         var path = $"{dir}/{Kind(type)}.pap";
         var file = game.GetFile(path) ?? game.GetFile(path = $"{dir}/idle.pap");
         if (file is null) { Console.WriteLine($"  no animations at {path}"); return; }
-        var tf = Pap.Havok(file.Data);
+        Tagfile tf;
+        try { tf = Pap.Havok(file.Data); }
+        catch (Exception e) when (e is InvalidDataException or ArgumentException) { Console.WriteLine($"  no animations: {path}, {file.Data.Length} bytes: {e.Message}"); return; }
         var infos = Pap.Animations(file.Data);
         var timelines = Tmb.FromPap(file.Data);
         for (var i = 0; i < infos.Count && i < timelines.Count; i++)

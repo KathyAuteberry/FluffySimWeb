@@ -17,7 +17,7 @@ static class Palette
         var d = game.GetFile("chara/xls/charamake/human.cmp")?.Data;
         if (d is null) return null;
         Vector3 At(int index) => new Vector3(d[index * 4], d[index * 4 + 1], d[index * 4 + 2]) / 255f;
-        var clan = (look.Tribe - 1) * 2 + 1; // female
+        var clan = (look.Tribe - 1) * 2 + look.Gender; // the male one first
         var clanBase = 2 * Block + clan * Clan;
         var skin = At(clanBase + 256 + 512 + look.SkinColor);
         var hair = At(clanBase + 256 + 512 + 256 + look.HairColor);

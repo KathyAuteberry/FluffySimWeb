@@ -117,6 +117,8 @@ static class Materials
 
         var diffuse = diffusePath is null ? null : Texture(game, diffusePath, maxTexture);
         var index = useTable ? Texture(game, indexPath!, maxTexture) : null;
+        if (index is null) useTable = false;
+        if (diffuse is null && !useTable) return new(null, false, materialPath, null);
         var (w, h) = diffuse is { } d ? (d.W, d.H) : (index!.Value.W, index!.Value.H);
         var outBgra = new byte[w * h * 4];
         var transparent = 0;
