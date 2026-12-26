@@ -14,6 +14,10 @@ const HIDDEN_OUTSIDE: Record<number, { layer: string; phases: string[] }[]> = {
     { layer: 'n4gw02lit1', phases: ['', 'I1', 'P1', 'P2', 'P3', 'P5'] }],
 };
 
+// Pieces no phase shows. UNVERIFIED: Unending Coil's red blade, as wide as Nael, stands in the middle of the floor
+// where the party and the boss fight. Its shared group likely brings it down at a cutscene; no packet names it.
+export const NEVER_SHOWN: Record<number, RegExp> = { 733: /f1b4_q2_swod1/ };
+
 // Layers named after a boss belong to its phase alone; without this every phase's floor, sky and lights
 // show at once. Read from the names, UNVERIFIED against the game. Layers of the cutscenes never show.
 // Dragonsong's names count stages rather than phases, and Dancing Mad's phases are numbered unlike the

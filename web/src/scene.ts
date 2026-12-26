@@ -8,7 +8,7 @@ import type { ModelLibrary } from './models';
 import { iconUrl, markerIconUrl } from './gamedata';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { type ArenaParts, loadArenaFile } from './arenafile';
-import { activeLayerSets, hiddenWithoutSet, otherPhase } from './arenas';
+import { activeLayerSets, hiddenWithoutSet, otherPhase, NEVER_SHOWN } from './arenas';
 import { SceneEffects, tethers } from './effects';
 import { ScreenPipeline } from './screenfx';
 import { softDepth } from './vfx';
@@ -615,6 +615,7 @@ export class SceneView {
   private showsPiece(o: THREE.Object3D, state: ArenaState, slots: Map<number, number>): boolean | undefined {
     const parts = o.name.split('|');
     if (parts.length < 3) return undefined;
+    if (NEVER_SHOWN[this.arenaTerritory]?.test(o.name)) return false;
     // GLTFLoader drops the ':' of "<lgb>:<layerId>:<layerName>".
     const layerId = Number(/^(?:bg|planmap|planevent|planlive|vfx)(\d+)/.exec(parts[0])?.[1] ?? NaN);
     const group = Number(parts[2]);
