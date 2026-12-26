@@ -162,6 +162,8 @@ static class Bnpc
             if (sheet.GetRowOrDefault(id) is not { } action) continue;
             var start = action.AnimationStart.ValueNullable?.Name.ValueNullable?.Key.ToString() ?? "";
             if (System.Text.RegularExpressions.Regex.Match(start, @"/mon_sp_([a-z0-9]+)_start$") is { Success: true } m) casts[id.ToString()] = (start.Contains("/show/") ? "show_" : start.Contains("/hide/") ? "hide_" : "") + m.Groups[1].Value;
+            // UNVERIFIED: a player's spell on a monster plays the one magic cast its set has, whatever the school.
+            else if (start.StartsWith("battle/magic_") && resident.Any(n => n.EndsWith("_mgc_thm_2lp"))) casts[id.ToString()] = "magic";
             else if (Clip(start, $"cast_{id}")) casts[id.ToString()] = $"={id}";
             else if (start != "") Console.WriteLine($"  cast {id}: nothing for {start}");
             Clip(action.AnimationEnd.ValueNullable?.Key.ToString() ?? "", $"act_{id}");
