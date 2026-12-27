@@ -35,6 +35,9 @@ public static partial class SimHost
     private static AnoMech.Multiplayer.PacketRecorder? recorder;
     private static AnoMech.Multiplayer.MultiplayerManager? multiplayer;
     private static SpawnLog? spawns;
+    private static SeatLog? seats;
+    // Begun since the last snapshot: what the page knows of an earlier stay is out of date.
+    private static bool newStay;
 
     [JSExport]
     public static void AddSheet(string name, string csv)
@@ -57,6 +60,7 @@ public static partial class SimHost
         Natives.Data = CachedGameData.Wrap(Natives.Data);
         Natives.BattleCharas = spawns = new SpawnLog(Natives.BattleCharas);
         recorder = AnoMech.Multiplayer.PacketRecorder.Install();
+        Natives.BattleCharas = seats = new SeatLog(recorder, Natives.BattleCharas);
         DalamudServices.Install(nameof(Plugin.Config), new Configuration());
         multiplayer = new AnoMech.Multiplayer.MultiplayerManager { RelayFactory = secret => new WebRelay(secret) };
         DalamudServices.Install(nameof(Plugin.Multiplayer), multiplayer);
@@ -65,6 +69,8 @@ public static partial class SimHost
         fake.UserActions.Enabled = true;
         DalamudServices.Install(nameof(Plugin.Game), game);
         game.PartyMemberKilled += (role, cause, _, _) => events.Add($"{role} died: {cause}");
+        // Before the next stay, which can begin in the same tick.
+        game.InstanceExited += () => recorder.Recording = false;
         game.MechanicFailed += reason => events.Add($"Mechanic failed: {reason}");
     }
 
@@ -139,7 +145,7 @@ public static partial class SimHost
             recorder!.Drain();
             recorder.Recording = true;
             game.StartScenario(new RunScenarioParams(scenario, new LocalPartyProvider { RoleOverride = (PartyRole)role }, strat, 0, seed, Learn: learning && scenario.SupportsLearnMode),
-                refusal => { if (refusal is null) recorder.TagSeats(game.World.Party); });
+                refusal => { if (refusal is null) seats!.Tag(game.World.Party, guest: false); });
             fake.Frame(1f / 60f, game.Tick);
             return game.Status < SessionStatus.Running ? "did not start" : "";
         }
@@ -221,13 +227,29 @@ public static partial class SimHost
             if (game!.Status >= SessionStatus.InZone) WalkPlayer(delta, move, facing);
             fake!.Frame(Unscaled(delta), d => { Natives.Tick(d); game.Tick(d); mp.Tick(d); });
             TickActions(delta);
+            seats!.Tag(game.World.Party, guest: !mp.IsHost);
+            RecordStay();
         }
         else if (game is { Status: >= SessionStatus.InZone })
         {
             WalkPlayer(delta, move, facing);
             fake!.Frame(Unscaled(delta), game.Tick);
             TickActions(delta);
+            RecordStay();
         }
+    }
+
+    // In a session a stay in a duty begins and ends inside a tick, not in Start and Stop. As in Start, the
+    // zone-in itself is left out.
+    private static void RecordStay()
+    {
+        var staying = game!.Status >= SessionStatus.InZone;
+        if (staying && !recorder!.Recording)
+        {
+            recorder.Drain();
+            newStay = true;
+        }
+        recorder!.Recording = staying;
     }
 
     // FakeGame.Frame scales by the clock's speed, which a step's own tick may have changed since.
@@ -351,10 +373,15 @@ public static partial class SimHost
                 WriteActions(w);
                 WriteLearn(w);
             }
-            if (recorder is { HasPending: true })
+            if (newStay || recorder is { HasPending: true })
             {
-                w.WritePropertyName("packets");
-                w.WriteRawValue(JsonSerializer.Serialize(recorder.Drain()));
+                w.WriteStartArray("packets");
+                if (newStay) { w.WriteStartObject(); w.WriteString("k", "newStay"); w.WriteEndObject(); }
+                newStay = false;
+                // The host's copy of what only another player's own client shows.
+                foreach (var packet in recorder!.Drain().Where(p => p is not AnoMech.Multiplayer.ControlPacket { OwnerOnly: true }))
+                    JsonSerializer.Serialize(w, packet);
+                w.WriteEndArray();
             }
             w.WriteStartArray("acted");
             foreach (var (actor, action) in acted) { w.WriteStartArray(); w.WriteNumberValue(actor); w.WriteNumberValue(action); w.WriteEndArray(); }

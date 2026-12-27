@@ -85,6 +85,8 @@ export class PacketClient {
     this.clock = clock;
     for (const p of packets) {
       switch (p.k) {
+        // In a session the duty changes without this page asking for it.
+        case 'newStay': this.reset(); break;
         case 'control': this.control(this.id(p.Actor as number), p.Category as number, p.Args as number[], this.id(p.ArgActor as number)); break;
         case 'controlTarget': this.control(this.id(p.Actor as number), p.Category as number, p.Args as number[], this.id(p.Target as number)); break;
         case 'npc': this.modelStates.set(p.Actor as number, p.ModelState as number); break;
