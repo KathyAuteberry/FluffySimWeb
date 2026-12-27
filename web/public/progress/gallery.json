@@ -1208,5 +1208,20 @@
     "caption": "Apocalypse’s lights travel round the arena; before, none showed."
    }
   ]
+ },
+ {
+  "title": "Your buttons and your keys",
+  "shots": [
+   {
+    "file": "shots/2026-12-27-013.webp",
+    "time": "2026-12-27T17:00:00.000Z",
+    "caption": "Every job has a bar with what the sim answers to: invulnerabilities, mitigation, Provoke and more, with cooldowns and what is still active."
+   },
+   {
+    "file": "shots/2026-12-27-014.webp",
+    "time": "2026-12-27T17:00:00.000Z",
+    "caption": "Point at a button and press a key to bind it; moving and the camera have their keys here too."
+   }
+  ]
  }
 ]

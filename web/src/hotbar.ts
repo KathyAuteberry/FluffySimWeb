@@ -88,6 +88,8 @@ export class Hotbar {
     }
   }
 
+  nameOf(id: string): string | null { return this.slots.find((s) => buttonKey(s.button) === id)?.button.name ?? null; }
+
   // Whether the key was one of the bar's.
   pressKey(id: string): boolean {
     const slot = this.slots.find((s) => buttonKey(s.button) === id);

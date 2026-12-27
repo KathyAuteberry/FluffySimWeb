@@ -12,6 +12,7 @@ import { Controls, type MovementType } from './input';
 import { esc } from './escape';
 import { Hud } from './hud';
 import { Hotbar, type Button } from './hotbar';
+import { KeyBinder } from './keybind';
 import { Keys } from './keys';
 import { loadGameData } from './gamedata';
 import { JOBS, JOBS_OF_ROLE, ROLES, ROLE_SHORT } from './roles';
@@ -261,9 +262,9 @@ soundInput.value = String(sounds.volume);
 soundInput.addEventListener('input', () => sounds.setVolume(Number(soundInput.value)));
 $('pause').addEventListener('click', () => togglePause());
 $('reroll').addEventListener('click', () => { seedInput.value = String((Math.random() * 1e6) | 0); });
-$('tb-menu').addEventListener('click', () => menu.classList.toggle('hidden'));
-$('tb-pause').addEventListener('click', () => togglePause());
-$('tb-restart').addEventListener('click', () => void start());
+$('tb-menu').addEventListener('click', () => { if (binder.open) binder.close(); else menu.classList.toggle('hidden'); });
+$('tb-pause').addEventListener('click', () => { if (!binder.open) togglePause(); });
+$('tb-restart').addEventListener('click', () => { if (!binder.open) void start(); });
 // Not focused by a click: Space and Enter would press the button again.
 $('toolbar').addEventListener('mousedown', (e) => e.preventDefault());
 const hotbar = new Hotbar($('hotbar'), keys, (b) => void useAction(b));
@@ -273,6 +274,20 @@ keys.on('pause', () => togglePause());
 keys.on('restart', () => void start());
 window.addEventListener('keydown', (e) => { if (e.code === 'Escape' && !targeting.clear()) menu.classList.toggle('hidden'); });
 hud.onPick((id) => { targeting.id = id; });
+
+// The fight waits while keys are set.
+let waits = false, menuWas = false;
+const binder = new KeyBinder(keys, (id) => hotbar.nameOf(id), () => JOBS[Number(jobSelect.value)] ?? 'job’s', (open) => {
+  $('tb-keys').classList.toggle('on', open);
+  if (open) { menuWas = !menu.classList.contains('hidden'); menu.classList.add('hidden'); } else menu.classList.toggle('hidden', !menuWas);
+  if (open) { waits = last?.status === 'Running' && !paused; if (waits) togglePause(); } else if (waits && paused) togglePause();
+});
+$('tb-keys').addEventListener('click', () => binder.toggle());
+keys.listen(showKeys);
+function showKeys(): void {
+  for (const b of document.querySelectorAll<HTMLElement>('#toolbar [data-bind]')) b.querySelector('kbd')!.textContent = keys.label(keys.keyOf(b.dataset.bind!));
+}
+showKeys();
 
 async function useAction(button: Button): Promise<void> {
   if (autopilot.checked) { hud.addLog('The autopilot is playing your seat: switch it off in the menu to press buttons.'); return; }

@@ -72,18 +72,18 @@ export class Keys {
       if (!e.repeat) this.press(e.code, id);
     }, true);
     window.addEventListener('keyup', (e) => this.release(e.code), true);
+    // Not cancelled here: that would take away the mouse events below, which keep the browser from going back.
     window.addEventListener('pointerdown', (e) => {
       const key = chord(e);
       if (!key) return;
-      if (this.capture) { e.preventDefault(); e.stopImmediatePropagation(); this.capture(key, e); return; }
+      if (this.capture) { e.stopImmediatePropagation(); this.capture(key, e); return; }
       const id = this.byKey.get(key) ?? this.byKey.get(`Mouse${e.button + 1}`);
       if (!id) return;
-      e.preventDefault();
       this.press(`Mouse${e.button + 1}`, id);
     }, true);
     window.addEventListener('pointerup', (e) => this.release(`Mouse${e.button + 1}`), true);
     // The side buttons would leave the page.
-    window.addEventListener('mouseup', (e) => { if (e.button > 2) e.preventDefault(); });
+    for (const type of ['mousedown', 'mouseup', 'auxclick'] as const) window.addEventListener(type, (e) => { if (e.button > 0 && e.button !== 2) e.preventDefault(); }, true);
     window.addEventListener('blur', () => this.letGo());
   }
 

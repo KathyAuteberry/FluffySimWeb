@@ -156,3 +156,20 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0d1020; col
 #own-cast[hidden] { display: none; }
 #own-cast div { height: 100%; background: linear-gradient(90deg, #3f6fd8, #8fb4ff); }
 #own-cast span { position: absolute; left: 6px; top: 0; } #own-cast em { position: absolute; right: 6px; top: 0; font-style: normal; }
+
+/* Setting keys. */
+#binding { position: fixed; top: 64px; left: 0; right: 0; margin: 0 auto; width: min(700px, calc(100vw - 28px)); max-height: calc(100vh - var(--bar, 52px) - 100px); overflow: auto; z-index: 6;
+  background: #151a2ef5; border: 1px solid #ffb86b; border-radius: 10px; padding: 14px 20px 16px; box-shadow: 0 10px 40px #000a; }
+#binding[hidden] { display: none; }
+#binding h2 { margin: 0 0 4px; font-size: 18px; } #binding h3 { margin: 0 0 6px; font-size: 13px; color: #ffb86b; }
+#binding p { margin: 4px 0 10px; color: #b9c0d8; font-size: 13px; } #binding p b { color: #fff; }
+#binding .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 6px 14px; }
+#binding .tile { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 8px; margin-bottom: 4px; background: #0d1020; border: 1px solid #2f3960; border-radius: 6px; cursor: default; }
+#binding .tile kbd { font: 700 12px/1.5 inherit; font-family: inherit; background: #2d3a6b; border-radius: 4px; padding: 0 7px; white-space: nowrap; }
+#binding .note { min-height: 1.4em; margin: 8px 0; color: #9fffaf; font-size: 14px; } #binding .note.warn { color: #ffd88a; }
+#binding .buttons { display: flex; gap: 8px; } #binding .main { margin-left: auto; }
+#binding button { background: #2d3a6b; color: #fff; border: 1px solid #4d5d99; border-radius: 5px; padding: 6px 14px; cursor: pointer; }
+#binding button:hover { background: #3d4d8b; }
+.binding [data-bind].pointed { outline: 2px solid #ffb86b; outline-offset: 1px; }
+.binding .slot { cursor: default; opacity: 1; } .binding .slot kbd { font-size: 13px; color: #ffd9a8; }
+.binding #self-status, .binding #own-cast { display: none; }
