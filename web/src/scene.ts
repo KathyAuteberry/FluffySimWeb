@@ -1159,22 +1159,22 @@ const LAYER_GLOW = 0.5;
 
 // A layered background material: two textures with a layout and colour each, blended by the
 // vertices. An arena floor's tiles stand diagonally in one and straight in the other.
-function drawLayers(material: THREE.MeshStandardMaterial, data: { diffuse?: number[]; multiDiffuse?: number[]; uvScale?: number[]; emissive?: number[] }): void {
+function drawLayers(material: THREE.MeshStandardMaterial, data: { diffuse?: number[]; multiDiffuse?: number[]; uvScale?: number[]; emissive?: number[]; multiEmissive?: number[] }): void {
   const second = material.aoMap ?? material.map!, scale = data.uvScale ?? [1, 1, 1, 1];
   if (material.aoMap) { second.colorSpace = THREE.SRGBColorSpace; second.anisotropy = 8; material.aoMap = null; }
   const tint = [new THREE.Color(...rgb(data.diffuse ?? [1])), new THREE.Color(...rgb(data.multiDiffuse ?? data.diffuse ?? [1]))];
-  const glow = new THREE.Vector3(...rgb(data.emissive ?? [0])).multiplyScalar(LAYER_GLOW);
+  const glow = [data.emissive ?? [0], data.multiEmissive ?? data.emissive ?? [0]].map((g) => new THREE.Vector3(...rgb(g)).multiplyScalar(LAYER_GLOW));
   const uniforms = { second: { value: second }, layerGlow: { value: glow }, layerScale: { value: new THREE.Vector4(...scale) }, layerTint: { value: tint } };
   material.userData.layerUniforms = uniforms;
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = `attribute vec2 uv1;\nattribute float _blend;\nvarying vec3 vSecond;\n${shader.vertexShader}`
       .replace('#include <uv_vertex>', '#include <uv_vertex>\nvSecond = vec3(uv1, _blend);');
-    shader.fragmentShader = `uniform sampler2D second;\nuniform vec4 layerScale;\nuniform vec3 layerTint[2], layerGlow;\nvarying vec3 vSecond;\n${shader.fragmentShader}`
+    shader.fragmentShader = `uniform sampler2D second;\nuniform vec4 layerScale;\nuniform vec3 layerTint[2], layerGlow[2];\nvarying vec3 vSecond;\n${shader.fragmentShader}`
       .replace('#include <map_fragment>', `vec4 layer0 = texture2D(map, vMapUv * layerScale.xy), layer1 = texture2D(second, vSecond.xy * layerScale.zw);
 layer0.rgb *= layerTint[0]; layer1.rgb *= layerTint[1];
 diffuseColor *= mix(layer0, layer1, vSecond.z);`)
-      .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\ntotalEmissiveRadiance += layerGlow * diffuseColor.rgb;');
+      .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\ntotalEmissiveRadiance += mix(layerGlow[0], layerGlow[1], vSecond.z) * diffuseColor.rgb;');
   };
   material.customProgramCacheKey = () => 'layers';
 }
@@ -1209,7 +1209,7 @@ function shadeAsGame(material: THREE.Material): THREE.Material {
   // Seen at a slant, the floor's fine lines blur into bands without it.
   if (material instanceof THREE.MeshStandardMaterial)
     for (const t of [material.map, material.emissiveMap, material.normalMap]) if (t) t.anisotropy = 8;
-  const data = material.userData as { shader?: string; diffuse?: number[]; emissive?: number[]; color?: number[]; scroll?: number[]; scroll1?: number[]; layers?: number[]; multiDiffuse?: number[]; uvScale?: number[] };
+  const data = material.userData as { shader?: string; diffuse?: number[]; emissive?: number[]; color?: number[]; scroll?: number[]; scroll1?: number[]; layers?: number[]; multiDiffuse?: number[]; multiEmissive?: number[]; uvScale?: number[] };
   if (!(material instanceof THREE.MeshStandardMaterial) || !data.shader) return material;
   if (data.shader === 'lightshaft.shpk') {
     // Unlit: a lit material would add the arena lights' highlights on top of the glow.
@@ -1245,16 +1245,33 @@ function shadeAsGame(material: THREE.Material): THREE.Material {
   // A piece with no diffuse colour but an emissive one shows its texture as light: the space
   // dome around the arena is drawn this way, and lit it came out black.
   const dark = data.diffuse && Math.max(...data.diffuse) === 0;
-  if (dark && data.emissive && Math.max(...data.emissive) > 0 && material.map && !material.emissiveMap) {
-    const glow = new THREE.Color(...rgb(data.emissive));
-    const sky = new THREE.MeshBasicMaterial({ name: material.name, map: material.map, side: material.side, fog: false, color: glow.multiplyScalar(1 / Math.max(1, glow.r, glow.g, glow.b)) });
+  const lights = [data.emissive ?? [0], data.multiEmissive ?? [0]], brightest = Math.max(...lights.flat());
+  if (dark && brightest > 0 && material.map && !material.emissiveMap) {
+    const sky = new THREE.MeshBasicMaterial({ name: material.name, map: material.map, side: material.side, fog: false });
     sky.userData = material.userData;
-    const [u, v] = data.uvScale ?? [1, 1];
-    if (u !== 1 || v !== 1) {
+    const [u, v, u2, v2] = data.uvScale ?? [1, 1, 1, 1];
+    if (data.layers) {
+      // Each layer with its own light: DMU's nebulae shine only in the second, FRU's clouds only in the first.
+      const second = material.aoMap ?? material.map;
+      second.colorSpace = THREE.SRGBColorSpace;
+      const uniforms = { second: { value: second }, layerGlow: { value: lights.map((l) => new THREE.Vector3(...rgb(l)).divideScalar(Math.max(1, brightest))) } };
       sky.onBeforeCompile = (shader) => {
-        shader.vertexShader = shader.vertexShader.replace('#include <uv_vertex>', `#include <uv_vertex>\nvMapUv *= vec2(${u.toFixed(4)}, ${v.toFixed(4)});`);
+        Object.assign(shader.uniforms, uniforms);
+        shader.vertexShader = `attribute vec2 uv1;\nattribute float _blend;\nvarying vec3 vSecond;\n${shader.vertexShader}`
+          .replace('#include <uv_vertex>', '#include <uv_vertex>\nvSecond = vec3(uv1, _blend);');
+        shader.fragmentShader = `uniform sampler2D second;\nuniform vec3 layerGlow[2];\nvarying vec3 vSecond;\n${shader.fragmentShader}`
+          .replace('#include <map_fragment>', `diffuseColor.rgb *= mix(texture2D(map, vMapUv * vec2(${u.toFixed(4)}, ${v.toFixed(4)})).rgb * layerGlow[0],
+  texture2D(second, vSecond.xy * vec2(${u2.toFixed(4)}, ${v2.toFixed(4)})).rgb * layerGlow[1], vSecond.z);`);
       };
-      sky.customProgramCacheKey = () => `dome ${u} ${v}`;
+      sky.customProgramCacheKey = () => `dome layers ${u} ${v} ${u2} ${v2}`;
+    } else {
+      sky.color.setRGB(...rgb(lights[0])).multiplyScalar(1 / Math.max(1, brightest));
+      if (u !== 1 || v !== 1) {
+        sky.onBeforeCompile = (shader) => {
+          shader.vertexShader = shader.vertexShader.replace('#include <uv_vertex>', `#include <uv_vertex>\nvMapUv *= vec2(${u.toFixed(4)}, ${v.toFixed(4)});`);
+        };
+        sky.customProgramCacheKey = () => `dome ${u} ${v}`;
+      }
     }
     if (/_a3_spa\d/.test(material.name)) skies.push(sky);
     // UNVERIFIED: the weather tints this dome like the clouds'; strength and colour fitted to a recording's stars.
