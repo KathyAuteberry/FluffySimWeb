@@ -57,7 +57,8 @@ export class Lobby {
   }
 
   // `seats`: a smaller duty's names for its seats, null for those it doesn't have.
-  render(s: MpState, seats?: (string | null)[]): void {
+  // `note`: said instead of how the session stands.
+  render(s: MpState, seats?: (string | null)[], note = ''): void {
     const ready = s.inSession && s.connected && !!s.code && !s.waitingForHost && s.members.some((m) => m.me);
     $('mp-connect').hidden = s.inSession;
     $('mp-lobby').hidden = !s.inSession;
@@ -66,7 +67,7 @@ export class Lobby {
     const standing = s.members.filter((m) => !m.role), host = s.members.find((m) => m.host), me = s.members.find((m) => m.me);
     // Only the host is told apart: everyone's version has to match the host's.
     const otherVersion = !s.isHost && !!host?.otherVersion;
-    $('mp-status').textContent = !s.inSession ? s.error ?? ''
+    $('mp-status').textContent = note ? note : !s.inSession ? s.error ?? ''
       : s.reconnecting ? 'The connection dropped. Reconnecting…'
       : !s.connected || !s.code ? 'Connecting…'
       : s.waitingForHost || !me ? 'Waiting for the host to answer…'

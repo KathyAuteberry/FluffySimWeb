@@ -19,7 +19,8 @@ export const GENERAL: General[] = [
   { id: 'camera.out', label: 'Zoom out', group: 'Camera', keys: ['PageDown'] },
   { id: 'target.next', label: 'Next enemy', group: 'Game', keys: ['Tab'] },
   { id: 'pause', label: 'Pause', group: 'Game', keys: ['Space'] },
-  { id: 'restart', label: 'Restart', group: 'Game', keys: ['Enter'] },
+  { id: 'restart', label: 'Restart', group: 'Game', keys: ['Shift+KeyR'] },
+  { id: 'chat', label: 'Write in the chat', group: 'Game', keys: ['Enter'] },
 ];
 
 // What each place on the bar has until the player says otherwise.
@@ -65,7 +66,7 @@ export class Keys {
     window.addEventListener('keydown', (e) => {
       const key = chord(e);
       if (this.capture) { e.preventDefault(); e.stopImmediatePropagation(); this.capture(key, e); return; }
-      if (typing(e.target) || /^(Space|Enter|Tab|Arrow\w+|Page\w+)$/.test(e.code) && (e.target as HTMLElement).closest?.('#menu, dialog')) return;
+      if (typing(e.target) || /^(Space|Enter|Tab|Arrow\w+|Page\w+)$/.test(e.code) && (e.target as HTMLElement).closest?.('#menu, #chat, dialog')) return;
       const id = key && this.find(key, e);
       if (!id) return;
       e.preventDefault();

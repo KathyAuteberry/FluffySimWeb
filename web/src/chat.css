@@ -1,0 +1,24 @@
+/* In the corner over the hotbar, clear of the party list, the enemy list and, from 1024 pixels on, the menu. */
+#chat { position: fixed; z-index: 8; right: 14px; bottom: calc(var(--bar, 52px) + 26px); font-size: 13px; }
+#chat [hidden], .binding #chat { display: none; }
+#chat button { background: rgba(14,18,34,.85); color: #dfe8ff; border: 1px solid #44507a; border-radius: 6px; padding: 2px 8px; font: inherit; font-size: 12px; cursor: pointer; }
+#chat button:hover { border-color: #8fa6ff; }
+#chat button.on { border-color: #ffd54d; color: #ffd54d; }
+#chat .tab { padding: 6px 10px; font-size: 13px; }
+#chat .tab kbd { font-size: 10px; opacity: .65; margin-left: 4px; }
+#chat .tab.unread { border-color: #ffb86b; }
+#chat .tab b { margin-left: 5px; padding: 0 6px; border-radius: 99px; background: #ffb86b; color: #1a1420; } #chat .tab b:empty { display: none; }
+#chat section { width: clamp(230px, calc(50vw - 290px), 300px); padding: 6px 10px 4px; background: #151a2ed9; border: 1px solid #3b4670; border-radius: 10px; box-shadow: 0 4px 16px #0008; }
+#chat header { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
+#chat h2 { flex: 1; margin: 0; font-size: 13px; color: #ffb86b; }
+#chat .lines { height: clamp(70px, 20vh, 170px); overflow-y: auto; overscroll-behavior: contain; overflow-wrap: anywhere; user-select: text; }
+#chat .head { display: flex; gap: 6px; align-items: baseline; margin-top: 4px; } #chat .more .head { display: none; }
+#chat .head b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #8cbfff; } #chat .own .head b { color: #ffd54d; }
+#chat time { flex: none; color: #99a3c0; font-size: 11px; }
+#chat .sending .text { color: #99a3c0; } #chat .line em { display: none; font-style: normal; } #chat .lost { color: #ff9a9a; } #chat .lost em { display: inline; }
+#chat .members { max-height: 96px; overflow-y: auto; margin-bottom: 4px; padding: 4px 8px; background: #0d1020; border: 1px solid #2f3960; border-radius: 6px; }
+#chat .members label { display: flex; align-items: center; gap: 6px; padding: 1px 0; cursor: pointer; } #chat .members span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#chat .members p { margin: 0; color: #99a3c0; }
+#chat section > input { width: 100%; margin-top: 4px; background: #0d1020; color: #e8ecf5; border: 1px solid #3b4670; border-radius: 4px; padding: 4px 6px; font: inherit; }
+#chat section > input:focus { outline: none; border-color: #ffb86b; } #chat section > input:disabled { opacity: .5; }
+#chat section > p { min-height: 1.35em; margin: 2px 0 0; font-size: 11px; color: #99a3c0; } #chat section > p.warn { color: #ffd88a; }

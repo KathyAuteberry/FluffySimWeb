@@ -1,3 +1,4 @@
+import type { ChatNews, SendResult } from './chat';
 import { PacketClient } from './client';
 import { omenPath } from './effects';
 import { startRuntime, type HostExports, type SimReply, type SimRequest } from './sim-host';
@@ -80,6 +81,10 @@ export abstract class Sim {
   mpLeave(): void { void this.call('MpLeave'); }
   mpRelease(): void { void this.call('MpRelease'); }
   mpClaim(role: number, job: number): void { void this.call('MpClaim', role, job); }
+  // Null when nothing has changed since `stamp`.
+  async chatNews(stamp: number, after: number, shown: boolean): Promise<ChatNews | null> { const json: string = await this.call('ChatNews', stamp, after, shown); return json ? JSON.parse(json) : null; }
+  chatSend(text: string): Soon<SendResult> { return this.call('ChatSend', text); }
+  chatMute(member: string, muted: boolean): void { void this.call('ChatMute', member, muted); }
 
   // Plays a scenario unseen from start to end. The runtime prepares each piece of code the first time
   // it runs, which in the middle of a fight held frames up by as much as 0.2 s. Returns the effects and

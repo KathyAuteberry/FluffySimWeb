@@ -15,12 +15,53 @@
     <Src>$(FluffySimDir)AnoMech/</Src>
     <Tests>$(FluffySimDir)tests/AnoMech.Tests/</Tests>
   </PropertyGroup>
+  <!-- Plugin parts the page doesn't use are left out: whole files, and single lines of files that are needed otherwise. -->
   <ItemGroup>
-    <Compile Include="$(Src)**/*.cs" Exclude="$(Src)obj/**;$(Src)bin/**" LinkBase="FluffySim" />
+    <LeftOut Include="$(Src)Postmortem/**/*.cs" />
+    <LeftOut Include="$(Src)Core/Native/Implementations/OpenedListing.cs;$(Src)Core/Native/Implementations/PartyFinderParty.cs" />
+    <LeftOut Include="$(Src)Windows/ConfigWindow.cs;$(Src)Windows/PostmortemWindow.cs;$(Src)Windows/WipeReviewFeature.cs;$(Src)Windows/RaidRecordWindow.cs" />
+    <LeftOut Include="$(Src)Windows/PartyFinderRecordWindow.cs;$(Src)Windows/FluffinessCard.cs;$(Src)Windows/FluffinessColors.cs;$(Src)Windows/FluffinessNote.cs;$(Src)Windows/PracticeTip.cs" />
+    <Trimmed Include="$(Src)Plugin.cs" Drop="WipeReview" />
+    <Trimmed Include="$(Src)Configuration.cs" Drop="Postmortem|WipeReview|RaidRecord" />
+    <Trimmed Include="$(Src)Windows/MainWindow.cs" Find="Postmortem.Live.SelectedStrategies.Key(ai)" With="ai.Name" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="$(Src)**/*.cs" Exclude="$(Src)obj/**;$(Src)bin/**;@(LeftOut);@(Trimmed)" LinkBase="FluffySim" />
+    <Compile Include="$(MSBuildThisFileDirectory)PluginStandIns.cs" Link="PluginStandIns.cs" />
     <Compile Include="$(FluffySimDir)AnoMech.Relay/**/*.cs" Exclude="$(FluffySimDir)AnoMech.Relay/obj/**;$(FluffySimDir)AnoMech.Relay/bin/**" LinkBase="Relay" />
     <Compile Include="$(Tests)Core/Native/Fakes/*.cs" Exclude="$(Tests)Core/Native/Fakes/*Tests.cs" LinkBase="Fakes" />
     <Compile Include="$(Tests)Support/FakeFramework.cs;$(Tests)Support/SimTimeline.cs" LinkBase="Fakes" />
   </ItemGroup>
+  <UsingTask TaskName="TrimSource" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)/Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <From Required="true" />
+      <To Required="true" />
+      <Drop />
+      <Find />
+      <With />
+    </ParameterGroup>
+    <Task>
+      <Using Namespace="System.IO" />
+      <Using Namespace="System.Linq" />
+      <Using Namespace="System.Text.RegularExpressions" />
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        var text = File.ReadAllText(From);
+        var trimmed = string.IsNullOrEmpty(Find) ? string.Join("\n", text.Split('\n').Where(l => !Regex.IsMatch(l, Drop))) : text.Replace(Find, With);
+        // FluffySim has moved on: what was to be left out has to be named anew.
+        if (trimmed == text) Log.LogError($"Nothing to leave out in {From}: see FluffySim.Sources.props.");
+        Directory.CreateDirectory(Path.GetDirectoryName(To));
+        if (!File.Exists(To) || File.ReadAllText(To) != trimmed) File.WriteAllText(To, trimmed);
+      ]]></Code>
+    </Task>
+  </UsingTask>
+  <Target Name="TrimSources" BeforeTargets="CoreCompile">
+    <TrimSource From="%(Trimmed.FullPath)" To="$(IntermediateOutputPath)trimmed/%(Trimmed.Filename).cs" Drop="%(Trimmed.Drop)" Find="%(Trimmed.Find)" With="%(Trimmed.With)" />
+  </Target>
+  <Target Name="CompileTrimmed" BeforeTargets="CoreCompile" DependsOnTargets="TrimSources">
+    <ItemGroup>
+      <Compile Include="@(Trimmed->'$(IntermediateOutputPath)trimmed/%(Filename).cs')" />
+    </ItemGroup>
+  </Target>
   <ItemGroup>
     <Reference Include="Dalamud" HintPath="$(DalamudLibPath)Dalamud.dll" />
     <Reference Include="Dalamud.Common" HintPath="$(DalamudLibPath)Dalamud.Common.dll" />

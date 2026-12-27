@@ -17,9 +17,12 @@ import { Keys } from './keys';
 import { Learn } from './learn';
 import { Lobby, pageWords } from './lobby';
 import { loadGameData } from './gamedata';
+import { hostPickNotOffered, namedNotOffered, onMenu } from './offer';
 import { JOBS, JOBS_OF_ROLE, ROLES, ROLE_SHORT } from './roles';
 import type { CatalogEntry, Packet, Snapshot } from './types';
 import { PacketClient } from './client';
+import { Chat } from './chat';
+import './chat.css';
 import { ModelLibrary } from './models';
 import { PerfOverlay } from './perf';
 import { Music } from './audio';
@@ -96,17 +99,19 @@ async function boot(): Promise<void> {
     if (OWN_FILES_ONLY) { const lib = await Library.open(); if (typeof lib !== 'string') library = lib; }
     $('files').hidden = !library;
     const [loaded] = await Promise.all([Sim.load((t) => (status.textContent = t)), loadGameData(), models.load(), music.load(), sounds.load()]);
-    // The older scenarios FluffySim remade stay out of the menu; a link can still name one.
+    // The older scenarios FluffySim remade stay out of the menu.
     const wanted = params.get('scenario');
-    catalog = (await loaded.catalog()).filter((c) => c.native || c.id === wanted);
+    catalog = (await loaded.catalog()).filter((c) => onMenu(c, OWN_FILES_ONLY, wanted));
+    const notThere = wanted && !catalog.some((c) => c.id === wanted) ? namedNotOffered(wanted) : '';
     await rehearse(loaded);
     sim = loaded;
     sim.setTankMitigation(mitigation.checked);
     fillMenus();
-    status.textContent = LOADING;
+    status.textContent = notThere || LOADING;
+    if (notThere) hud.addLog(notThere);
     void view.prepared().then(() => { if (status.textContent === LOADING) status.textContent = 'Ready.'; });
     // ?autostart lets the page start straight into a run, for automated checks and bookmarks.
-    if (params.has('autostart') || early) void start();
+    if ((params.has('autostart') && !notThere) || early) void start();
   } catch (e) {
     console.error(e);
     status.textContent = `Failed to load: ${(e as Error).message}`;
@@ -306,7 +311,9 @@ const hotbar = new Hotbar($('hotbar'), keys, (b) => void useAction(b));
 keys.onPress = (id) => { hotbar.pressKey(id); };
 keys.on('target.next', () => targeting.cycle());
 keys.on('pause', () => togglePause());
-keys.on('restart', () => void start());
+const chat = new Chat(keys, () => sim);
+keys.on('chat', () => chat.write());
+keys.on('restart', () => { if (!chat.writeAsGuest()) void start(); });
 const learn = new Learn(keys, hotbar, {
   resume: () => { if (paused) togglePause(); },
   again: () => void start(), play: () => void start(), watch: () => void start(true),
@@ -361,6 +368,7 @@ function loop(now: number): void {
     const mine = last?.actors?.find((a) => a.player);
     const move = controls.movement(dt, mine && !botPlays() ? mine.rot : NaN);
     last = sim.frame(dt, move.x, move.z, move.facing);
+    if (leftUnoffered(last?.scenario)) last = null;
   }
   if (last) {
     // The host has started: out of the way at once, before anything is loaded.
@@ -415,6 +423,7 @@ setInterval(() => {
   while (left > 0) {
     const step = Math.min(0.1, left);
     last = sim.frame(step, 0, 0, NaN);
+    if (leftUnoffered(last?.scenario)) { last = null; break; }
     learn.hear(last);
     if (last?.packets) client.apply(last.packets, last.clock);
     left -= step;
@@ -424,14 +433,33 @@ void boot();
 
 // ---- Play together -------------------------------------------------------------------------
 const SEAT_ANSWER_MS = 2000;
-let mpStarting = false, mpInSession = false, mpWaited = '', mpSeated = '', mpWasRunning = false, mpAsked = 0;
+let mpStarting = false, mpInSession = false, mpWaited = '', mpSeated = '', mpWasRunning = false, mpAsked = 0, mpLeft = '';
+
+// A guest follows the host's choice, and the host may be a plugin or a development copy with fights
+// this version doesn't offer. The guest leaves rather than join one. True once it has.
+function leftUnoffered(id: string | null | undefined): boolean {
+  if (!sim || !id || catalog.some((c) => c.id === id)) return false;
+  const s = sim.mpState();
+  if (!s.inSession || s.isHost) return false;
+  if (!mpLeft) {
+    mpLeft = hostPickNotOffered(id, true);
+    sim.mpLeave();
+    client.reset();
+    music.stop();
+    sounds.setPaused(true);
+    hud.addLog(mpLeft);
+    menu.classList.remove('hidden');
+    $<HTMLDetailsElement>('mp-box').open = true;
+  }
+  return true;
+}
 function mpResult(error: string): void {
   if (error) hud.addLog(`Multiplayer: ${error}`);
   renderMp();
 }
 const lobby = new Lobby(new URLSearchParams(location.search), {
-  host: async (relay, name) => { if (sim) mpResult(await sim.mpHost(relay, name)); },
-  join: async (relay, code, name) => { if (sim) mpResult(await sim.mpJoin(relay, code, name)); },
+  host: async (relay, name) => { mpLeft = ''; if (sim) mpResult(await sim.mpHost(relay, name)); },
+  join: async (relay, code, name) => { mpLeft = ''; if (sim) mpResult(await sim.mpJoin(relay, code, name)); },
   leave: () => { sim?.mpLeave(); renderMp(); },
   take: (seat) => { roleSelect.value = String(seat); fillJobs(); mpClaim(); },
   standUp: () => { sim?.mpRelease(); renderMp(); },
@@ -443,7 +471,9 @@ jobSelect.addEventListener('change', () => { if (sim?.mpState().myRole) mpClaim(
 function renderMp(): void {
   if (!sim) return;
   const s = sim.mpState(), fight = catalog.find((c) => c.id === (s.isHost ? scenarioSelect.value : s.scenario));
-  lobby.render(s, fight?.seats);
+  const refused = s.inSession && !s.isHost && s.scenario && !fight;
+  if (refused && s.started) leftUnoffered(s.scenario);
+  lobby.render(s, fight?.seats, mpLeft || (refused ? hostPickNotOffered(s.scenario!, false) : ''));
   // Why the last start failed stands until somebody moves.
   const seated = s.members.map((m) => m.role).join();
   if (seated !== mpSeated && mpRefusal && status.textContent === mpRefusal) { status.textContent = 'Ready.'; mpRefusal = ''; }

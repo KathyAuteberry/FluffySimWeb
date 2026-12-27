@@ -96,8 +96,38 @@ The simulator carries FluffySim's own list of 220 such records because it is unc
 
 See [docs/ROADMAP.md](docs/ROADMAP.md) for status, known gaps and next steps.
 
+## Licence and source
+
+FluffySim Web is free software under the [GNU Affero General Public License](LICENSE), version 3 or
+later. The page contains [FluffySim](https://github.com/KathyAuteberry/FluffySim) compiled, which builds
+on **[AnoMech by Anomek and contributors](https://github.com/anomek/AnoMech)**, with work from
+[Evernow's fork](https://github.com/Evernow/AnoMech) and [AsuMech](https://github.com/Asunnya/AsuMech):
+see FluffySim's own credits. What else a copy is made of, and under which licences, is in
+[web/licenses.txt](web/licenses.txt), which every build serves. FINAL FANTASY XIV © SQUARE ENIX CO.,
+LTD. This project is not affiliated with Square Enix, and holds none of its files.
+
+The AGPL gives everyone who uses a served copy the right to its source, including that of the
+FluffySim commit compiled into it. The page links both under "Source code", each at the commit that was
+built: `tools/sync-sim.sh` and `tools/sync-extract.sh` record FluffySim's, the build takes this
+repository's own. The addresses are in `web/src/source.ts`.
+
+`npm run build` refuses while this repository is private (once it is public, say so with
+`FSW_SOURCE_IS_PUBLIC=1 npm run build`), while either checkout had uncommitted changes, and while a
+commit isn't on a branch or tag of its GitHub repository. `npm run build:local` builds a copy to test on this
+computer.
+
+The build is made for Cloudflare's free static hosting: it stays under 25 MiB a file and 20,000 files,
+which `ship.mjs` checks, has a `404.html` so that a missing file is not answered with the page, and needs
+no `_headers` or `_redirects`. The relay has to allow the page's address (`--allow-origin`).
+
+## What a built copy offers
+
+FluffySim Native scenarios of the duties named in `web/src/offer.ts`, for now Futures Rewritten and
+Dancing Mad. `npm run dev` keeps every fight.
+
 ## Development progress gallery
 
-`web/public/progress/` is a page of screenshots from development, linked from the menu. To add
+`web/public/progress/` is a page of screenshots from development, linked from the development server's
+menu; a build leaves it out. To add
 shots, put them in `shots/` as WebP (named `<date>-<n>.webp`) and add them to `gallery.json`, which
 lists chapters in order, each with its shots (`file`, ISO `time`, one-sentence `caption`).
