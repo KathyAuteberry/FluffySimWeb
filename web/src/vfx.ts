@@ -218,6 +218,7 @@ interface ParticleDef {
   batches: ParticleBatch[]; // Made as needed, and kept.
   kind: number;
   disc: DiscDef | null;
+  ring: { width: Curve | null; fan: number } | null;
   fresnel: FresnelDef | null;
   joins?: boolean;
   additive: boolean;
@@ -434,6 +435,7 @@ class EffectDef {
       return {
         kind: num(p, 'PrVT'),
         disc: num(p, 'PrVT') === Kind.Disc ? discOf(data) : null,
+        ring: num(p, 'PrVT') === Kind.DecalRing ? { width: Curve.of(get(data, 'WID')), fan: num(data, 'RF', 1) } : null,
         fresnel: num(p, 'PrVT') === Kind.Model && num(data, 'FrsT') !== 0 ? fresnelOf(data) : null,
         batches: [], additive: rmt !== 0,
         drawMode: rmt,
@@ -742,27 +744,29 @@ const windmill = (() => {
 })();
 const flat = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
 
-// A unit disk on the ground whose texture runs outward along U (1 at the rim) and around along V,
-// as decal rings map their gradient masks: a circle omen is a faint fill with a thin bright rim.
-const radialDisk = (() => {
-  const segments = 64, rings = 8, pos: number[] = [], uv: number[] = [], index: number[] = [];
-  for (let r = 0; r <= rings; r++)
-    for (let s = 0; s <= segments; s++) {
-      const a = (s / segments) * Math.PI * 2, d = r / rings;
-      pos.push(Math.sin(a) * d, 0, Math.cos(a) * d);
-      uv.push(d, s / segments);
-    }
-  for (let r = 0; r < rings; r++)
-    for (let s = 0; s < segments; s++) {
-      const i = r * (segments + 1) + s, j = i + segments + 1;
-      index.push(i, j, i + 1, i + 1, j, j + 1);
-    }
+// A decal ring on the ground: a band from 0.5 − width to 0.5 + width, open to a fan about +Z that keeps
+// what cos(angle) ≥ 1 − 2·fan. Its texture runs outward along U (1 at the rim) and around along V, as
+// their gradient masks are drawn. Read out of the game's own shader, apricot_decal_ring.shpk.
+const ringCache = new Map<string, THREE.BufferGeometry>();
+function ringGeometry(width: number, fan: number): THREE.BufferGeometry {
+  const key = `${width.toFixed(3)},${fan}`, cached = ringCache.get(key);
+  if (cached) return cached;
+  const half = Math.acos(THREE.MathUtils.clamp(1 - 2 * fan, -1, 1)), segments = Math.max(4, Math.ceil(64 * half / Math.PI));
+  const low = 0.5 - width, inner = Math.max(0, low), outer = 0.5 + width;
+  const pos: number[] = [], uv: number[] = [], index: number[] = [];
+  for (let s = 0; s <= segments; s++) {
+    const a = half * (2 * s / segments - 1);
+    for (const d of [inner, outer]) { pos.push(Math.sin(a) * d, 0, Math.cos(a) * d); uv.push(width > 0 ? (d - low) / (2 * width) : 1, 0.5 + a / (Math.PI * 2)); }
+    if (s > 0) { const i = s * 2 - 2; index.push(i, i + 1, i + 2, i + 2, i + 1, i + 3); }
+  }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   g.setIndex(index);
+  ringCache.set(key, g);
   return g;
-})();
+}
+const wholeDisk = ringGeometry(0.5, 1);
 
 export class Effect {
   readonly group = new THREE.Group();
@@ -1124,7 +1128,7 @@ export class Effect {
 
   // Whether particles of a kind can be drawn as one batch.
   batches(def: ParticleDef): boolean {
-    return def.joins ??= !def.simple && def.drawMode !== DrawMode.Reverse && !STRIPS.includes(def.kind)
+    return def.joins ??= !def.simple && def.drawMode !== DrawMode.Reverse && !STRIPS.includes(def.kind) && !(def.ring?.width && def.ring.width.keys.length > 1)
       && fitsBatch((def.texture >= 0 ? 1 : 0) + def.masks.length + (def.distort ? 1 : 0), layoutsOf(def, this.def.models[def.model]).filter((l) => l !== 'uv').length + (def.fresnel ? 1 : 0));
   }
 
@@ -1172,8 +1176,8 @@ export class Effect {
       }
       case Kind.Decal: return new THREE.Mesh(flat, material);
       case Kind.Windmill: return new THREE.Mesh(windmill, material);
-      case Kind.Disc: return new THREE.Mesh(def.disc ? discGeometry(def.disc) : radialDisk, material);
-      case Kind.DecalRing: return new THREE.Mesh(radialDisk, material);
+      case Kind.Disc: return new THREE.Mesh(def.disc ? discGeometry(def.disc) : wholeDisk, material);
+      case Kind.DecalRing: return new THREE.Mesh(def.ring ? ringGeometry(def.ring.width?.value(0) ?? 0.5, def.ring.fan) : wholeDisk, material);
       case Kind.Polyline: case Kind.Laser: case Kind.Line: return new THREE.Mesh(strip(16), material);
       // A quad stands upright until rotated: a waymark's letter floats upright, turning about Y.
       default: return new THREE.Mesh(quad, material);
@@ -1242,8 +1246,10 @@ export class Effect {
       o.quaternion.multiply(q1.setFromEuler(e1.set(rot.x, rot.y, rot.z, def.order)));
       if (def.base && !pt.emitter.lens) o.quaternion.multiply(def.base);
     }
-    // A decal ring's WID isn't read yet.
-    if (def.kind === Kind.DecalRing) o.scale.set(scale.x, 1, scale.x);
+    if (def.kind === Kind.DecalRing) {
+      o.scale.set(scale.x, 1, scale.x);
+      if (def.ring?.width && def.ring.width.keys.length > 1) (o as THREE.Mesh).geometry = ringGeometry(def.ring.width.value(f), def.ring.fan);
+    }
     // A unit quad spans 1 m: a waymark letter stands about 1.6 m tall in game.
     else o.scale.copy(scale);
     o.scale.multiply(v6);
