@@ -47,6 +47,9 @@ export class PacketClient {
   // Every action resolved since the scene last looked, for their timelines' effects.
   readonly fired: Fired[] = [];
 
+  // Who was told to fade away.
+  readonly leaving: number[] = [];
+
   // Animations a scenario played on an actor by number, for their effects and fades.
   readonly played: { actor: number; timeline: number }[] = [];
 
@@ -74,7 +77,7 @@ export class PacketClient {
 
   clock = 0;
 
-  reset(): void { this.tethers.clear(); this.slides.clear(); this.lockons.clear(); this.signs.clear(); this.mapEffects.clear(); this.mapPlays.length = this.beats.length = 0; this.turning.clear(); this.clips.clear(); this.modelStates.clear(); this.fired.length = 0; this.played.length = 0; this.ground.length = 0; this.mapVersion++; this.talk = null; this.weather = { id: 0, since: 0 }; }
+  reset(): void { this.tethers.clear(); this.slides.clear(); this.lockons.clear(); this.signs.clear(); this.mapEffects.clear(); this.mapPlays.length = this.beats.length = 0; this.turning.clear(); this.clips.clear(); this.modelStates.clear(); this.fired.length = 0; this.played.length = this.leaving.length = 0; this.ground.length = 0; this.mapVersion++; this.talk = null; this.weather = { id: 0, since: 0 }; }
 
   // FluffySim's PacketActor: 1-8 are party seats in PartyRole order, 9 the receiving player,
   // anything above a spawned object's own id.
@@ -150,6 +153,7 @@ export class PacketClient {
       case 0x5FB: this.modelStates.set(actor, this.stateOf(args[0] ?? 0)); break;
       case 0xDF: this.slides.set(actor, this.clock); break;
       case 0xB7: this.ground.push({ id: args[0] ?? 0, x: dequantize(args[1]), y: dequantize(args[2]), z: dequantize(args[3]), key: ++this.groundKey }); break;
+      case 0x25F: this.leaving.push(actor); break;
       case 0x19D: this.beats.push({ object: actor, state: args[0] ?? 0, timeline: args[1] ?? 0 }); break;
       case 0x197: this.animate(actor, `tl_${args[0]}`); this.played.push({ actor, timeline: args[0] ?? 0 }); break;
       case 0x1F6: {

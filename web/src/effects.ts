@@ -12,6 +12,7 @@ const WAYMARK_FILES: Record<string, string> = { A: 'a', B: 'b', C: 'c', D: 'd', 
 const WAYMARK_EFFECTS = !new URLSearchParams(location.search).has('waymarkicons');
 // The game's omens; `?omenshapes` draws the page's own flat shapes instead.
 const OMEN_EFFECTS = !new URLSearchParams(location.search).has('omenshapes');
+const LEAVING_FRAMES = 21; // UNVERIFIED: read off one recording of the black holes in Dancing Mad.
 const GROUND_SECONDS = 8; // UNVERIFIED: how long a placed ground effect plays before it is let go.
 
 interface Live { path: string; effect: Effect | null; pending: boolean; seen: number; failed?: boolean }
@@ -82,6 +83,9 @@ export class SceneEffects {
     this.actors.clear();
     for (const a of snap.actors ?? []) this.actors.set(a.id, a);
 
+    for (const id of client?.leaving.splice(0) ?? []) this.fading.set(id, { fades: [{ time: 0, frames: LEAVING_FRAMES, from: 1, to: 0 }], at: this.clock });
+    for (const id of this.fading.keys()) if (!this.actors.has(id) && !snap.eobjs?.some((o) => o.id === id)) this.fading.delete(id);
+
     for (const t of tethers(snap, client)) {
       const path = this.vfx.tetherPath(t.id);
       if (path) this.keep(`tether:${t.id}:${t.a}:${t.b}`, path, this.actorAnchor(t.a, t.b));
@@ -130,7 +134,7 @@ export class SceneEffects {
     const seen = new Set<number>(), beats = client?.beats.splice(0) ?? [];
     for (const o of snap.eobjs ?? []) {
       const known = this.eobjEffects.get(o.eobj);
-      if (o.hidden || !known) continue;
+      if (o.hidden || !known || this.visibility(o.id) <= 0.5) continue;
       seen.add(o.id);
       const key = `eobj:${o.id}`;
       const root = new THREE.Vector3(o.x, o.y, o.z);
