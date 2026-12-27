@@ -140,10 +140,14 @@ public static partial class SimHost
             fake!.BattleCharas.Player.ClassJob = JobFor(role, job);
             GiveHealth((PartyRole)role, scenario);
             DebugBotControl.Enabled = botControlsPlayer;
-            game.ZoneIn(scenario.Phase.Zone, SessionMode.Local);
+            // Between the zone-in and the frame's tick, which sends the arena's states once: a run that finds them
+            // resting doesn't repeat them. Any sooner, the end of the stay before would switch it off again.
+            game.ZoneIn(scenario.Phase.Zone, SessionMode.Local, refusal =>
+            {
+                recorder!.Drain();
+                recorder.Recording = refusal is null;
+            });
             fake.Frame(0, game.Tick);
-            recorder!.Drain();
-            recorder.Recording = true;
             game.StartScenario(new RunScenarioParams(scenario, new LocalPartyProvider { RoleOverride = (PartyRole)role }, strat, 0, seed, Learn: learning && scenario.SupportsLearnMode),
                 refusal => { if (refusal is null) seats!.Tag(game.World.Party, guest: false); });
             fake.Frame(1f / 60f, game.Tick);
@@ -239,8 +243,8 @@ public static partial class SimHost
         }
     }
 
-    // In a session a stay in a duty begins and ends inside a tick, not in Start and Stop. As in Start, the
-    // zone-in itself is left out.
+    // In a session a stay in a duty begins and ends inside a tick, not in Start and Stop. The arena's states
+    // follow in a later tick.
     private static void RecordStay()
     {
         var staying = game!.Status >= SessionStatus.InZone;
