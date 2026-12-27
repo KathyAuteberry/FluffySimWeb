@@ -5,12 +5,18 @@ import { dirname, join, relative, resolve, sep } from 'node:path';
 import { createHash } from 'node:crypto';
 import { homedir } from 'node:os';
 import { inPublicVersion } from './src/offer.ts';
+import { SOURCE_URL } from './src/source.ts';
 
 // Vite puts our own code here; "assets" is the address of the visitor's extracted files.
 export const CODE_DIR = "app";
 
+const NOT_FOUND = `<!doctype html><html lang="en"><meta charset="UTF-8"><title>Not found</title><p>Nothing here. <a href="/">FluffySim Web</a></p></html>\n`;
+
+// Cloudflare's free static hosting takes no more.
+const MAX_FILE = 25 * 1024 * 1024, MAX_FILES = 20000;
+
 const ALLOWED = [
-  /^index\.html$/, /^asset-sw\.js$/, /^licenses\.txt$/,
+  /^index\.html$/, /^404\.html$/, /^asset-sw\.js$/, /^licenses\.txt$/,
   new RegExp(`^${CODE_DIR}/[\\w.-]+\\.(js|css|wasm)$`),
   /^(extract\/)?_framework\/[\w.-]+\.(js|wasm)$/,
   /^data\/dump\/[\p{L}\p{N}_.-]+\.json$/u, /^data\/needs\.json$/,
@@ -23,7 +29,9 @@ export function ship(publicDir, dist, notices) {
   for (const runtime of ["_framework", "extract/_framework"]) copyRuntime(join(publicDir, runtime), join(dist, runtime));
   const offered = copyNeeds(publicDir, dist);
   copyDump(join(publicDir, "data/dump"), join(dist, "data/dump"), offered);
-  writeFileSync(join(dist, "licenses.txt"), notices);
+  writeFileSync(join(dist, "licenses.txt"), `${notices}\nSource code of this copy of FluffySim Web: ${SOURCE_URL}\n`);
+  // Without one, Cloudflare Pages answers a missing file with the page itself and a 200.
+  writeFileSync(join(dist, "404.html"), NOT_FOUND);
 }
 
 const START = "/*json-start*/", END = "/*json-end*/";
@@ -115,10 +123,12 @@ export function check(dist, publicDir) {
       if (stat.isDirectory()) { walk(path); continue; }
       if (!stat.isFile()) { problems.push(`${at}: a link`); continue; }
       if (!ALLOWED.some((a) => a.test(at))) { problems.push(`${at}: not on the list of files a build may have`); continue; }
+      if (stat.size > MAX_FILE) problems.push(`${at}: larger than the 25 MiB a file may have on the host`);
       files.push({ at, bytes: readFileSync(path) });
     }
   };
   walk(dist);
+  if (files.length > MAX_FILES) problems.push(`${files.length} files: the host takes ${MAX_FILES}`);
   const local = fingerprints(publicDir);
   for (const { at, bytes } of files) for (const p of [...contents(at, bytes), ...local(at.startsWith("data/") ? unnamed(bytes) : bytes)]) problems.push(`${at}: ${p}`);
   if (problems.length) throw new Error(`This build must not be served:\n  ${problems.slice(0, 40).join("\n  ")}${problems.length > 40 ? `\n  and ${problems.length - 40} more` : ""}`);
@@ -205,6 +215,14 @@ function fingerprints(publicDir) {
   return search;
 }
 
+// The AGPL: whoever is served a copy can get its source. A build for this computer is asked for by name.
+export function refuseWithoutSource(url, local, isPublic) {
+  if (local) return;
+  const instead = "For a test on this computer only, run `npm run build:local`.";
+  if (!url) throw new Error(`This build has no address for its source code, which the AGPL owes its visitors: set SOURCE_URL in web/src/source.ts to the public repository. ${instead}`);
+  if (!isPublic) throw new Error(`This build links to its source at ${url}, and a link to a private repository leads nowhere. Once the repository is public, run \`FSW_SOURCE_IS_PUBLIC=1 npm run build\`. ${instead}`);
+}
+
 // ---- The Vite plugin --------------------------------------------------------------------------
 
 export function shipPlugin(root) {
@@ -222,10 +240,17 @@ export function shipPlugin(root) {
       dist = resolve(config.root, config.build.outDir);
       // The development server hands out the extracted game files and the install itself.
       const { host } = config.server;
+      if (config.command === "build") refuseWithoutSource(SOURCE_URL, process.env.FSW_LOCAL_BUILD === "1", process.env.FSW_SOURCE_IS_PUBLIC === "1");
       if (config.command === "serve" && !config.isPreview && host !== undefined && !["localhost", "127.0.0.1", "::1"].includes(String(host)))
         throw new Error("The development server serves game files, so it only listens on this computer. Use `npm run build` and `vite preview` for others.");
     },
-    transformIndexHtml: { order: "pre", handler: (html, ctx) => ctx.server ? html : html.replace(/<a id="progress-link"[^]*?<\/a>/, `<a id="licenses-link" href="licenses.txt" target="_blank">Licences</a>`) },
+    transformIndexHtml: {
+      order: "pre",
+      handler: (html, ctx) => {
+        html = html.replace(/class="source-link"/g, `class="source-link" href="${SOURCE_URL}"`);
+        return ctx.server ? html : html.replace(/<a id="progress-link"[^]*?<\/a>/, `<a id="licenses-link" href="licenses.txt" target="_blank">Licences</a>`);
+      },
+    },
     closeBundle: {
       order: "post",
       handler(error) {

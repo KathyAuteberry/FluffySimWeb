@@ -7,13 +7,16 @@ serves the built page from this computer. No account, no multiplayer relay neede
 
 ```bash
 cd ~/Projekty/KathyAuteberry/FluffySimWeb/web
-npm run build
+npm run build:local
 ```
+
+`npm run build` is the public one, and refuses until the source repository is public (README, “Licence
+and source”). Whoever you show a local build to is still owed the source.
 
 If it says the extractor or the list has changed, run what it names, then build again.
 
 The last line has to say `No game files in the build`. If the build finds any, it fails and deletes
-itself. It is about 116 MB, nearly all of it the .NET runtime and libraries.
+itself. It is about 90 MB, nearly all of it the .NET runtime and libraries.
 
 ## 2. Serve the build
 
@@ -53,7 +56,7 @@ After a few seconds it prints a line like
 - **Browsers:** current Chrome, Edge, Vivaldi and other Chromium browsers, Firefox and Safari on a
   computer can all pick a folder. Only Chromium has been tried. Phones and tablets have no game folder to pick.
   Chromium browsers ask whether to "upload" the files; that is their word for letting a page read them.
-- **First load:** about 116 MB for the .NET runtimes; later loads come from the browser's cache.
+- **First load:** about 90 MB for the .NET runtimes; later loads come from the browser's cache.
 - **The source has to be on offer.** FluffySim, Dalamud and this page are under the AGPL: whoever
   uses the page over a network may ask for its source code. `licenses.txt` lists every part.
 - **The address changes** every time `cloudflared` starts. If you restart it, send the new link.

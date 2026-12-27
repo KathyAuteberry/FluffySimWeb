@@ -9,7 +9,7 @@ import { check } from './ship.mjs';
 import { inPublicVersion } from './src/offer.ts';
 
 const root = import.meta.dirname, dist = join(root, 'dist'), box = mkdtempSync(join(tmpdir(), 'ship-')), copy = join(box, 'dist');
-before(() => { for (const part of ['index.html', 'asset-sw.js', 'licenses.txt', 'app', 'data']) cpSync(join(dist, part), join(copy, part), { recursive: true }); });
+before(() => { for (const part of ['index.html', '404.html', 'asset-sw.js', 'licenses.txt', 'app', 'data']) cpSync(join(dist, part), join(copy, part), { recursive: true }); });
 after(() => { rmSync(box, { recursive: true, force: true }); });
 
 const nowhere = join(box, 'none');
@@ -28,6 +28,10 @@ test('folders and names outside the list', () => {
   for (const file of ['assets/sheets/Action.csv', 'assets/territory/1238/arena.glb', 'data/sheets/Status.csv', 'data/devgame.json', 'game-dev/ffxiv/0a0000.win32.dat0',
     'progress/shots/1.webp', 'newfolder/a.js', '_framework/FluffySim.Web.Sim.pdb', '_framework/dotnet.js.map', '_framework/x.wasm.gz']) refuses(file, 'x', /not on the list/);
   refuses('app/linked.js', (path) => symlinkSync(join(copy, 'index.html'), path), /a link/);
+});
+
+test('a file larger than the host takes', () => {
+  refuses('app/large.js', Buffer.alloc(25 * 1024 * 1024 + 1, 'a '), /larger than the 25 MiB/);
 });
 
 test('game formats and media under an allowed name', () => {
