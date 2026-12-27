@@ -12,4 +12,10 @@
     <Optimize>true</Optimize>
     <WasmDebugLevel>0</WasmDebugLevel>
   </PropertyGroup>
+  <!-- 28 MB of Windows interop that only Dalamud's own code refers to; no scenario and no session loads it. -->
+  <Target Name="LeaveOutTerraFX" AfterTargets="ResolveAssemblyReferences">
+    <ItemGroup>
+      <ReferenceCopyLocalPaths Remove="@(ReferenceCopyLocalPaths)" Condition="'%(Filename)' == 'TerraFX.Interop.Windows'" />
+    </ItemGroup>
+  </Target>
 </Project>
