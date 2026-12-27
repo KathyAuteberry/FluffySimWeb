@@ -1189,6 +1189,9 @@ function tintSkies(since: number | null): void {
 // UNVERIFIED: a layered material glows with its own picture, by its emissive colour. The strength is
 // fitted, with the spotlights', to the floor in game footage of one arena.
 const LAYER_GLOW = 0.5;
+// UNVERIFIED, fitted to pictures of Dancing Mad: how bright a dome is whose light stands only in its blank second
+// layer (all three nebulae look the same, though their constants differ sixteenfold), and a scrolling one's gain.
+const NEBULA = 0.5, SCROLLED_SKY = 5;
 
 // A layered background material: two textures with a layout and colour each, blended by the
 // vertices. An arena floor's tiles stand diagonally in one and straight in the other.
@@ -1278,33 +1281,18 @@ function shadeAsGame(material: THREE.Material): THREE.Material {
   // A piece with no diffuse colour but an emissive one shows its texture as light: the space
   // dome around the arena is drawn this way, and lit it came out black.
   const dark = data.diffuse && Math.max(...data.diffuse) === 0;
-  const lights = [data.emissive ?? [0], data.multiEmissive ?? [0]], brightest = Math.max(...lights.flat());
-  if (dark && brightest > 0 && material.map && !material.emissiveMap) {
-    const sky = new THREE.MeshBasicMaterial({ name: material.name, map: material.map, side: material.side, fog: false });
+  const glows = data.emissive && Math.max(...data.emissive) > 0;
+  if (dark && (glows || Math.max(...data.multiEmissive ?? [0]) > 0) && material.map && !material.emissiveMap) {
+    const glow = glows ? new THREE.Color(...rgb(data.emissive!)) : new THREE.Color(NEBULA, NEBULA, NEBULA);
+    if (data.shader === 'bguvscroll.shpk') glow.multiplyScalar(SCROLLED_SKY);
+    const sky = new THREE.MeshBasicMaterial({ name: material.name, map: material.map, side: material.side, fog: false, color: glow.multiplyScalar(1 / Math.max(1, glow.r, glow.g, glow.b)) });
     sky.userData = material.userData;
-    const [u, v, u2, v2] = data.uvScale ?? [1, 1, 1, 1];
-    if (data.layers) {
-      // Each layer with its own light: DMU's nebulae shine only in the second, FRU's clouds only in the first.
-      const second = material.aoMap ?? material.map;
-      second.colorSpace = THREE.SRGBColorSpace;
-      const uniforms = { second: { value: second }, layerGlow: { value: lights.map((l) => new THREE.Vector3(...rgb(l)).divideScalar(Math.max(1, brightest))) } };
+    const [u, v] = data.uvScale ?? [1, 1];
+    if (u !== 1 || v !== 1) {
       sky.onBeforeCompile = (shader) => {
-        Object.assign(shader.uniforms, uniforms);
-        shader.vertexShader = `attribute vec2 uv1;\nattribute float _blend;\nvarying vec3 vSecond;\n${shader.vertexShader}`
-          .replace('#include <uv_vertex>', '#include <uv_vertex>\nvSecond = vec3(uv1, _blend);');
-        shader.fragmentShader = `uniform sampler2D second;\nuniform vec3 layerGlow[2];\nvarying vec3 vSecond;\n${shader.fragmentShader}`
-          .replace('#include <map_fragment>', `diffuseColor.rgb *= mix(texture2D(map, vMapUv * vec2(${u.toFixed(4)}, ${v.toFixed(4)})).rgb * layerGlow[0],
-  texture2D(second, vSecond.xy * vec2(${u2.toFixed(4)}, ${v2.toFixed(4)})).rgb * layerGlow[1], vSecond.z);`);
+        shader.vertexShader = shader.vertexShader.replace('#include <uv_vertex>', `#include <uv_vertex>\nvMapUv *= vec2(${u.toFixed(4)}, ${v.toFixed(4)});`);
       };
-      sky.customProgramCacheKey = () => `dome layers ${u} ${v} ${u2} ${v2}`;
-    } else {
-      sky.color.setRGB(...rgb(lights[0])).multiplyScalar(1 / Math.max(1, brightest));
-      if (u !== 1 || v !== 1) {
-        sky.onBeforeCompile = (shader) => {
-          shader.vertexShader = shader.vertexShader.replace('#include <uv_vertex>', `#include <uv_vertex>\nvMapUv *= vec2(${u.toFixed(4)}, ${v.toFixed(4)});`);
-        };
-        sky.customProgramCacheKey = () => `dome ${u} ${v}`;
-      }
+      sky.customProgramCacheKey = () => `dome ${u} ${v}`;
     }
     if (/_a3_spa\d/.test(material.name)) skies.push(sky);
     // UNVERIFIED: the weather tints this dome like the clouds'; strength and colour fitted to a recording's stars.
@@ -1332,6 +1320,10 @@ function shadeAsGame(material: THREE.Material): THREE.Material {
       material.transparent = material.forceSinglePass = true;
       material.opacity = 0.7;
     }
+  } else if (glows && !data.layers && data.shader === 'bg.shpk') {
+    // No sparse mask: the whole piece glows, by its own picture (lanterns, crystals, Dancing Mad's floors).
+    material.emissiveMap = material.map;
+    material.emissive.setRGB(...rgb(data.emissive!));
   } else material.emissive.setRGB(0, 0, 0);
   return material;
 }

@@ -218,14 +218,16 @@ combine flags `TCCT`/`TCAT`, `Data`) reads `web/public/assets/vfx/**/<name>.json
   0.4 s before the game's.
 - Hourglass glow: `bg.shpk`/`bguvscroll.shpk` materials with an emissive colour glow through
   their `_s` texture's alpha, exported as the glb's emissive map when it covers under a quarter of
-  the texture (the floors' masks cover most of theirs and turned them white). The HDR colour is
+  the texture (the floors' masks cover most of theirs and turned them white; those pieces glow by their own
+  picture instead). The HDR colour is
   scaled to keep its hue. The glass (`bguvscroll.shpk`) and the Fragment of Fate's crystal are drawn from the arena's own files.
 - Sky: the space dome (`n4gw_a3_spa01a`, no diffuse, emissive 1) is drawn self-lit, its grey
   clouds tinted by a pulse every 2 s from t≈1.75 through green, cyan, blue, magenta, red and
   yellow, fading between pulses, and dark blue before the first and after t≈63.5. All of it was
   read off the recording.
-  What drives the colour (the weather's
-  environment set) is not extracted: the territory has no `.envb` beside its level. From t≈62.5 the star dome (`n4gw_a0_spa`) shows, unpulsed.
+  What drives the colour is not known: the weather's `.envb` holds no such track that we can read. In a
+  recording of Ultimate Relativity the same pulses begin with the second hue, not the first; the page starts
+  both fights with green. From t≈62.5 the star dome (`n4gw_a0_spa`) shows, unpulsed.
 - Exalines: the omen's chevrons come from a child emitter on a model's emit points, which the
   page now runs. The Tidal Light wall's `dist_*` texture bends rather
   than masks, so it is no longer read as a mask; the wall still reads brighter than in game.
