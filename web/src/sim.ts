@@ -72,6 +72,8 @@ export abstract class Sim {
   // What happened, or '' when the sim took no notice.
   useAction(action: number, target: number): Soon<string> { return this.call('UseAction', action, target); }
   async hotbar(scenario: string, job: number): Promise<Button[]> { return JSON.parse(await this.call('Hotbar', scenario, job)); }
+  // For the runs started from now on.
+  setLearn(learn: boolean, pause: boolean, slow: boolean): void { void this.call('SetLearn', learn, pause, slow); }
   setTankMitigation(required: boolean): void { void this.call('SetTankMitigation', required); }
   mpHost(relayUrl: string, name: string): Soon<string> { return this.call('MpHost', relayUrl, name); }
   mpJoin(relayUrl: string, code: string, name: string): Soon<string> { return this.call('MpJoin', relayUrl, code, name); }
@@ -209,6 +211,8 @@ class WorkerSim extends Sim {
     this.latest = { ...base, packets: undefined, events: [], acted: undefined };
     this.cost.parse = performance.now() - began;
     if (!snapshots.length) return base;
+    // What is said only once must not go with a skipped snapshot.
+    if (base.learn) for (const s of snapshots) { base.learn.timeline ??= s.learn?.timeline; if (base.learn.sheet === undefined) base.learn.sheet = s.learn?.sheet; }
     snapshots.push(base);
     return { ...base, packets: snapshots.flatMap((s) => s.packets ?? []), events: snapshots.flatMap((s) => s.events ?? []), acted: snapshots.flatMap((s) => s.acted ?? []) };
   }

@@ -9,6 +9,7 @@
 <body>
   <canvas id="view"></canvas>
   <div id="overlay"></div>
+  <div id="learn-marks"></div>
   <div id="hud">
     <div id="target-bar" style="display:none"></div>
     <div id="enemy-list" style="display:none"></div>
@@ -48,12 +49,16 @@
     <button id="tb-restart" data-bind="restart" title="Restart with the same settings">↻ Restart<kbd></kbd></button>
     <button id="tb-keys" title="Choose the key for every button, for moving and for the camera">⌨ Keys</button>
   </div>
+  <div id="learn" hidden></div>
   <div id="hotbar"></div>
   <div id="binding" hidden></div>
   <div id="menu">
     <h1>FluffySim <span>Web</span></h1>
     <label>Instance <select id="duty"></select></label>
     <label>Mechanic <select id="scenario"></select></label>
+    <div class="mode"><div class="switch" role="radiogroup" aria-label="Mode"><label><input id="learn-off" type="radio" name="mode" /><span>Play</span></label><label title="You play your seat; the strat shows you where to go and grades you"><input id="learn-on" type="radio" name="mode" /><span>Learn</span></label></div><small id="learn-hint"></small></div>
+    <div id="learn-options" hidden><label class="check"><input id="learn-pause" type="checkbox" /> Pause when there are debuffs or a boss line to read</label>
+      <label class="check"><input id="learn-slow" type="checkbox" /> Slow motion when it’s time to move</label></div>
     <label>Strategy <select id="strat"></select></label>
     <label>Your seat <select id="role"></select> as <select id="job"></select></label>
     <label>Seed <input id="seed" type="number" value="1" /> <button id="reroll" title="New seed">🎲</button></label>

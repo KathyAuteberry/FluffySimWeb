@@ -684,7 +684,7 @@ export class SceneView {
     this.runTime = snap.t ?? 0;
     this.moveArena();
     const live = new Set<number>();
-    const dt = Math.min(this.clock.getDelta(), 0.1) * (snap.paused ? 0 : 1);
+    const dt = Math.min(this.clock.getDelta(), 0.1) * (snap.paused ? 0 : snap.speed ?? 1);
     scrollMasks(dt);
     tintSkies(client?.weather.id === PULSING_WEATHER ? client.clock - client.weather.since : null);
     this.party = (snap.actors ?? []).filter((a) => a.role || a.player);
@@ -781,6 +781,9 @@ export class SceneView {
     return view.measured.height;
   }
 
+  // Drawn over the finished picture.
+  guide: THREE.Scene | null = null;
+
   render(): void {
     this.cameraLight.position.copy(this.camera.position).y += 2;
     this.camera.getWorldDirection(this.cameraLight.target.position).add(this.camera.position);
@@ -795,6 +798,7 @@ export class SceneView {
     this.renderer.render(this.scene, this.camera);
     this.warmer.compiled();
     this.screen.end(this.renderer, vfx.radialBlur(this.camera), this.camera);
+    if (this.guide) this.renderer.render(this.guide, this.camera);
     this.camera.position.sub(this.quake);
   }
 

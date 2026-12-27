@@ -185,7 +185,11 @@ capture exists.
 
 ## In-game UI
 
-Hotbars, HUD layout and keybinds are the player's own customization. Plan: an optional
-"upload your CHARA folder" step that reads the barebones layout (hotbar contents, HUD positions,
-keybinds) from the client's `HOTBAR.DAT`/`ADDON.DAT`/`KEYBIND.DAT`, parsed in the page, never
-uploaded anywhere. Until then the page uses its own simple HUD.
+Built: a hotbar per job with only what the sim acts on (`HotbarActions.cs`), keys bound by hovering
+and saved in the browser (`keys.ts`, `keybind.ts`), and Learn Mode for the scenarios that support it
+(`SimHost.Learn.cs`, `learn.ts`, `learn-ground.ts`): the hints, circles, stops and slow motion are
+FluffySim's own, the page only draws them.
+
+Still a plan: an optional "upload your CHARA folder" step that reads the player's own layout (hotbar
+contents, HUD positions, keybinds) from the client's `HOTBAR.DAT`/`ADDON.DAT`/`KEYBIND.DAT`, parsed
+in the page, never uploaded anywhere.

@@ -61,6 +61,26 @@ export interface Vfx {
 
 export interface Tether { id: number; a: number; b: number; }
 
+// Learn Mode (SimHost.Learn.cs): positions are the world's, times the run's clock.
+export interface LearnStep {
+  label: string; text: string; kind: string; issued: number; deadline?: number; reached: boolean;
+  x?: number; z?: number; reach?: number; sprint?: boolean; turn?: boolean; route?: [number, number][];
+  action?: number; press?: number; name?: string;
+}
+export interface LearnNote { title: string; lines: string[] }
+export interface LearnSheet { columns: string[]; icon: number; rows: { given: number; resolves: number; status: number; cells: string[] }[] }
+export interface LearnState {
+  started: number;
+  timeline?: { time: number; name: string }[]; sheet?: LearnSheet | null; // only when they change
+  current?: LearnStep; upcoming: LearnStep[]; actions: LearnStep[];
+  cues: { kind: string; resolves: number; facing?: [number, number]; right: boolean }[];
+  obstacles: [x: number, z: number, radius: number][];
+  notes: LearnNote[];
+  graded?: { title: string; grade: string; at: number; press: boolean };
+  paused?: { rows: number[]; notes: LearnNote[] };
+  report?: { cleared: boolean; down: boolean; steps: { deadline?: number; grade: string; text: string; press: boolean }[] };
+}
+
 export interface Snapshot {
   clock: number;
   tickMs?: number;
@@ -83,6 +103,9 @@ export interface Snapshot {
   events: string[];
   acted?: [actor: number, action: number][];
   packets?: Packet[];
+  // How fast the sim's clock runs: below 1 in Learn Mode's slow motion, above in a fast-forward.
+  speed?: number;
+  learn?: LearnState;
   // The player's buttons: the party's limit break bars, cooldowns as [action, seconds left], and their own cast.
   limitBreak?: number;
   recasts?: [action: number, left: number][];
@@ -94,7 +117,7 @@ export interface Packet { k: string; [field: string]: unknown; }
 
 export interface CatalogEntry {
   id: string;
-  native: boolean;
+  native: boolean; learn: boolean;
   name: string;
   duty: string;
   phase: string;

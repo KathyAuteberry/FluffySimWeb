@@ -1223,5 +1223,25 @@
     "caption": "Point at a button and press a key to bind it; moving and the camera have their keys here too."
    }
   ]
+ },
+ {
+  "title": "Learn Mode",
+  "shots": [
+   {
+    "file": "shots/2026-12-27-015.webp",
+    "time": "2026-12-27T19:00:00.000Z",
+    "caption": "Learn Mode shows where to stand, how long is left and which button comes next, from the simulator’s own hints."
+   },
+   {
+    "file": "shots/2026-12-27-016.webp",
+    "time": "2026-12-27T19:00:00.000Z",
+    "caption": "New debuffs stop the fight and say what each one asks of you."
+   },
+   {
+    "file": "shots/2026-12-27-017.webp",
+    "time": "2026-12-27T19:00:00.000Z",
+    "caption": "The report after a run: every step graded, and one key to try again."
+   }
+  ]
  }
 ]

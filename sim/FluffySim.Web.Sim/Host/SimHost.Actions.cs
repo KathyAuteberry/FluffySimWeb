@@ -24,7 +24,8 @@ public static partial class SimHost
 
     // Seconds until an action, or the cooldown group it shares, is wholly recovered.
     private static readonly Dictionary<int, float> recasts = new();
-    private static (uint Action, ulong Target, Vector3 From)? casting;
+    private static (uint Action, ulong Target)? casting;
+    private static float actedAt;
 
     // A tank in the player's seat has to mitigate what the plugin's own setting says they must.
     [JSExport]
@@ -43,6 +44,9 @@ public static partial class SimHost
                 var row = id == 0 ? null : Natives.Data.Action(id);
                 w.WriteStartObject();
                 w.WriteNumber("id", id);
+                w.WriteStartArray("forms");
+                foreach (var form in button.Ids) w.WriteNumberValue(form);
+                w.WriteEndArray();
                 w.WriteString("name", button.Kind switch { ButtonKind.LimitBreak => "Limit Break", ButtonKind.Attack => "Attack", _ => row?.Name ?? "" });
                 w.WriteString("kind", button.Kind.ToString());
                 w.WriteString("target", button.Target.ToString());
@@ -110,7 +114,7 @@ public static partial class SimHost
         if (button.Kind != ButtonKind.Attack) input.PressAction();
         if (Natives.Data.Action(id) is { CastSeconds: > 0 } row && button.Kind != ButtonKind.Attack)
         {
-            casting = (id, aimed, actor.Position);
+            casting = (id, aimed);
             (actor.IsCasting, actor.CastActionId, actor.CurrentCastTime, actor.TotalCastTime) = (true, id, 0, row.CastSeconds);
             Act(PlayerActionStep.CastStarted, id, aimed, row.CastSeconds);
             if (LimitBreakHandler.IsLimitBreak(id)) new LimitBreakHandler().OnCastStart(ActionType.Action, id);
@@ -187,6 +191,9 @@ public static partial class SimHost
     private static void TickActions(float delta)
     {
         if (game is not { Paused: false }) return;
+        // A host's next run starts without the page asking for it.
+        if (game.World.Events.Elapsed < actedAt) ResetActions();
+        actedAt = game.World.Events.Elapsed;
         foreach (var group in recasts.Keys.ToArray())
             if ((recasts[group] -= delta) <= 0) recasts.Remove(group);
         if (casting is not { } cast) return;

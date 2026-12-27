@@ -14,6 +14,7 @@ import { Hud } from './hud';
 import { Hotbar, type Button } from './hotbar';
 import { KeyBinder } from './keybind';
 import { Keys } from './keys';
+import { Learn } from './learn';
 import { loadGameData } from './gamedata';
 import { JOBS, JOBS_OF_ROLE, ROLES, ROLE_SHORT } from './roles';
 import type { CatalogEntry, Packet, Snapshot } from './types';
@@ -146,7 +147,7 @@ function fillScenarios(): void {
     }
     const opt = document.createElement('option');
     opt.value = entry.id;
-    opt.textContent = has(entry.id) ? entry.name : `${entry.name}  ⇣`;
+    opt.textContent = `${entry.name}${entry.learn ? '  · Learn' : ''}${has(entry.id) ? '' : '  ⇣'}`;
     if (!has(entry.id)) opt.title = 'Its files are made from your game when you first start it';
     group.appendChild(opt);
   }
@@ -169,7 +170,29 @@ async function fillHotbar(): Promise<void> {
   if (buttons && job === Number(jobSelect.value) && asked === scenarioSelect.value) hotbar.set(job, buttons);
 }
 
+// Learn Mode, where the fight has it, and the plugin's two settings for it.
+const learnOn = $<HTMLInputElement>('learn-on'), playOn = $<HTMLInputElement>('learn-off');
+const learnPause = $<HTMLInputElement>('learn-pause'), learnSlow = $<HTMLInputElement>('learn-slow');
+{
+  const saved = JSON.parse(localStorage.getItem('fsw.learn') ?? '{}') as { on?: boolean; pause?: boolean; slow?: boolean };
+  (params.has('learn') || saved.on ? learnOn : playOn).checked = true;
+  learnPause.checked = saved.pause ?? true;
+  learnSlow.checked = saved.slow ?? false;
+}
+function setLearning(): void { sim?.setLearn(learnOn.checked && !learnOn.disabled, learnPause.checked, learnSlow.checked); }
+function showLearning(): void {
+  const there = !!catalog.find((c) => c.id === scenarioSelect.value)?.learn, alone = !sim?.mpState().inSession;
+  learnOn.disabled = !there || !alone;
+  $('learn-options').hidden = !learnOn.checked || learnOn.disabled;
+  $('learn-hint').textContent = !there ? 'FluffySim has no Learn Mode for this mechanic yet.' : !alone ? 'Learn Mode is for playing alone.' : '';
+}
+for (const e of [learnOn, playOn, learnPause, learnSlow]) e.addEventListener('change', () => {
+  localStorage.setItem('fsw.learn', JSON.stringify({ on: learnOn.checked, pause: learnPause.checked, slow: learnSlow.checked }));
+  showLearning();
+});
+
 function fillStrats(): void {
+  showLearning();
   void fillHotbar();
   const entry = catalog.find((c) => c.id === scenarioSelect.value);
   stratSelect.innerHTML = (entry?.strats ?? []).map((s, i) => `<option value="${i}">${s}</option>`).join('');
@@ -200,7 +223,7 @@ const nextFrame = (): Promise<unknown> => new Promise((resolve) => { requestAnim
 // Asked while the page still prepares the fight, it starts once that is done; asked again, at once.
 let early = false, hurry = false, skip = (): void => {};
 const hurried = new Promise<void>((resolve) => { skip = resolve; });
-async function start(): Promise<void> {
+async function start(watch = false): Promise<void> {
   if (!sim) {
     if (early) { hurry = true; skip(); }
     early = true;
@@ -210,7 +233,9 @@ async function start(): Promise<void> {
   status.textContent = 'Ready.';
   hud.clearLog();
   client.reset();
-  const error = await sim.start(scenarioSelect.value, Number(stratSelect.value || 0), Number(seedInput.value) | 0, Number(roleSelect.value), Number(jobSelect.value), autopilot.checked);
+  learn.watching = watch;
+  setLearning();
+  const error = await sim.start(scenarioSelect.value, Number(stratSelect.value || 0), Number(seedInput.value) | 0, Number(roleSelect.value), Number(jobSelect.value), botPlays());
   if (error) { hud.addLog(`Start failed: ${error}`); return; }
   paused = false;
   $('tb-pause').classList.remove('on');
@@ -252,7 +277,8 @@ mitigation.addEventListener('change', () => {
   localStorage.setItem('fsw.mitigation', mitigation.checked ? 'on' : 'off');
   sim?.setTankMitigation(mitigation.checked);
 });
-autopilot.addEventListener('change', () => sim?.setBotControl(autopilot.checked));
+const botPlays = (): boolean => autopilot.checked || learn.watching;
+autopilot.addEventListener('change', () => sim?.setBotControl(botPlays()));
 $('start').addEventListener('click', () => void start());
 $('stop').addEventListener('click', () => { sim?.stop(); music.stop(); sounds.setPaused(true); });
 volumeInput.value = String(music.volume);
@@ -261,7 +287,8 @@ const soundInput = $<HTMLInputElement>('sound-volume');
 soundInput.value = String(sounds.volume);
 soundInput.addEventListener('input', () => sounds.setVolume(Number(soundInput.value)));
 $('pause').addEventListener('click', () => togglePause());
-$('reroll').addEventListener('click', () => { seedInput.value = String((Math.random() * 1e6) | 0); });
+function reroll(): void { seedInput.value = String((Math.random() * 1e6) | 0); }
+$('reroll').addEventListener('click', reroll);
 $('tb-menu').addEventListener('click', () => { if (binder.open) binder.close(); else menu.classList.toggle('hidden'); });
 $('tb-pause').addEventListener('click', () => { if (!binder.open) togglePause(); });
 $('tb-restart').addEventListener('click', () => { if (!binder.open) void start(); });
@@ -272,6 +299,13 @@ keys.onPress = (id) => { hotbar.pressKey(id); };
 keys.on('target.next', () => targeting.cycle());
 keys.on('pause', () => togglePause());
 keys.on('restart', () => void start());
+const learn = new Learn(keys, hotbar, {
+  resume: () => { if (paused) togglePause(); },
+  again: () => void start(), play: () => void start(), watch: () => void start(true),
+  reroll: () => { reroll(); void start(); },
+  menu: () => menu.classList.remove('hidden'),
+});
+view.guide = learn.ground.scene;
 window.addEventListener('keydown', (e) => { if (e.code === 'Escape' && !targeting.clear()) menu.classList.toggle('hidden'); });
 hud.onPick((id) => { targeting.id = id; });
 
@@ -290,6 +324,7 @@ function showKeys(): void {
 showKeys();
 
 async function useAction(button: Button): Promise<void> {
+  if (learn.watching) return;
   if (autopilot.checked) { hud.addLog('The autopilot is playing your seat: switch it off in the menu to press buttons.'); return; }
   const result = await sim?.useAction(button.id, targeting.id ?? 0);
   if (result) hud.addLog(result.includes(':') ? result : `You use ${result}.`);
@@ -316,10 +351,12 @@ function loop(now: number): void {
   let update = 0;
   if (sim) {
     const mine = last?.actors?.find((a) => a.player);
-    const move = controls.movement(dt, mine && !autopilot.checked ? mine.rot : NaN);
+    const move = controls.movement(dt, mine && !botPlays() ? mine.rot : NaN);
     last = sim.frame(dt, move.x, move.z, move.facing);
   }
   if (last) {
+    // Learn Mode pauses the fight by itself.
+    if (paused !== !!last.paused) { paused = !!last.paused; $('tb-pause').classList.toggle('on', paused); }
     const t0 = performance.now();
     if (last.actors) client.setParty(last.actors);
     if (last.packets) { client.apply(last.packets, last.clock); packetLog.push(...last.packets); if (packetLog.length > 2000) packetLog.splice(0, packetLog.length - 2000); }
@@ -340,6 +377,7 @@ function loop(now: number): void {
     hud.target = targeting.id;
     hud.update(last, client);
     hotbar.update(last);
+    learn.update(last, view.camera);
     targeting.update(last.actors ?? []);
     music.update(last);
     sounds.setPaused(!!last.paused);
@@ -366,6 +404,7 @@ setInterval(() => {
   while (left > 0) {
     const step = Math.min(0.1, left);
     last = sim.frame(step, 0, 0, NaN);
+    learn.hear(last);
     if (last?.packets) client.apply(last.packets, last.clock);
     left -= step;
   }
@@ -433,6 +472,7 @@ function renderMp(): void {
   ($('mp-leave') as HTMLButtonElement).disabled = !s.inSession;
   ($('start') as HTMLButtonElement).disabled = s.inSession && !s.isHost;
   // A peer's fight starts when the host's does: get the menu out of the way.
+  showLearning();
   const running = s.inSession && !s.isHost && !!last?.scenario && (last.status === 'Running');
   if (running && !mpWasRunning) menu.classList.add('hidden');
   if (running && !mpWasRunning && last?.scenario && !has(last.scenario)) hud.addLog('Your browser doesn’t have all of this fight’s files. Get them with “Fights in this browser…” in the menu, then join again.');

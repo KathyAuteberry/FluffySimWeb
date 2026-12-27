@@ -17,8 +17,6 @@ namespace FluffySim.Web.Host;
 // every animation frame with the player's movement input, getting back what to draw.
 public static partial class SimHost
 {
-    private const float RunSpeed = 6f;
-
     private static FakeGame? fake;
     private static Game? game;
     private static IScenario? scenario;
@@ -88,6 +86,7 @@ public static partial class SimHost
                 w.WriteString("name", s.DisplayName());
                 w.WriteString("duty", duty.Title);
                 w.WriteBoolean("native", zone.IsFluffySimNative);
+                w.WriteBoolean("learn", s.SupportsLearnMode);
                 w.WriteString("phase", s.Phase.Name);
                 w.WriteString("zone", s.Phase.Zone.Name);
                 w.WriteString("type", s.GetType().FullName);
@@ -119,14 +118,15 @@ public static partial class SimHost
             }
             Stop();
             scenario = chosen;
+            learnSent.Clear();
             fake!.BattleCharas.Player.ClassJob = JobFor(role, job);
-            fake.BattleCharas.Player.Health = fake.BattleCharas.Player.MaxHealth;
+            GiveHealth((PartyRole)role, scenario);
             DebugBotControl.Enabled = botControlsPlayer;
             game.ZoneIn(scenario.Phase.Zone, SessionMode.Local);
             fake.Frame(0, game.Tick);
             recorder!.Drain();
             recorder.Recording = true;
-            game.StartScenario(new RunScenarioParams(scenario, new LocalPartyProvider { RoleOverride = (PartyRole)role }, strat, 0, seed),
+            game.StartScenario(new RunScenarioParams(scenario, new LocalPartyProvider { RoleOverride = (PartyRole)role }, strat, 0, seed, Learn: learning && scenario.SupportsLearnMode),
                 refusal => { if (refusal is null) recorder.TagSeats(game.World.Party); });
             fake.Frame(1f / 60f, game.Tick);
             return game.Status < SessionStatus.Running ? "did not start" : "";
@@ -170,12 +170,15 @@ public static partial class SimHost
     [JSExport]
     public static string Frame(double dt, double moveX, double moveZ, double facing)
     {
-        var delta = (float)Math.Clamp(dt, 0, 0.1);
+        // The sim's clock runs slower in Learn Mode's slow motion and faster in a fast-forward; the fakes scale
+        // the time they are given by it (FakeGame.Frame), everything here has to be told.
+        var delta = (float)Math.Clamp(dt, 0, 0.1) * fake!.ClientClock.Speed;
         clock += delta;
         try
         {
             var started = System.Diagnostics.Stopwatch.GetTimestamp();
             var steps = Math.Max(1, (int)MathF.Ceiling(delta / LongestStep - 0.01f));
+            NoticeSharedFight();
             for (var n = 0; n < steps; n++) Step(delta / steps, new Vector2((float)moveX, (float)moveZ), (float)facing);
             tickMs = System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
         }
@@ -199,16 +202,19 @@ public static partial class SimHost
         if (multiplayer is { InSession: true } mp)
         {
             if (game!.Status >= SessionStatus.InZone) WalkPlayer(delta, move, facing);
-            fake!.Frame(delta, d => { Natives.Tick(d); game.Tick(d); mp.Tick(d); });
+            fake!.Frame(Unscaled(delta), d => { Natives.Tick(d); game.Tick(d); mp.Tick(d); });
             TickActions(delta);
         }
         else if (game is { Status: >= SessionStatus.InZone })
         {
             WalkPlayer(delta, move, facing);
-            fake!.Frame(delta, game.Tick);
+            fake!.Frame(Unscaled(delta), game.Tick);
             TickActions(delta);
         }
     }
+
+    // FakeGame.Frame scales by the clock's speed, which a step's own tick may have changed since.
+    private static float Unscaled(float delta) => delta / fake!.ClientClock.Speed;
 
     // What the last Frame spent ticking the sim and writing the snapshot (which this snapshot reports
     // one frame late).
@@ -226,12 +232,46 @@ public static partial class SimHost
         if (input.MovementInputActive)
         {
             if (move.LengthSquared() > 1f) move = Vector2.Normalize(move);
-            var step = move * RunSpeed * delta;
+            var step = move * AnoMech.Core.Game.Ai.AiManager.RunSpeed * SpeedOf(player) * delta;
             actor.Position += new Vector3(step.X, 0f, step.Y);
             actor.Rotation = float.IsNaN(facing) ? MathF.Atan2(move.X, move.Y) : facing;
         }
         else if (!float.IsNaN(facing))
             actor.Rotation = facing;
+    }
+
+    // FluffySim gives its bots reference gear at level 100 (FruCrystallizeTimeActions) and takes the
+    // player's HP from the game. Below that level it has no numbers: the fakes' own.
+    private static void GiveHealth(PartyRole role, IScenario fight)
+    {
+        var player = fake!.BattleCharas.Player;
+        player.Health = player.MaxHealth = Natives.Data.DutyLevel(fight.Phase.Zone.TerritoryId) < 100 ? 100000u : role switch
+        {
+            PartyRole.MainTank or PartyRole.OffTank => 225000u,
+            PartyRole.RegenHealer or PartyRole.ShieldHealer or PartyRole.CasterDps => 142000u,
+            _ => 157000u,
+        };
+    }
+
+    // In multiplayer the host's start reaches every seat inside the session: noticed here.
+    private static IScenario? sharedFight;
+
+    private static void NoticeSharedFight()
+    {
+        var fight = multiplayer is { InSession: true } ? game!.ActiveScenario : null;
+        if (ReferenceEquals(fight, sharedFight)) return;
+        sharedFight = fight;
+        if (fight is not null && game!.World.Party.Player is not null) GiveHealth(game.World.Party.PlayerRole, fight);
+    }
+
+    // Sprint, Heavy and the like: a status's param is a percentage of movement speed that ParamEffect 1
+    // takes off and 18 adds, summed (FluffySim's MovementSpeed, which scales only walks it orders itself).
+    private static float SpeedOf(SimPlayer player)
+    {
+        var percent = 100f;
+        foreach (var status in player.ActiveStatuses)
+            percent += Natives.Data.Status(status.StatusId)?.ParamEffect switch { 18 => status.StatusParam, 1 => -status.StatusParam, _ => 0 };
+        return MathF.Max(0f, percent / 100f);
     }
 
     private static string Snapshot()
@@ -241,6 +281,7 @@ public static partial class SimHost
         {
             w.WriteStartObject();
             w.WriteNumber("clock", clock);
+            w.WriteNumber("speed", fake?.ClientClock.Speed ?? 1f);
             w.WriteNumber("tickMs", tickMs);
             w.WriteNumber("snapshotMs", snapshotMs);
             if (game is not null)
@@ -290,6 +331,7 @@ public static partial class SimHost
                 WriteVfx(w);
                 WriteTethers(w);
                 WriteActions(w);
+                WriteLearn(w);
             }
             if (recorder is { HasPending: true })
             {

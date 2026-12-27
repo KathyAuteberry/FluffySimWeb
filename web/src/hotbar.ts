@@ -5,7 +5,7 @@ import { esc } from './escape';
 
 // A button the sim offers (SimHost.Hotbar): only what it acts on.
 export interface Button {
-  id: number; name: string; kind: string; target: 'Self' | 'Ally' | 'Enemy';
+  id: number; forms: number[]; name: string; kind: string; target: 'Self' | 'Ally' | 'Enemy';
   status: number; cast: number; recast: number; charges: number;
 }
 
@@ -37,6 +37,7 @@ export class Hotbar {
   private readonly cast = document.getElementById('own-cast')!;
   private castShown = '';
   private list = '';
+  private limit = false;
 
   constructor(private readonly element: HTMLElement, private readonly keys: Keys, private readonly use: (b: Button) => void) {
     keys.listen(() => this.label());
@@ -88,6 +89,15 @@ export class Hotbar {
     }
   }
 
+  // The button an action is on, whichever of its forms the duty's level gives.
+  forAction(action: number): { button: Button; bind: string } | null {
+    const s = this.slots.find((x) => x.button.id === action || x.button.forms.includes(action)) ?? (this.limit ? this.slots.find((x) => x.button.kind === 'LimitBreak') : undefined);
+    return s ? { button: s.button, bind: buttonKey(s.button) } : null;
+  }
+
+  // Lights the buttons Learn Mode asks for.
+  ask(asked: { bind: string }[]): void { for (const s of this.slots) s.element.classList.toggle('asked', asked.some((a) => a.bind === buttonKey(s.button))); }
+
   nameOf(id: string): string | null { return this.slots.find((s) => buttonKey(s.button) === id)?.button.name ?? null; }
 
   // Whether the key was one of the bar's.
@@ -106,6 +116,7 @@ export class Hotbar {
 
   update(snap: Snapshot): void {
     const actors = snap.actors ?? [], me = actors.find((a) => a.player), recasts = new Map(snap.recasts ?? []);
+    this.limit = !!snap.limitBreak;
     for (const slot of this.slots) {
       const { button, element } = slot;
       const left = recasts.get(button.id) ?? 0, ready = button.charges - Math.ceil(left / Math.max(0.01, button.recast) - 1e-3);

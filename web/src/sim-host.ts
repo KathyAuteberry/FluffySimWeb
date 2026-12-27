@@ -11,6 +11,7 @@ export interface HostExports {
   SetBotControl(enabled: boolean): void;
   UseAction(action: number, target: number): string;
   Hotbar(scenarioId: string, job: number): string;
+  SetLearn(learn: boolean, pauseOnNewDebuffs: boolean, slowMotion: boolean): void;
   SetTankMitigation(required: boolean): void;
   Frame(dt: number, moveX: number, moveZ: number, facing: number): string;
   MpHost(relayUrl: string, name: string): string;
