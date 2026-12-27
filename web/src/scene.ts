@@ -397,6 +397,9 @@ export class SceneView {
   // The ModelState a BNpcState row sets.
   modelState(row: number): number { return this.effects.vfx.modelState(row); }
 
+  // Tenths of a second the client adds to an action's cast bar.
+  castExtra(action: number): number | undefined { return (this.effects.vfx.action(action) as { extra?: number } | null)?.extra; }
+
   // How long a map effect's timeline takes to fade from one look to the next.
   fadeSeconds(slot: number, timeline: number): number {
     return Math.max(0, ...Object.entries(this.groupPlays[String(this.mapEffectGroups.get(slot))] ?? {}).filter(([bit]) => timeline & Number(bit)).map(([, p]) => p.Faded)) / 30;

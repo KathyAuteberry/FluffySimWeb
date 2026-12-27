@@ -4,6 +4,7 @@ export interface Cast {
   name: string;
   current: number;
   total: number;
+  bar?: number; // How long its bar runs, where that is longer than the cast.
   omenDelay?: number; // Seconds into the cast before its telegraph shows.
   rot: number;
   x: number; y: number; z: number;
