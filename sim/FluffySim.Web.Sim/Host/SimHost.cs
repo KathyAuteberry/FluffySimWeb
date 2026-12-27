@@ -462,6 +462,7 @@ public static partial class SimHost
                 w.WriteString("name", row?.Name ?? "");
                 w.WriteNumber("current", a.CurrentCastTime);
                 w.WriteNumber("total", a.TotalCastTime);
+                if (cast.OmenDelay > 0) w.WriteNumber("omenDelay", cast.OmenDelay);
                 w.WriteNumber("rot", cast.Rotation);
                 w.WriteNumber("x", cast.Position.X);
                 w.WriteNumber("y", cast.Position.Y);
