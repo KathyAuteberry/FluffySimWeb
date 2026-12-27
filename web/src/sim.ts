@@ -86,7 +86,7 @@ export abstract class Sim {
   // omens the run showed; `arena` hears of every state the arena takes; `progress` ends it early by
   // returning false. Only before the page's own frames begin: there is one sim.
   async rehearse(id: string, strat: number, role: number, began: (snapshot: Snapshot) => void,
-    arena: (phase: string | undefined, layers: [number, boolean][], mapEffects: Map<number, number>, plays: PacketClient['mapPlays']) => void, progress: (seconds: number) => boolean): Promise<Set<string>> {
+    arena: (phase: string | undefined, weather: number, layers: [number, boolean][], mapEffects: Map<number, number>, plays: PacketClient['mapPlays']) => void, progress: (seconds: number) => boolean): Promise<Set<string>> {
     const effects = new Set<string>(), client = new PacketClient();
     let layout = '';
     try {
@@ -96,12 +96,12 @@ export abstract class Sim {
         for (const [path] of json.matchAll(/\w[\w/]*\.avfx/g)) effects.add(path);
         for (const [, omen] of json.matchAll(/"omen":"([^"]+)"/g)) effects.add(omenPath(omen));
         const now = /"phase":"[^"]*"/.exec(json)?.[0] + ' ' + /"layers":\[(?:\[[^\]]*\],?)*\]/.exec(json)?.[0];
-        if (n === 0 || now !== layout || /"k":"map(?:Effect|Snapshot)"/.test(json)) {
+        if (n === 0 || now !== layout || /"k":"(?:map(?:Effect|Snapshot)|weather)"/.test(json)) {
           const snapshot = JSON.parse(json) as Snapshot;
           layout = now;
           client.apply(snapshot.packets ?? [], snapshot.clock);
           if (n === 0) began(snapshot);
-          if (snapshot.territory) arena(snapshot.phase, snapshot.layers ?? [], client.mapEffects, client.mapPlays.splice(0));
+          if (snapshot.territory) arena(snapshot.phase, client.weather.id, snapshot.layers ?? [], client.mapEffects, client.mapPlays.splice(0));
         }
         if (n > 10 && !json.includes('"status":"Running"')) break;
         if (n % 4 === 3) { if (!progress(n * REHEARSAL_STEP)) break; await new Promise((r) => { setTimeout(r); }); }

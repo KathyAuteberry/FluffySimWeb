@@ -9,7 +9,7 @@ import type { ModelLibrary } from './models';
 import { iconUrl, markerIconUrl } from './gamedata';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { type ArenaParts, loadArenaFile } from './arenafile';
-import { activeLayerSets, hiddenWithoutSet, otherPhase, NEVER_SHOWN } from './arenas';
+import { otherPhase, phaseWeathers, NEVER_SHOWN } from './arenas';
 import { SceneEffects, tethers } from './effects';
 import { ScreenPipeline } from './screenfx';
 import { softDepth } from './vfx';
@@ -139,9 +139,12 @@ const FILLS: Record<string, Fill> = {
 
 type MapPlay = PacketClient['mapPlays'][number];
 interface Judged { key: string; pieces: { o: THREE.Object3D; switched: boolean; shown: boolean }[] }
-interface ArenaState { phase: string | undefined; layers: Map<number, boolean>; mapEffects: Map<number, number> | 'any'; }
+interface ArenaState { phase: string | undefined; weather: number; layers: Map<number, boolean>; mapEffects: Map<number, number> | 'any'; }
 
 interface KeyedView { key: string; group: THREE.Group; }
+
+// What tools/Extract/Env.cs reads: the weathers a territory knows, and those that show each object some weather hides.
+interface ArenaWeather { weathers: number[]; shown: Record<string, number[]> }
 
 // Draws a Snapshot. Everything here is a view: no sim state lives in the scene.
 export class SceneView {
@@ -264,11 +267,11 @@ export class SceneView {
         });
         group.add(gltf.scene);
         this.arenaTerritory = territory;
+        this.weather = null;
         try {
-          const r = await fetch(`${import.meta.env.BASE_URL}assets/territory/${territory}/layersets.json`);
-          if (r.ok && (r.headers.get('content-type') ?? '').includes('json'))
-            this.layerSets = new Map(Object.entries(await r.json() as Record<string, number[]>).map(([k, v]) => [Number(k), v]));
-        } catch { this.layerSets.clear(); }
+          const r = await fetch(`${import.meta.env.BASE_URL}assets/territory/${territory}/weather.json`);
+          if (r.ok && (r.headers.get('content-type') ?? '').includes('json')) this.weather = await r.json();
+        } catch { /* The arena shows as its layers' names say. */ }
         try {
           const r = await fetch(`${import.meta.env.BASE_URL}assets/territory/${territory}/effects.json`);
           if (r.ok && (r.headers.get('content-type') ?? '').includes('json'))
@@ -331,7 +334,7 @@ export class SceneView {
         for (const state of this.expected.values()) this.prepareParts(state);
         const opening = [...this.expected.values()][0];
         if (this.arenaState || !opening) this.applyLayerFilter();
-        else this.setArenaState(opening.phase, [...opening.layers], opening.mapEffects, 0);
+        else this.setArenaState(opening.phase, opening.weather, [...opening.layers], opening.mapEffects, 0);
         return;
       }
     } catch { /* fall back */ }
@@ -368,8 +371,8 @@ export class SceneView {
   private mapEffectGroups = new Map<number, number>();
   private arenaState = '';
   get arenaLook(): string { return this.arenaState; }
-  private shownState: ArenaState = { phase: undefined, layers: new Map(), mapEffects: new Map() };
-  private layerSets = new Map<number, number[]>();
+  private shownState: ArenaState = { phase: undefined, weather: 0, layers: new Map(), mapEffects: new Map() };
+  private weather: ArenaWeather | null = null;
   // Shared group → slot state → the pieces shown in it (tools/Extract/MapStates.cs).
   private mapStates = new Map<number, Map<number, Set<number>>>();
   private arenaTerritory = 0;
@@ -409,11 +412,11 @@ export class SceneView {
 
   // What retail decides per frame: layers a phase holds on or off, and shared groups the
   // content director's map effects switch piece by piece.
-  setArenaState(phase: string | undefined, layers: [number, boolean][], mapEffects: ArenaState['mapEffects'], version: number): void {
-    const key = `${phase}|${JSON.stringify(layers)}|${version}`;
+  setArenaState(phase: string | undefined, weather: number, layers: [number, boolean][], mapEffects: ArenaState['mapEffects'], version: number): void {
+    const key = `${phase}|${weather}|${JSON.stringify(layers)}|${version}`;
     if (key === this.arenaState) return;
     this.arenaState = key;
-    this.shownState = { phase, layers: new Map(layers), mapEffects };
+    this.shownState = { phase, weather, layers: new Map(layers), mapEffects };
     this.applyLayerFilter();
   }
 
@@ -422,17 +425,17 @@ export class SceneView {
   private readonly expected = new Map<string, ArenaState>();
   private parts: ArenaParts | null = null;
 
-  expectArena(phase: string | undefined, layers: [number, boolean][], mapEffects: Map<number, number>): void {
-    const key = JSON.stringify([phase, layers, [...mapEffects]]);
+  expectArena(phase: string | undefined, weather: number, layers: [number, boolean][], mapEffects: Map<number, number>): void {
+    const key = JSON.stringify([phase, weather, layers, [...mapEffects]]);
     if (this.expected.has(key)) return;
-    const state = { phase, layers: new Map(layers), mapEffects: new Map(mapEffects) };
+    const state = { phase, weather, layers: new Map(layers), mapEffects: new Map(mapEffects) };
     this.expected.set(key, state);
     this.prepareParts(state);
   }
 
   // For a fight that was not rehearsed: everything its phase could show, whatever the map effects.
   expectPhase(phase: string | undefined): void {
-    if (activeLayerSets(this.arenaTerritory, phase)) this.prepareParts({ phase, layers: new Map(), mapEffects: 'any' });
+    for (const weather of phaseWeathers(this.arenaTerritory, phase)) this.prepareParts({ phase, weather, layers: new Map(), mapEffects: 'any' });
   }
 
   private prepareParts(state: ArenaState): void {
@@ -581,14 +584,14 @@ export class SceneView {
   private slotsOfGroups(): Map<number, number> { return new Map([...this.mapEffectGroups].map(([slot, group]) => [group, slot])); }
 
   private filterLayers(): void {
-    const slots = this.slotsOfGroups(), state = this.shownState, key = JSON.stringify([state.phase, [...state.layers]]);
+    const slots = this.slotsOfGroups(), state = this.shownState, key = JSON.stringify([state.phase, state.weather, [...state.layers]]);
     if (this.judged?.key !== key) {
       const pieces: Judged['pieces'] = [];
       this.arena?.traverse((o) => { pieces.push({ o, switched: slots.has(Number(o.name.split('|')[2])), shown: this.showsPiece(o, state, slots) ?? true }); });
       this.judged = { key, pieces };
       for (const { o, shown } of pieces) o.visible = shown;
     } else for (const { o, switched, shown } of this.judged.pieces) o.visible = switched ? this.showsPiece(o, state, slots) ?? true : shown;
-    const { phase } = this.shownState, lit = !!activeLayerSets(this.arenaTerritory, phase) || this.dimLights() >= FLOOR_LIGHT / 4;
+    const { phase, weather } = this.shownState, lit = !!this.weather?.weathers.includes(weather) || this.dimLights() >= FLOOR_LIGHT / 4;
     const fill = FILLS[`${this.arenaTerritory} ${phase}`] ?? (lit ? FILL : UNLIT_FILL);
     this.arenaFill.color.setHex(fill.sky); this.arenaFill.groundColor.setHex(fill.ground); this.arenaFill.intensity = fill.strength;
   }
@@ -619,6 +622,9 @@ export class SceneView {
     if (parts.length < 3) return undefined;
     if (NEVER_SHOWN[this.arenaTerritory]?.test(o.name)) return false;
     // GLTFLoader drops the ':' of "<lgb>:<layerId>:<layerName>".
+    const placed = this.weather?.shown[parts[2] === '0' ? parts[3] : parts[2]];
+    const follows = !!placed && this.weather!.weathers.includes(state.weather);
+    if (follows && !placed.includes(state.weather)) return false;
     const layerId = Number(/^(?:bg|planmap|planevent|planlive|vfx)(\d+)/.exec(parts[0])?.[1] ?? NaN);
     const group = Number(parts[2]);
     const slot = slots.get(group);
@@ -637,10 +643,7 @@ export class SceneView {
     if (!Number.isFinite(layerId)) return true;
     const held = state.layers.get(layerId & 0xFFFF);
     if (held !== undefined) return held;
-    if (otherPhase(this.arenaTerritory, state.phase, parts[0])) return false;
-    const active = activeLayerSets(this.arenaTerritory, state.phase), sets = this.layerSets.get(layerId);
-    if (sets) return !active || sets.some((s) => active.has(s));
-    return !hiddenWithoutSet(this.arenaTerritory, state.phase, o.name);
+    return follows || !otherPhase(this.arenaTerritory, state.phase, parts[0]);
   }
 
   private boundary: THREE.Object3D | null = null;

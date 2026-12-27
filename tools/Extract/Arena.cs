@@ -35,8 +35,9 @@ static class Arena
             }
         }
 
-        var layerSets = new SortedDictionary<string, uint[]>();
         var groups = new Dictionary<uint, string>();
+        var weathered = new SortedDictionary<uint, SortedSet<uint>>();
+        var weathers = new SortedSet<uint>();
         foreach (var lgbName in new[] { "bg", "planmap", "planevent", "planlive", "vfx" })
         {
             var lgb = game.GetFile<LgbFile>($"{bgRoot}/level/{lgbName}.lgb");
@@ -44,7 +45,7 @@ static class Arena
             foreach (var layer in lgb.Layers)
             {
                 var key = $"{lgbName}:{layer.LayerId}:{layer.Name}";
-                if (layer.LayerSetReferences.Length > 0) layerSets[layer.LayerId.ToString()] = layer.LayerSetReferences.Select(r => r.LayerSetId).ToArray();
+                Env.Follow(game, layer, weathered, weathers);
                 foreach (var obj in layer.InstanceObjects) if (obj.Object is SharedGroupInstanceObject sg) groups[obj.InstanceId] = sg.AssetPath;
                 var before = placed.Count;
                 foreach (var obj in layer.InstanceObjects) Collect(game, obj, Matrix4x4.Identity, key, placed, 0, obj.InstanceId, 0);
@@ -81,8 +82,8 @@ static class Arena
             }
             if (mesh is { } m) { glb.Node($"{p.Layer}|{Path.GetFileNameWithoutExtension(p.Mdl)}|{p.Group}|{p.Sub}{(p.Motions is { } moves ? "|" + string.Join('_', moves) : "")}", m, p.World); n++; }
         }
-        // A layer that names layer sets is active only while one of them is; the rest always are.
-        File.WriteAllText(Path.Combine(dir, "layersets.json"), System.Text.Json.JsonSerializer.Serialize(layerSets));
+        // Which objects each weather shows.
+        File.WriteAllText(Path.Combine(dir, "weather.json"), System.Text.Json.JsonSerializer.Serialize(new { weathers, shown = weathered }, new System.Text.Json.JsonSerializerOptions { PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase }));
         // The endless motions of its pieces: a model's fifth name field lists its own, innermost first.
         File.WriteAllText(Path.Combine(dir, "motions.json"), System.Text.Json.JsonSerializer.Serialize(motions, new System.Text.Json.JsonSerializerOptions { PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase }));
         // Scenery effects (crystals, spinning blades, glows) placed like the models, under the same
@@ -130,7 +131,8 @@ static class Arena
     }
 
     // sub: the object's place inside its top-level shared group as the client numbers it (an arena
-    // snapshot's SubId), one byte of SGB instance id per nesting level, outermost first.
+    // snapshot's SubId), one byte of SGB instance id per nesting level, outermost first. An object outside any
+    // shared group carries its own instance id there.
     private static void Collect(GameData game, InstanceObject obj, Matrix4x4 parent, string layer, List<Placed> placed, int depth, uint group, uint sub, int[]? moves = null)
     {
         var world = ToMatrix(obj.Transform) * parent;
@@ -138,15 +140,15 @@ static class Arena
         {
             // Light shafts and fog volumes are additive effects, not geometry.
             case BGInstanceObject bgObj when bgObj.AssetPath.EndsWith(".mdl") && !System.Text.RegularExpressions.Regex.IsMatch(bgObj.AssetPath, @"_(lsf|vfog|vfg)\d*\.mdl$"):
-                placed.Add(new(bgObj.AssetPath, world, layer, depth == 0 ? 0 : group, sub, Motions: moves));
+                placed.Add(new(bgObj.AssetPath, world, layer, depth == 0 ? 0 : group, depth == 0 ? obj.InstanceId : sub, Motions: moves));
                 break;
             case LightInstanceObject light:
                 var c = light.DiffuseColorHDRI;
-                placed.Add(new($"light{obj.InstanceId}.light", world, layer, depth == 0 ? 0 : group, sub,
+                placed.Add(new($"light{obj.InstanceId}.light", world, layer, depth == 0 ? 0 : group, depth == 0 ? obj.InstanceId : sub,
                     new(light.LightType.ToString(), [c.Red, c.Green, c.Blue], c.Intensity, light.ConeDegree, light.RangeRate, light.Attenuation)));
                 break;
             case VFXInstanceObject vfx when vfx.AssetPath.EndsWith(".avfx"):
-                placed.Add(new(vfx.AssetPath, world, layer, depth == 0 ? 0 : group, sub));
+                placed.Add(new(vfx.AssetPath, world, layer, depth == 0 ? 0 : group, depth == 0 ? obj.InstanceId : sub));
                 break;
             case SharedGroupInstanceObject sg when depth < 6:
                 var sgb = game.GetFile<SgbFile>(sg.AssetPath);

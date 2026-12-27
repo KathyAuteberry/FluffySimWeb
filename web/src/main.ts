@@ -210,7 +210,7 @@ async function rehearse(loaded: Sim): Promise<void> {
   let opening: Snapshot | undefined;
   const effects = await loaded.rehearse(id, 0, Number(params.get('role') ?? 4),
     (s) => { opening = s; if (s.territory && s.origin) view.setArena(s.territory, new THREE.Vector3(...s.origin), 20); },
-    (phase, layers, mapEffects, plays) => { view.expectArena(phase, layers, mapEffects); view.expectPlays(plays); },
+    (phase, weather, layers, mapEffects, plays) => { view.expectArena(phase, weather, layers, mapEffects); view.expectPlays(plays); },
     (seconds) => { status.textContent = `Rehearsing the fight… ${seconds.toFixed(0)} s${early ? SKIP : ''}`; return !hurry; }).catch((e) => { console.warn('rehearsal failed', e); return new Set<string>(); });
   view.warmEffects(effects);
   status.textContent = LOADING + (early ? SKIP : '');
@@ -377,7 +377,7 @@ function loop(now: number): void {
       view.setArena(last.territory, new THREE.Vector3(...last.origin), 20);
       // Between fights the sim holds no layers or map effects; the arena keeps its last look then.
       const idle = last.status === 'InZone' || last.status === 'Offline';
-      if (!idle || !view.arenaLook) view.setArenaState(last.phase, last.layers ?? [], client.mapEffects, client.mapVersion);
+      if (!idle || !view.arenaLook) view.setArenaState(last.phase, client.weather.id, last.layers ?? [], client.mapEffects, client.mapVersion);
     }
     view.setWaymarks(last.waymarks ?? []);
     if (last.origin) view.setBoundary(last.boundary, new THREE.Vector3(...last.origin));
