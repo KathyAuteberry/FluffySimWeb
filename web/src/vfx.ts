@@ -385,12 +385,14 @@ class EffectDef {
   // rings count fiftieths of the radius, a waymark is drawn at 0.8.
   readonly revised: THREE.Matrix4;
   readonly softRange: number;
+  readonly tint: THREE.Color;
 
   constructor(tree: Tree, private readonly base: string, readonly omen = false) {
     const root = get<Tree>(tree, 'AVFX')!;
     this.revised = new THREE.Matrix4().compose(
       new THREE.Vector3(num(root, 'RvPx'), num(root, 'RvPy'), num(root, 'RvPz')), new THREE.Quaternion(),
       new THREE.Vector3(num(root, 'RvSx', 1), num(root, 'RvSy', 1), num(root, 'RvSz', 1)));
+    this.tint = new THREE.Color(num(root, 'RvR', 1), num(root, 'RvG', 1), num(root, 'RvB', 1));
     this.softRange = Math.max(0.01, num(root, 'SPFR', 1));
     const schd = all<Tree>(root, 'Schd')[0];
     this.starts = groups(all<Tree>(schd, 'Item'), 'bEna')
@@ -1211,7 +1213,7 @@ export class Effect {
     const color = def.color.sample(f, c1);
     // An emitter's colour runs over its particles as it ages: a moving wall fades out by it.
     if (pt.emitter.def.color) color.multiply(pt.emitter.def.color.sample(loopFrame(pt.emitter.age, pt.emitter.def.loop), c3));
-    pt.material.color.setRGB(color.x, color.y, color.z);
+    pt.material.color.setRGB(color.x, color.y, color.z).multiply(this.def.tint);
     pt.material.opacity = Math.max(0, color.w) * this.leaving * this.left(pt.emitter.track);
     const uv = def.uvSets[def.uvSet];
     if (pt.material.map && uv) placeTexture(pt.material.map, uv, f, pt.spread.uv[def.uvSet]);
