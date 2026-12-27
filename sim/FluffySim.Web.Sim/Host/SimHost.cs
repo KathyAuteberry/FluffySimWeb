@@ -230,6 +230,7 @@ public static partial class SimHost
         {
             if (game!.Status >= SessionStatus.InZone) WalkPlayer(delta, move, facing);
             fake!.Frame(Unscaled(delta), d => { Natives.Tick(d); game.Tick(d); mp.Tick(d); });
+            WebRelay.FrameDone();
             TickActions(delta);
             seats!.Tag(game.World.Party, guest: !mp.IsHost);
             RecordStay();

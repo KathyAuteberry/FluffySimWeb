@@ -152,7 +152,33 @@ internal sealed partial class WebRelay(string peerSecret) : IRelayConnection
             Console.WriteLine($"[WebRelay] Dropped a message from {sender}: {e.Message}");
             return;
         }
-        if (message != null) MessageReceived?.Invoke(message, isFromHost, connection, sender);
+        if (message != null) Deliver(message, isFromHost, connection, sender);
+    }
+
+    // A guest sent back to the inn leaves with the next frame. What follows waits for that: entering the next
+    // duty in the same frame, it would lose the new stay's replay to the end of the old one.
+    private readonly Queue<(MpMessage Message, bool IsFromHost, uint Connection, Guid Sender)> held = new();
+    private bool leaving;
+
+    private void Deliver(MpMessage message, bool isFromHost, uint connection, Guid sender)
+    {
+        if (leaving)
+        {
+            held.Enqueue((message, isFromHost, connection, sender));
+            return;
+        }
+        MessageReceived?.Invoke(message, isFromHost, connection, sender);
+        leaving = isFromHost && message is EndMessage { ReturnedToInn: true };
+    }
+
+    // After every frame of a session.
+    internal static void FrameDone()
+    {
+        foreach (var relay in Sockets.Values.ToList())
+        {
+            relay.leaving = false;
+            while (!relay.leaving && relay.held.TryDequeue(out var next)) relay.Deliver(next.Message, next.IsFromHost, next.Connection, next.Sender);
+        }
     }
 
     private sealed record RelayNotice(string? T, Guid[]? Removed);
