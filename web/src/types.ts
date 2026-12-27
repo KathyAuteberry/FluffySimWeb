@@ -47,6 +47,7 @@ export interface Actor {
 
 export interface EventObject {
   id: number; eobj: number;
+  state: number; // The state it was spawned in; later ones come as beats.
   x: number; y: number; z: number; rot: number;
   hidden: boolean;
 }

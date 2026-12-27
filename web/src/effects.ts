@@ -3,6 +3,7 @@ import type { PacketClient } from './client';
 import type { Actor, Snapshot, Waymark } from './types';
 import { VfxSystem, type Anchor, type Effect, type Fade } from './vfx';
 import type { AnimFx } from './models';
+import { EffectGroups, played, type GroupPlays, type PlacedEffect } from './groups';
 
 const WAYMARK_FILES: Record<string, string> = { A: 'a', B: 'b', C: 'c', D: 'd', One: '1', Two: '2', Three: '3', Four: '4' };
 // The game's waymarks (a glow on the ground, the letter high above it); `?waymarkicons` keeps the
@@ -12,8 +13,8 @@ const WAYMARK_EFFECTS = !new URLSearchParams(location.search).has('waymarkicons'
 const OMEN_EFFECTS = !new URLSearchParams(location.search).has('omenshapes');
 const GROUND_SECONDS = 8; // UNVERIFIED: how long a placed ground effect plays before it is let go.
 
-interface Live { effect: Effect | null; pending: boolean; seen: number; failed?: boolean }
-interface PlacedEffect { path: string; position: number[]; rotation: number[]; scale: number[] }
+interface Live { path: string; effect: Effect | null; pending: boolean; seen: number; failed?: boolean }
+interface EventObjectEffects { effects: PlacedEffect[]; plays: GroupPlays }
 
 // Keeps the game's own effects in step with what the sim shows: tethers, effects attached to
 // characters (head markers, status loops, scenario effects), ground effects and waymarks. Anything
@@ -35,15 +36,17 @@ export class SceneEffects {
   private readonly ringing: { at: number; path: string; from: THREE.Vector3 }[] = [];
   heard: ((path: string, from: THREE.Vector3) => void) | null = null;
   private readonly lastSeen = new Map<number, THREE.Vector3>();
-  // EObj row → the effects its shared group places, relative to the object.
-  private eobjEffects = new Map<number, PlacedEffect[]>();
+  // EObj row → the effects its shared group places, relative to the object, and what its states tell them.
+  private eobjEffects = new Map<number, EventObjectEffects>();
+  readonly groups = new EffectGroups(this.vfx);
+  private objects = new Set<number>();
 
   constructor(private readonly bodyHeight: (id: number) => number, private readonly skeleton: (id: number) => string | null,
     private readonly castFx: (id: number, action: number) => AnimFx[], private readonly modelScale: (id: number) => number,
     private readonly bindPoint: (id: number, point: number, out: THREE.Vector3) => boolean, private readonly modelVfx: (id: number) => string | null) {
     void fetch(`${import.meta.env.BASE_URL}assets/eobj.json`)
       .then((r) => (r.ok && (r.headers.get('content-type') ?? '').includes('json') ? r.json() : {}))
-      .then((j: Record<string, PlacedEffect[]>) => { this.eobjEffects = new Map(Object.entries(j).map(([k, v]) => [Number(k), v])); })
+      .then((j: Record<string, EventObjectEffects>) => { this.eobjEffects = new Map(Object.entries(j).map(([k, v]) => [Number(k), v])); })
       .catch(() => {});
   }
 
@@ -64,7 +67,7 @@ export class SceneEffects {
 
   update(snap: Snapshot, client: PacketClient | undefined, dt: number, camera: THREE.Camera, waymarks: Waymark[]): void {
     // A run starting over shows everyone again.
-    if ((snap.t ?? 0) < this.runTime) { this.fading.clear(); this.queued.length = this.ringing.length = 0; }
+    if ((snap.t ?? 0) < this.runTime) { this.groups.clear('eobj:'); this.objects.clear(); this.fading.clear(); this.queued.length = this.ringing.length = 0; }
     this.runTime = snap.t ?? 0;
     this.actors.clear();
     for (const a of snap.actors ?? []) this.actors.set(a.id, a);
@@ -81,20 +84,12 @@ export class SceneEffects {
       for (const s of a.statuses) for (const path of this.vfx.statusLoopPaths(s.id)) this.keep(`status:${a.id}:${s.id}:${path}`, path, this.actorAnchor(a.id, 0));
       const lockon = client?.lockons.get(a.id);
       const lockonPath = lockon ? this.vfx.lockonPath(lockon.id) : null;
-      if (lockonPath) this.keep(`lockon:${a.id}:${lockon!.id}`, lockonPath, this.actorAnchor(a.id, headHeight(a)));
+      const marker = `lockon:${a.id}:${lockon?.id}`, marked = this.live.get(marker)?.effect;
+      if (lockonPath && (!marked || !(marked.idle || (marked.endless && snap.clock! > lockon!.after)))) this.keep(marker, lockonPath, this.actorAnchor(a.id, headHeight(a)));
+      else if (marked) client?.lockons.delete(a.id);
     }
-    for (const o of snap.eobjs ?? []) {
-      if (o.hidden) continue;
-      (this.eobjEffects.get(o.eobj) ?? []).forEach((e, i) => {
-        const turn = new THREE.Quaternion().setFromAxisAngle(UP, o.rot);
-        const at = new THREE.Vector3(e.position[0], e.position[1], e.position[2]).applyQuaternion(turn).add(new THREE.Vector3(o.x, o.y, o.z));
-        this.keep(`eobj:${o.id}:${i}`, e.path, {
-          position: (out: THREE.Vector3) => out.copy(at), rotation: () => 0,
-          orientation: turn.multiply(new THREE.Quaternion(e.rotation[0], e.rotation[1], e.rotation[2], e.rotation[3])),
-          scale: new THREE.Vector3(e.scale[0], e.scale[1], e.scale[2]),
-        });
-      });
-    }
+    this.eventObjects(snap, client);
+    this.groups.update(dt);
     this.clock += dt;
     this.actionEffects(snap, client);
     if (WAYMARK_EFFECTS) for (const m of waymarks) {
@@ -115,6 +110,30 @@ export class SceneEffects {
     }
     this.frame++;
     this.vfx.update(dt, camera);
+  }
+
+  // An event object plays the timeline of the state it is spawned in, then one for each beat. An effect that no
+  // timeline of its group mentions shows for as long as the object does.
+  private eventObjects(snap: Snapshot, client: PacketClient | undefined): void {
+    const seen = new Set<number>(), beats = client?.beats.splice(0) ?? [];
+    for (const o of snap.eobjs ?? []) {
+      const known = this.eobjEffects.get(o.eobj);
+      if (o.hidden || !known) continue;
+      seen.add(o.id);
+      const key = `eobj:${o.id}`;
+      const place = (e: PlacedEffect): Anchor => {
+        const turn = new THREE.Quaternion().setFromAxisAngle(UP, o.rot), at = new THREE.Vector3(...e.position as [number, number, number]).applyQuaternion(turn);
+        const p = placed([at.x + o.x, at.y + o.y, at.z + o.z], e.rotation, e.scale);
+        return { ...p, orientation: turn.multiply(p.orientation!) };
+      };
+      const play = (bits: string[]): void => this.groups.play(key, known.plays, bits, (sub) => { const e = known.effects.find((x) => x.sub === sub); return e ? { path: e.path, anchor: place(e) } : null; });
+      const first = o.state ? played(known.plays, o.state, o.state) : known.plays['0'] ? ['0'] : [];
+      const steered = first.length || o.state ? new Set(Object.values(known.plays).flatMap((p) => p.Do.map((s) => s[0]))) : new Set<number>();
+      known.effects.forEach((e, i) => { if (!steered.has(e.sub)) this.keep(`${key}:${i}`, e.path, place(e)); });
+      if (!this.objects.has(o.id)) { this.objects.add(o.id); play(first); }
+      for (const beat of beats) if (beat.object === o.id) play(played(known.plays, beat.timeline, beat.state));
+    }
+    for (const id of this.objects) if (!seen.has(id)) { this.objects.delete(id); this.groups.end(`eobj:${id}`); }
   }
 
   // What the game's action timelines start: the cast effect for as long as the cast bar runs,
@@ -235,12 +254,14 @@ export class SceneEffects {
     this.keep(`scenery:${key}`, path, placed(position, rotation, scale));
   }
 
-  // A layout effect that a timeline of its group starts, once; both times in seconds.
-  sceneryOnce(path: string, position: number[], rotation: number[], scale: number[], delay: number, hold: number): void {
-    this.queued.push({ at: this.clock + delay, path, anchor: placed(position, rotation, scale), hold });
+  // Plays a change of one of the arena's shared groups.
+  arenaGroup(group: string, plays: GroupPlays, bits: string[], effect: (sub: number) => { path: string; position: number[]; rotation: number[]; scale: number[] } | undefined, settled: boolean): void {
+    this.groups.play(group, plays, bits, (sub) => { const e = effect(sub); return e ? { path: e.path, anchor: placed(e.position, e.rotation, e.scale) } : null; }, settled);
   }
 
   clear(): void {
+    this.groups.clear();
+    this.objects.clear();
     this.queued.length = 0;
     this.casting.clear();
     this.fading.clear();
@@ -251,7 +272,7 @@ export class SceneEffects {
   private keep(key: string, path: string, anchor: Parameters<VfxSystem['spawn']>[1]): void {
     const l = this.live.get(key);
     if (l) { l.seen = this.frame; return; }
-    const entry: Live = { effect: null, pending: true, seen: this.frame };
+    const entry: Live = { path, effect: null, pending: true, seen: this.frame };
     this.live.set(key, entry);
     void this.vfx.spawn(path, anchor).then((e) => {
       if (!e) { entry.failed = true; return; }

@@ -184,7 +184,7 @@ static class Arena
         File.WriteAllText(Path.Combine(dir, "mapeffects.json"), System.Text.Json.JsonSerializer.Serialize(new { row = best.Row, slots }));
         var states = slots.Values.Where(groups.ContainsKey).Distinct().ToDictionary(g => g.ToString(), g => MapStates.Of(game, groups[g]));
         File.WriteAllText(Path.Combine(dir, "mapstates.json"), System.Text.Json.JsonSerializer.Serialize(states));
-        var plays = slots.Values.Where(groups.ContainsKey).Distinct().Select(g => (Group: g, Plays: MapStates.Plays(game, groups[g]))).Where(p => p.Plays.Count > 0).ToDictionary(p => p.Group.ToString(), p => p.Plays);
+        var plays = slots.Values.Where(groups.ContainsKey).Distinct().Select(g => (Group: g, Plays: MapStates.Plays(game, groups[g]))).Where(p => p.Plays.Values.Any(v => v.Faded > 0 || v.Do.Count > 0)).ToDictionary(p => p.Group.ToString(), p => p.Plays);
         File.WriteAllText(Path.Combine(dir, "mapplays.json"), System.Text.Json.JsonSerializer.Serialize(plays));
         Console.WriteLine($"map effects: ContentDirectorManagedSG row {best.Row}, {best.Hits}/{slots.Count} slots found in the layout");
     }

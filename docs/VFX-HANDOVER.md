@@ -122,9 +122,19 @@ combine flags `TCCT`/`TCAT`, `Data`) reads `web/public/assets/vfx/**/<name>.json
   (the release's black ball). `clearNegatives` lifts it back to black.
 - A shared group's timelines also place pieces (C013, `MapStates.Places`). The glow below the arena is stored 75 m
   too low for t≥62.5 and was lost from view; extract the arena again to get it.
-- A map effect's packet names two bits: the lower half is the state that stays, the upper half the timeline that
-  leads there. Its C058 and C019 entries start and stop effects, and C104 entries hold their fade's length
-  (`MapStates.Plays`, written to `mapplays.json`). The clouds are `b2169swit1_o`, started by bits 32 and 64 of slot 40.
+- A map effect's packet names two bits: the upper half is the timeline to play, the lower half the state a latecomer
+  sees. **A state is not a set of effects but a list of orders to effects that go on running**: start (C058), stop
+  (C019), and fire one of the effect's own triggers (C059, counted from 1); C104 entries hold their fade's length
+  (`MapStates.Plays`, written to `mapplays.json`). Forsaken's second state starts the lit ring at once and tells the
+  pillar of the first to end only at frame 209; Darklit's towers have no timeline that starts by itself, only
+  triggers. `web/src/groups.ts` keeps the effects of each group and passes the orders on.
+- Event objects work the same (`eobj.json`, with their `plays`): the state they spawn in, then a beat per change
+  (ActorControl 0x19D: state, timeline). Trine's triangles, Apocalypse's lights and Celestriad's towers come this way.
+- An effect's timelines give orders too, as clips: KILL ends other timelines of the effect over so many frames, TRG
+  fires a trigger, ULLP lets particles leave their loops, END ends the effect.
+- A particle whose loop lies inside its life stays in the loop until it is let go. 79 of the 80 effects with
+  such particles carry an order that does it; before, Diamond Dust's icicle circles went after 2 of their 8.6 seconds.
+- A head marker plays to its own end (Limit Cut's numbers take 8 s or more); only one without an end goes after 6 s.
 - A model emitter sends each particle from its next emit point, not every particle from every point, unless its
   particles are numbered (UNVERIFIED for the numbered ones).
 - What makes the release's sky pale is its inverting sphere (`d1049sp08c0k1` particle 3), not the glows drawn over

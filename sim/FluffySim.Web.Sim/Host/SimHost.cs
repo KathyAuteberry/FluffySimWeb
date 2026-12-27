@@ -444,6 +444,7 @@ public static partial class SimHost
             w.WriteStartObject();
             w.WriteNumber("id", o.EntityId);
             w.WriteNumber("eobj", o.SpawnConfig.EObjId);
+            w.WriteNumber("state", o.SpawnConfig.TimelineState);
             w.WriteNumber("x", o.Position.X);
             w.WriteNumber("y", o.Position.Y);
             w.WriteNumber("z", o.Position.Z);

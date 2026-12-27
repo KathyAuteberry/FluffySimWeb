@@ -1183,5 +1183,30 @@
     "caption": "The sky behind Kefka is smooth; green and orange blocks ran along its edge before."
    }
   ]
+ },
+ {
+  "title": "Towers, triangles and lights that stay",
+  "shots": [
+   {
+    "file": "shots/2026-12-27-009.webp",
+    "time": "2026-12-27T14:00:00.000Z",
+    "caption": "Darklit Dragonsong’s towers show on the ground; they were missing."
+   },
+   {
+    "file": "shots/2026-12-27-010.webp",
+    "time": "2026-12-27T14:00:00.000Z",
+    "caption": "Forsaken’s towers stay until they go off; they vanished after a moment."
+   },
+   {
+    "file": "shots/2026-12-27-011.webp",
+    "time": "2026-12-27T14:00:00.000Z",
+    "caption": "Trine’s triangles land where they will burst, so the safe spots can be read."
+   },
+   {
+    "file": "shots/2026-12-27-012.webp",
+    "time": "2026-12-27T14:00:00.000Z",
+    "caption": "Apocalypse’s lights travel round the arena; before, none showed."
+   }
+  ]
  }
 ]

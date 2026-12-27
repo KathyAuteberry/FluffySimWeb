@@ -4,7 +4,8 @@ import { ROLES } from './roles';
 const NO_TARGET = 0xE0000000;
 
 export interface NativeTether { id: number; target: number; }
-export interface Lockon { id: number; until: number; }
+// A marker's effect plays to its own end; one that has none goes `after`.
+export interface Lockon { id: number; after: number; until: number; }
 export interface Talk { text: string; until: number; }
 export interface Fired { actor: number; action: number; x: number; y: number; z: number; rot: number; target: number | null; targets: number[] }
 export interface GroundVfx { id: number; x: number; y: number; z: number; key: number; }
@@ -32,7 +33,9 @@ export class PacketClient {
   // The timelines map effects asked for since the scene last looked: a packet's upper half names one bit
   // to play once, its lower half the state that stays.
   // Timelines the arena's shared groups began to play; `settled` ones began before the fight did.
-  readonly mapPlays: { slot: number; timeline: number; settled?: boolean }[] = [];
+  // A map effect's timeline to play, and the state it leaves behind. settled: the state alone, as it is.
+  readonly mapPlays: { slot: number; timeline: number; state: number; settled?: boolean }[] = [];
+  readonly beats: { object: number; timeline: number; state: number }[] = [];
   // What each actor resolved or was told to play since the scene last looked, as names of model clips.
   private readonly clips = new Map<number, string[]>();
   // Actor → its ModelState, which picks the pose it idles in.
@@ -62,7 +65,7 @@ export class PacketClient {
 
   clock = 0;
 
-  reset(): void { this.tethers.clear(); this.slides.clear(); this.lockons.clear(); this.signs.clear(); this.mapEffects.clear(); this.mapPlays.length = 0; this.turning.clear(); this.clips.clear(); this.modelStates.clear(); this.fired.length = 0; this.played.length = 0; this.ground.length = 0; this.mapVersion++; this.talk = null; this.weather = { id: 0, since: 0 }; }
+  reset(): void { this.tethers.clear(); this.slides.clear(); this.lockons.clear(); this.signs.clear(); this.mapEffects.clear(); this.mapPlays.length = this.beats.length = 0; this.turning.clear(); this.clips.clear(); this.modelStates.clear(); this.fired.length = 0; this.played.length = 0; this.ground.length = 0; this.mapVersion++; this.talk = null; this.weather = { id: 0, since: 0 }; }
 
   // FluffySim's PacketActor: 1-8 are party seats in PartyRole order, 9 the receiving player,
   // anything above a spawned object's own id.
@@ -100,11 +103,11 @@ export class PacketClient {
         case 'mapSnapshot':
           this.mapEffects.clear();
           this.turning.clear();
-          (p.States as number[]).forEach((state, slot) => { this.mapEffects.set(slot, state); this.mapPlays.push({ slot, timeline: state, settled: true }); });
+          (p.States as number[]).forEach((state, slot) => { this.mapEffects.set(slot, state); this.mapPlays.push({ slot, timeline: state, state, settled: true }); });
           this.mapVersion++;
           break;
         case 'mapEffect':
-          this.mapPlays.push({ slot: p.Index as number, timeline: (p.PacketFlags as number) >>> 16 | (p.PacketFlags as number) & 0xFFFF });
+          this.mapPlays.push({ slot: p.Index as number, timeline: (p.PacketFlags as number) >>> 16, state: (p.PacketFlags as number) & 0xFFFF });
           this.turning.set(p.Index as number, { state: (p.PacketFlags as number) & 0xFFFF, at: clock + this.fadeSeconds(p.Index as number, (p.PacketFlags as number) >>> 16) / 2 });
           this.turn(clock);
           break;
@@ -131,11 +134,12 @@ export class PacketClient {
     switch (category) {
       case 0x23: this.tethers.set(actor, { id: args[1] ?? 0, target: argActor || args[2] || 0 }); break;
       case 0x2F: this.tethers.delete(actor); break;
-      case 0x22: this.lockons.set(actor, { id: args[0] ?? 0, until: this.clock + 6 }); break;
+      case 0x22: this.lockons.set(actor, { id: args[0] ?? 0, after: this.clock + 6, until: this.clock + 30 }); break;
       case 0x3F: this.modelStates.set(actor, args[0] ?? 0); break;
       case 0x5FB: this.modelStates.set(actor, this.stateOf(args[0] ?? 0)); break;
       case 0xDF: this.slides.set(actor, this.clock); break;
       case 0xB7: this.ground.push({ id: args[0] ?? 0, x: dequantize(args[1]), y: dequantize(args[2]), z: dequantize(args[3]), key: ++this.groundKey }); break;
+      case 0x19D: this.beats.push({ object: actor, state: args[0] ?? 0, timeline: args[1] ?? 0 }); break;
       case 0x197: this.animate(actor, `tl_${args[0]}`); this.played.push({ actor, timeline: args[0] ?? 0 }); break;
       case 0x1F6: {
         const sign = args[0] ?? 0;

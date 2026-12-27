@@ -3,6 +3,7 @@ import type { Actor, Snapshot, Waymark } from './types';
 import { buildOmen, disposeGroup, shapeForAction, shapeForVfx } from './omen';
 import { ROLE_SHORT, roleColor } from './roles';
 import type { PacketClient } from './client';
+import { played, type GroupPlays } from './groups';
 import { Warmer } from './warm';
 import type { ModelLibrary } from './models';
 import { iconUrl, markerIconUrl } from './gamedata';
@@ -307,7 +308,7 @@ export class SceneView {
           const r = await fetch(`${import.meta.env.BASE_URL}assets/territory/${territory}/mapplays.json`);
           this.groupPlays = r.ok && (r.headers.get('content-type') ?? '').includes('json') ? await r.json() : {};
         } catch { this.groupPlays = {}; }
-        this.warmEffects(new Set(this.expectedPlays.flatMap((p) => this.playsOf(p).map(([e]) => e.path))));
+        this.warmEffects(new Set(this.expectedPlays.flatMap((p) => this.playsOf(p))));
         try {
           const r = await fetch(`${import.meta.env.BASE_URL}assets/territory/${territory}/mapstates.json`);
           if (!r.ok) throw new Error();
@@ -373,22 +374,23 @@ export class SceneView {
   private mapStates = new Map<number, Map<number, Set<number>>>();
   private arenaTerritory = 0;
   // The effects inside shared groups, by group and place, and which of them each group's timelines start:
-  // group → bit → the frame its fades end, and [place, frame it starts, frame it stops or 0].
+  // group → bit → the frame its fades end, and what it tells its effects.
   private readonly groupEffects = new Map<string, SceneryEffect>();
-  private groupPlays: Record<string, Record<string, { Faded: number; Effects: [number, number, number][] }>> = {};
+  private groupPlays: Record<string, GroupPlays> = {};
   private readonly expectedPlays: MapPlay[] = [];
 
-  // Map-effect slot → what it plays now, and which of those effects have no end.
-  private readonly held = new Map<number, MapPlay & { at: number; groups?: object; lasting?: [SceneryEffect, number, number][] }>();
-  private mapClock = 0;
+  // Map-effect slot → its last change, for when the arena's lists arrive later.
+  private readonly lastPlays = new Map<number, MapPlay>();
+  private playedWith: object | null = null;
 
-  private playsOf(p: MapPlay): [SceneryEffect, number, number][] {
-    const group = this.mapEffectGroups.get(p.slot);
-    return Object.entries(this.groupPlays[String(group)] ?? {}).filter(([bit]) => p.timeline & Number(bit))
-      .flatMap(([, play]) => play.Effects.flatMap(([sub, from, to]) => {
-        const e = this.groupEffects.get(`${group}|${sub}`);
-        return e ? [[e, from, to] as [SceneryEffect, number, number]] : [];
-      }));
+  private playGroup(p: MapPlay): void {
+    const group = this.mapEffectGroups.get(p.slot), plays = this.groupPlays[String(group)];
+    if (plays) this.effects.arenaGroup(`arena:${group}`, plays, p.settled ? played(plays, p.state, 0) : played(plays, p.timeline, p.state), (sub) => this.groupEffects.get(`${group}|${sub}`), !!p.settled);
+  }
+
+  private playsOf(p: MapPlay): string[] {
+    const group = this.mapEffectGroups.get(p.slot), plays = this.groupPlays[String(group)] ?? {};
+    return played(plays, p.timeline, p.state).flatMap((bit) => plays[bit].Do.flatMap(([sub]) => this.groupEffects.get(`${group}|${sub}`)?.path ?? []));
   }
 
   // The ModelState a BNpcState row sets.
@@ -402,7 +404,7 @@ export class SceneView {
   // Timelines a fight is known to play: their effects are read ahead.
   expectPlays(plays: MapPlay[]): void {
     this.expectedPlays.push(...plays);
-    this.warmEffects(new Set(plays.flatMap((p) => this.playsOf(p).map(([e]) => e.path))));
+    this.warmEffects(new Set(plays.flatMap((p) => this.playsOf(p))));
   }
 
   // What retail decides per frame: layers a phase holds on or off, and shared groups the
@@ -717,15 +719,15 @@ export class SceneView {
     }
     this.updateVfx(snap);
     this.updateScenery();
-    for (const p of client?.mapPlays.splice(0) ?? []) {
-      this.held.set(p.slot, { ...p, at: this.mapClock });
-      if (!p.settled) for (const [e, from, to] of this.playsOf(p)) if (to) this.effects.sceneryOnce(e.path, e.position, e.rotation, e.scale, from / 30, (to - from) / 30);
+    if (this.playedWith !== this.groupPlays) {
+      this.playedWith = this.groupPlays;
+      this.effects.groups.clear('arena:');
+      for (const p of this.lastPlays.values()) this.playGroup({ ...p, settled: true });
     }
-    // An effect no timeline stops stays until its slot changes: the Fragment of Fate's crystal.
-    this.mapClock += dt;
-    for (const p of this.held.values()) {
-      if (p.groups !== this.groupPlays) { p.groups = this.groupPlays; p.lasting = this.playsOf(p).filter(([, , to]) => !to); }
-      for (const [e, from] of p.lasting!) if (p.settled || this.mapClock - p.at >= from / 30) this.effects.scenery(e.name, e.path, e.position, e.rotation, e.scale);
+    for (const p of client?.mapPlays.splice(0) ?? []) {
+      if (p.settled) this.effects.groups.end(`arena:${this.mapEffectGroups.get(p.slot)}`);
+      this.lastPlays.set(p.slot, p);
+      this.playGroup(p);
     }
     this.effects.update(snap, client, dt, this.camera, this.marks);
     // The game's own ground markers replace the icon stand-ins once they load.

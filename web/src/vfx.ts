@@ -327,8 +327,17 @@ interface EffectorRun { def: EffectorDef; run: EmitterRun; age: number; life: nu
 export interface RadialBlur { center: THREE.Vector3; length: number; strength: number; gradation: number; inner: number; outer: number }
 
 
-interface TimelineItem { enabled: boolean; start: number; end: number; emitter: number; binder: number }
-interface TimelineDef { loop: [number, number]; binder: number; items: TimelineItem[] }
+interface TimelineItem { enabled: boolean; start: number; end: number; emitter: number; binder: number; clip: number }
+interface TimelineDef { loop: [number, number]; binder: number; items: TimelineItem[]; clips: Clip[] }
+// An order a timeline gives its effect. KILL: these timelines end, over `frames`; TRG: fire a trigger; ULLP:
+// particles leave their loops; END: the effect ends. A timeline that starts by itself is its place from 1, one of trigger n is -1 - n.
+interface Clip { kind: string; values: number[] }
+function clipOf(data: string): Clip {
+  const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0)), view = new DataView(bytes.buffer);
+  return { kind: String.fromCharCode(...bytes.slice(0, 4).reverse()).trim(), values: [4, 8, 12, 16].map((at) => view.getInt32(at, true)) };
+}
+// One playing of a timeline.
+interface Track { id: number; start: number; timeline: TimelineDef; begun: Set<string>; killed?: { at: number; frames: number } }
 // `body`: how high up the actor's body the point sits, as a share of its height; 0 is its feet.
 // BPT 0 caster, 1 target; BPTP 0 origin, 1 fit to ground, 2 damage circle, 3 a bind point by id
 // (BPID): a place on a bone (bindpoints.json), or a height for a figure without one.
@@ -354,7 +363,9 @@ const LENS_SCALE = 5;
 
 class EffectDef {
   readonly timelines: TimelineDef[];
-  readonly starts: { start: number; timeline: number }[];
+  // Its timelines that start by themselves, and those that wait for a trigger, by number.
+  readonly starts: { id: number; start: number; timeline: number }[];
+  readonly triggers: { start: number; timeline: number }[];
   readonly emitters: EmitterDef[];
   readonly particles: ParticleDef[];
   readonly binders: BinderDef[];
@@ -377,13 +388,17 @@ class EffectDef {
     this.softRange = Math.max(0.01, num(root, 'SPFR', 1));
     const schd = all<Tree>(root, 'Schd')[0];
     this.starts = groups(all<Tree>(schd, 'Item'), 'bEna')
-      .filter((g) => num(g, 'bEna') !== 0 && num(g, 'TlNo', -1) >= 0)
-      .map((g) => ({ start: num(g, 'StTm'), timeline: num(g, 'TlNo') }));
+      .map((g, i) => ({ id: i + 1, enabled: num(g, 'bEna') !== 0, start: num(g, 'StTm'), timeline: num(g, 'TlNo', -1) }))
+      .filter((s) => s.enabled && s.timeline >= 0);
+    // The triggers come after a repeat of the items.
+    this.triggers = groups(all<Tree>(schd, 'Trgr'), 'bEna').slice(num(schd, 'ItCn'))
+      .map((g) => ({ start: num(g, 'StTm'), timeline: num(g, 'bEna') !== 0 ? num(g, 'TlNo', -1) : -1 }));
     this.timelines = all<Tree>(root, 'TmLn').map((t) => ({
+      clips: all<string>(t, 'Clip').map(clipOf),
       loop: [num(t, 'LpSt'), num(t, 'LpEd')],
       binder: num(t, 'BnNo', -1),
       items: groups(all<Tree>(t, 'Item'), 'bEna').map((g) => ({
-        enabled: num(g, 'bEna') !== 0, start: num(g, 'StTm'), end: num(g, 'EdTm'), emitter: num(g, 'EmNo', -1), binder: num(g, 'BdNo', -1),
+        enabled: num(g, 'bEna') !== 0, start: num(g, 'StTm'), end: num(g, 'EdTm'), emitter: num(g, 'EmNo', -1), binder: num(g, 'BdNo', -1), clip: num(g, 'ClNo', -1),
       })),
     }));
     this.emitters = all<Tree>(root, 'Emit').map((e) => {
@@ -597,6 +612,7 @@ export interface Anchor {
 interface Particle {
   def: ParticleDef;
   age: number; life: number;
+  loose: boolean; // Let go of the loop inside its life (holds).
   origin: THREE.Vector3;
   onPoint: boolean;
   emitter: EmitterRun;
@@ -630,6 +646,7 @@ interface EmitterRun {
   def: EmitterDef;
   age: number;
   life: number;
+  track?: Track;
   next: number;
   matrix: THREE.Matrix4;
   rotation: THREE.Quaternion;
@@ -754,11 +771,31 @@ export class Effect {
   private readonly runs: EmitterRun[] = [];
   private readonly effectorRuns: EffectorRun[] = [];
   private readonly particles: Particle[] = [];
-  private readonly started = new Set<string>();
+  private readonly tracks: Track[];
   private stopped = false;
   private stoppedAt = 0;
 
-  constructor(private readonly def: EffectDef, private readonly anchor: Anchor) {}
+  constructor(private readonly def: EffectDef, private readonly anchor: Anchor) {
+    this.tracks = def.starts.flatMap((s) => (def.timelines[s.timeline] ? [{ id: s.id, start: s.start, timeline: def.timelines[s.timeline], begun: new Set<string>() }] : []));
+  }
+
+  fire(n: number): void {
+    const t = this.def.triggers[n], timeline = t && this.def.timelines[t.timeline];
+    if (timeline) this.tracks.push({ id: -1 - n, start: this.frame + t.start, timeline, begun: new Set() });
+  }
+
+  private order(clip: Clip, by: Track): void {
+    if (clip.kind === 'KILL') {
+      const [frames, ...ids] = clip.values;
+      for (const t of this.tracks) if (t !== by && !t.killed && t.start <= by.start && ids.includes(t.id)) t.killed = { at: this.frame, frames };
+    } else if (clip.kind === 'TRG') this.fire(clip.values[0]);
+    else if (clip.kind === 'ULLP') for (const pt of this.particles) pt.loose = true;
+    else if (clip.kind === 'END') this.stop();
+  }
+
+  get ended(): boolean { return this.stopped; }
+  // UNVERIFIED: a timeline that is ended fades what it made as a whole.
+  private left(track: Track | undefined): number { return track?.killed ? Math.max(0, 1 - (this.frame - track.killed.at) / Math.max(1, track.killed.frames)) : 1; }
 
   stop(): void { if (!this.stopped) { this.stopped = true; this.stoppedAt = this.frame; } }
   // A telegraph whose cast is over fades as a whole, arrows included; anything else lets its particles finish.
@@ -767,10 +804,10 @@ export class Effect {
   // Seconds played; a one-shot ends once every timeline has started and run out.
   get age(): number { return this.frame / FPS; }
   get idle(): boolean {
-    return this.def.starts.every((s) => this.frame >= s.start) && this.runs.length > 0 && this.runs.every((r) => r.done) && this.particles.length === 0 && this.effectorRuns.length === 0;
+    return this.tracks.every((t) => t.killed || this.frame >= t.start) && this.runs.length > 0 && this.runs.every((r) => r.done) && this.particles.length === 0 && this.effectorRuns.length === 0;
   }
   // Something with no end of its own (an endless emitter or particle) that only stop() ends.
-  get endless(): boolean { return this.runs.some((r) => !r.done && (r.life < 0 || held(r.def))) || this.particles.some((p) => p.life < 0); }
+  get endless(): boolean { return this.runs.some((r) => !r.done && (r.life < 0 || held(r.def))) || this.particles.some((p) => p.life < 0 || !p.loose); }
 
   private lastStep = 0;
   private readonly ownerScale = new THREE.Vector3(1, 1, 1);
@@ -788,6 +825,7 @@ export class Effect {
     if (!this.stopped) this.startTimelines();
 
     for (const run of this.runs) {
+      if (run.track?.killed) run.done = true;
       if (run.done) continue;
       run.age += step;
       if (run.life >= 0 && run.age > run.life && (this.stopped || !held(run.def))) {
@@ -843,7 +881,7 @@ export class Effect {
     for (let i = this.effectorRuns.length - 1; i >= 0; i--) {
       const fx = this.effectorRuns[i];
       fx.age += step;
-      if (this.stopped || fx.age > fx.life) this.effectorRuns.splice(i, 1);
+      if (this.stopped || fx.run.track?.killed || fx.age > fx.life) this.effectorRuns.splice(i, 1);
     }
 
     for (let i = this.runs.length - 1; i >= 0; i--) if (this.runs[i].done && this.runs[i].parent) this.runs.splice(i, 1);
@@ -851,9 +889,10 @@ export class Effect {
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const pt = this.particles[i];
       pt.age += step;
+      if (!pt.loose) { if (this.stopped) pt.loose = true; else pt.age = loopFrame(pt.age, pt.def.loop); }
       // UNVERIFIED: a particle without a lifetime outlives its emitter and ends with the effect;
       // the arena rim's chain is emitted in the first 60 frames and stays.
-      if ((pt.life >= 0 && pt.age > pt.life) || (this.stopped && (this.def.omen ? this.leaving === 0 : pt.life < 0))) {
+      if ((pt.life >= 0 && pt.age > pt.life) || this.left(pt.emitter.track) === 0 || (this.stopped && (this.def.omen ? this.leaving === 0 : pt.life < 0))) {
         this.discard(pt); this.particles.splice(i, 1);
         continue;
       }
@@ -872,23 +911,25 @@ export class Effect {
   }
 
   private startTimelines(): void {
-    for (const s of this.def.starts) {
-      if (this.frame < s.start) continue;
-      const tl = this.def.timelines[s.timeline];
-      if (!tl) continue;
+    // One that a clip fires begins in the same pass.
+    for (const s of this.tracks) {
+      if (s.killed || this.frame < s.start) continue;
+      const tl = s.timeline;
       const local = loopFrame(this.frame - s.start, tl.loop);
       const lap = tl.loop[1] > tl.loop[0] && this.frame - s.start >= tl.loop[1] ? Math.floor((this.frame - s.start - tl.loop[0]) / (tl.loop[1] - tl.loop[0])) : 0;
       tl.items.forEach((item, i) => {
-        if (!item.enabled || item.emitter < 0 || local < item.start) return;
-        const key = `${s.timeline}:${i}:${lap}`;
-        if (this.started.has(key)) return;
-        this.started.add(key);
+        const clip = tl.clips[item.clip];
+        if (!item.enabled || (item.emitter < 0 && !clip) || local < item.start) return;
+        const key = `${i}:${lap}`;
+        if (s.begun.has(key)) return;
+        s.begun.add(key);
+        if (clip) this.order(clip, s);
         const def = this.def.emitters[item.emitter];
         if (!def) return;
         const binderIndex = item.binder >= 0 ? item.binder : tl.binder;
         const window = item.end > item.start ? item.end - item.start : -1;
         const life = def.life >= 0 ? (window >= 0 ? Math.min(def.life, window) : def.life) : window;
-        const run: EmitterRun = { def, age: 0, life, next: 0, matrix: new THREE.Matrix4(), rotation: new THREE.Quaternion(), binder: this.def.binders[binderIndex] ?? null, lens: !!this.def.binders[binderIndex]?.lens, size: 1, done: false, created: new Map(), pending: [], spread: { pos: def.pos.spread(), rot: def.rot.spread(), scl: def.scl.spread() } };
+        const run: EmitterRun = { def, age: 0, life, track: s, next: 0, matrix: new THREE.Matrix4(), rotation: new THREE.Quaternion(), binder: this.def.binders[binderIndex] ?? null, lens: !!this.def.binders[binderIndex]?.lens, size: 1, done: false, created: new Map(), pending: [], spread: { pos: def.pos.spread(), rot: def.rot.spread(), scl: def.scl.spread() } };
         this.runs.push(run);
         this.sound(def);
         this.startEffector(run, window);
@@ -986,7 +1027,7 @@ export class Effect {
       if (!item.enabled || !def || Math.random() * 100 >= item.probability) continue;
       for (let n = 0, total = allowed(item); n < total && this.runs.length < MAX_RUNS; n++) {
         const at = points ? new THREE.Vector3().fromArray(this.def.emitPoints[run.def.model], (n % points) * 6) : new THREE.Vector3();
-        const child: EmitterRun = { def, age: 0, life: def.life, next: 0, matrix: new THREE.Matrix4(), rotation: new THREE.Quaternion(), binder: null, lens: run.lens, size: run.size, done: false, created: new Map(), pending: [], spread: { pos: def.pos.spread(), rot: def.rot.spread(), scl: def.scl.spread() }, parent: { run, at, scaled: item.scaled } };
+        const child: EmitterRun = { def, age: 0, life: def.life, track: run.track, next: 0, matrix: new THREE.Matrix4(), rotation: new THREE.Quaternion(), binder: null, lens: run.lens, size: run.size, done: false, created: new Map(), pending: [], spread: { pos: def.pos.spread(), rot: def.rot.spread(), scl: def.scl.spread() }, parent: { run, at, scaled: item.scaled } };
         this.runs.push(child);
         this.sound(def);
         this.startEffector(child, -1);
@@ -1049,7 +1090,7 @@ export class Effect {
       withSprites(material, def.simple.cells);
       group.add(spriteMesh);
     }
-    this.particles.push({ def, age: 0, life, origin, onPoint: point !== undefined, emitter: run, object, material, masks, sprites: def.simple ? [] : undefined, spriteMesh, nextSprite: 0, released: 0, scaled: item.scaled, turned: item.turned, placed: item.placed, soft, distort, joined: false, spread: { pos: def.pos.spread(), rot: def.rot.spread(), scl: def.scl.spread(), uv: def.uvSets.map((u) => ({ scale: u.scale.spread(), scroll: u.scroll.spread(), turn: u.turn?.() ?? 0 })) }, middle: new THREE.Vector3(), reach: 0, seen: null });
+    this.particles.push({ def, age: 0, life, loose: !holds(def, life), origin, onPoint: point !== undefined, emitter: run, object, material, masks, sprites: def.simple ? [] : undefined, spriteMesh, nextSprite: 0, released: 0, scaled: item.scaled, turned: item.turned, placed: item.placed, soft, distort, joined: false, spread: { pos: def.pos.spread(), rot: def.rot.spread(), scl: def.scl.spread(), uv: def.uvSets.map((u) => ({ scale: u.scale.spread(), scroll: u.scroll.spread(), turn: u.turn?.() ?? 0 })) }, middle: new THREE.Vector3(), reach: 0, seen: null });
   }
 
   // A particle's mesh and shader.
@@ -1141,12 +1182,12 @@ export class Effect {
 
   private draw(pt: Particle, camera: THREE.Camera, ownerPos: THREE.Vector3): void {
     const def = pt.def;
-    const f = loopFrame(pt.age, def.loop);
+    const f = holds(def, pt.life) ? pt.age : loopFrame(pt.age, def.loop);
     const color = def.color.sample(f, c1);
     // An emitter's colour runs over its particles as it ages: a moving wall fades out by it.
     if (pt.emitter.def.color) color.multiply(pt.emitter.def.color.sample(loopFrame(pt.emitter.age, pt.emitter.def.loop), c3));
     pt.material.color.setRGB(color.x, color.y, color.z);
-    pt.material.opacity = Math.max(0, color.w) * this.leaving;
+    pt.material.opacity = Math.max(0, color.w) * this.leaving * this.left(pt.emitter.track);
     const uv = def.uvSets[def.uvSet];
     if (pt.material.map && uv) placeTexture(pt.material.map, uv, f, pt.spread.uv[def.uvSet]);
     for (const m of pt.masks) {
@@ -1534,6 +1575,10 @@ function simpleColor(sd: SimpleDef, age: number, out: THREE.Vector4): THREE.Vect
 // An emitter with loop points repeats them until its effect is let go: the game's own end
 // (an "unlock loop point" clip on a triggered timeline) never comes on its own, which is how a
 // cast effect lasts the whole cast bar. UNVERIFIED for effects the game ends by trigger alone.
+// A particle whose loop lies inside its life stays in it until it is let go, and only then plays its end: an
+// icicle's circle fades in over 14 frames, waits, and fades out over 15. Such effects all carry the order to let go.
+function holds(def: ParticleDef, life: number): boolean { return def.loop[1] > def.loop[0] && life > def.loop[1]; }
+
 function held(def: EmitterDef): boolean { return def.loop[1] > def.loop[0]; }
 
 // Where an emitter is in the world.

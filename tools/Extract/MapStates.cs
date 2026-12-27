@@ -15,11 +15,13 @@ static class MapStates
     private const int Scene = 20;
 
     // What a timeline does to the pieces: shows or hides them, starts a timeline of a nested
-    // group, moves them, or starts (C058) and stops (C019) an effect. Times are frames at 30 a second.
-    private sealed record Timeline(int Id, Dictionary<uint, bool> Shows, Dictionary<uint, (int Id, int Time)> Starts, Dictionary<uint, int> Moves, List<(uint Piece, int Time, bool On)> Effects)
+    // group, moves them, or tells an effect to start (C058), stop (C019) or fire one of its triggers (C059,
+    // counted from 1). Times are frames at 30 a second.
+    private sealed record Timeline(int Id, Dictionary<uint, bool> Shows, Dictionary<uint, (int Id, int Time)> Starts, Dictionary<uint, int> Moves, List<(uint Piece, int Time, int Kind, int Trigger)> Effects)
     {
         // The frame its last fade ends. A C104 entry holds its fade's length, 1 for none.
         public int Faded { get; set; }
+        public bool Automatic { get; set; }
     }
     private static readonly Timeline Still = new(0, [], [], [], []);
 
@@ -39,12 +41,15 @@ static class MapStates
         return states;
     }
 
-    public sealed record Play(int Faded, List<long[]> Effects);
+    public sealed record Play(int Faded, List<long[]> Do);
 
-    // What each state bit's timeline does over time: the frame its fades between pieces end, and the effects it
-    // starts, each as its place in the group (numbered as Collect does), the frame it starts and the frame it is
-    // stopped (0: it ends by itself). A map effect names two bits: this
-    // timeline, played once, and the state it leaves behind.
+    private const int Begin = 0, End = 1, Fire = 2;
+
+    // What each state bit's timeline does over time: the frame its fades between pieces end, and what it tells its
+    // effects, each as [place in the group (numbered as Collect does), frame, begin/end/fire, trigger from 0].
+    // An effect runs until it is told to end, whatever plays in between: Forsaken's tower gets its ring in one
+    // state and keeps the pillar of the last. A map effect names two bits: the timeline to play, and the state a
+    // latecomer sees. Bit 0 is the timeline marked to play without being told.
     public static SortedDictionary<string, Play> Plays(GameData game, string sgb)
     {
         var plays = new SortedDictionary<string, Play>(StringComparer.Ordinal);
@@ -54,24 +59,29 @@ static class MapStates
         for (var bit = 0; bit < bits.Length; bit++)
         {
             if (!timelines.TryGetValue(bits[bit], out var timeline)) continue;
-            var started = new List<long[]>();
-            Started(game, sgb, timeline, started, 0, 0, 0);
-            if (started.Count > 0 || timeline.Faded > 0) plays[(1u << bit).ToString()] = new(timeline.Faded, started);
+            plays[(1u << bit).ToString()] = Told(timeline);
         }
+        if (timelines.Values.FirstOrDefault(t => t.Automatic) is { } first) plays["0"] = Told(first);
         return plays;
+
+        Play Told(Timeline timeline)
+        {
+            var steps = new List<long[]>();
+            Tell(game, sgb, timeline, steps, 0, 0, 0);
+            return new(timeline.Faded, [.. steps.OrderBy(s => s[1])]);
+        }
     }
 
-    private static void Started(GameData game, string path, Timeline playing, List<long[]> started, int depth, uint sub, int time)
+    private static void Tell(GameData game, string path, Timeline playing, List<long[]> steps, int depth, uint sub, int time)
     {
         if (depth > 3 || game.GetFile<SgbFile>(path) is not { } sgb) return;
         foreach (var o in sgb.LayerGroups.SelectMany(g => g.Layers).SelectMany(l => l.InstanceObjects))
         {
             var id = sub | (o.InstanceId & 0xFF) << (8 * (3 - depth));
             if (o.Object is VFXInstanceObject)
-                foreach (var e in playing.Effects.Where(e => e.On && e.Piece == o.InstanceId))
-                    started.Add([id, time + e.Time, playing.Effects.Where(s => !s.On && s.Piece == o.InstanceId && s.Time > e.Time).Select(s => time + s.Time).DefaultIfEmpty(0).Min()]);
+                steps.AddRange(playing.Effects.Where(e => e.Piece == o.InstanceId).Select(e => new long[] { id, time + e.Time, e.Kind, e.Trigger }));
             else if (o.Object is SharedGroupInstanceObject child && playing.Starts.TryGetValue(o.InstanceId, out var start))
-                Started(game, child.AssetPath, Nested(game, child.AssetPath, start.Id), started, depth + 1, id, time + start.Time);
+                Tell(game, child.AssetPath, Nested(game, child.AssetPath, start.Id), steps, depth + 1, id, time + start.Time);
         }
     }
 
@@ -133,7 +143,9 @@ static class MapStates
         {
             var instances = new Dictionary<int, uint>();
             for (var k = 0; k < I(at + 12); k++) instances[I(at + I(at + 8) + k * 8)] = (uint)I(at + I(at + 8) + k * 8 + 4);
-            list.Add(Read(I(at), d, at + I(at + 20), instances));
+            var timeline = Read(I(at), d, at + I(at + 20), instances);
+            timeline.Automatic = I(at + 32) == 1;
+            list.Add(timeline);
         }
         return list;
     }
@@ -157,7 +169,9 @@ static class MapStates
                     if (I(entry.At + 12) > 1) timeline.Faded = Math.Max(timeline.Faded, H(entry.At + 10) + I(entry.At + 12));
                 }
                 else if (entry.Kind == "C082") timeline.Starts[piece] = (d[entry.At + 20], H(entry.At + 10));
-                else if (entry.Kind is "C058" or "C019") timeline.Effects.Add((piece, H(entry.At + 10), entry.Kind == "C058"));
+                else if (entry.Kind == "C058") timeline.Effects.Add((piece, H(entry.At + 10), Begin, 0));
+                else if (entry.Kind == "C019") timeline.Effects.Add((piece, H(entry.At + 10), End, 0));
+                else if (entry.Kind == "C059") timeline.Effects.Add((piece, H(entry.At + 10), Fire, I(entry.At + 20) - 1));
                 else if (entry.Kind == "C013" && items.TryGetValue(I(entry.At + 20), out var curves) && curves.Kind == "TMFC") timeline.Moves[piece] = curves.At;
             }
         return timeline;
