@@ -415,7 +415,7 @@ class EffectDef {
       const data = get<Tree>(e, 'Data');
       const items = (name: string) => groups(all<Tree>(e, name), 'bEnb').map((g) => ({
         enabled: num(g, 'bEnb') !== 0, target: num(g, 'TgtB', -1), probability: num(g, 'CrPr', 100), limit: num(g, 'CrTm', 1) === 0 ? Infinity : num(g, 'CrCn', 1), delay: num(g, 'GenD'), scaled: takesEmitterScale(g), turned: takesEmitterTurn(g), placed: num(g, 'PICd', 1) !== 6,
-        // An item may replace its particle's own lifetime; the particle's curves keep their frames.
+        // An item may replace its particle's own lifetime, and the particle's curves stretch to it.
         life: num(g, 'bOvr') !== 0 ? num(g, 'OvrV') : -1, lifeRandom: num(g, 'OvrR'),
       }));
       const particles = items('ItPr');
@@ -626,6 +626,7 @@ export interface Anchor {
 interface Particle {
   def: ParticleDef;
   age: number; life: number;
+  pace: number; // How fast it ages, for one whose emitter gives it another life.
   loose: boolean; // Let go of the loop inside its life (holds).
   origin: THREE.Vector3;
   onPoint: boolean;
@@ -921,7 +922,7 @@ export class Effect {
 
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const pt = this.particles[i];
-      pt.age += step;
+      pt.age += step * pt.pace;
       if (!pt.loose) { if (this.stopped) pt.loose = true; else pt.age = loopFrame(pt.age, pt.def.loop); }
       // UNVERIFIED: a particle without a lifetime outlives its emitter and ends with the effect;
       // the arena rim's chain is emitted in the first 60 frames and stays.
@@ -1104,7 +1105,8 @@ export class Effect {
     object.matrixAutoUpdate = false;
     const group = run.lens ? this.lens : this.group;
     group.add(object);
-    const life = item.life >= 0 ? item.life + item.lifeRandom * Math.random() : def.life >= 0 ? def.life + def.lifeRandom * Math.random() : -1;
+    const given = item.life >= 0 ? item.life + item.lifeRandom * Math.random() : -1, stretched = given > 0 && def.life > 0;
+    const life = stretched ? def.life : given >= 0 ? given : def.life >= 0 ? def.life + def.lifeRandom * Math.random() : -1;
     let spriteMesh: THREE.InstancedMesh | undefined;
     if (def.simple) {
       const geometry = (def.flat ? flat : quad).clone();
@@ -1123,7 +1125,7 @@ export class Effect {
       withSprites(material, def.simple.cells);
       group.add(spriteMesh);
     }
-    this.particles.push({ def, flips, flip: def.flips?.random ? Math.floor(Math.random() * def.flips.list.length) : 0, age: 0, life, loose: !holds(def, life), origin, onPoint: point !== undefined, emitter: run, object, material, masks, sprites: def.simple ? [] : undefined, spriteMesh, nextSprite: 0, released: 0, scaled: item.scaled, turned: item.turned, placed: item.placed, soft, distort, joined: false, spread: { pos: def.pos.spread(), rot: def.rot.spread(), scl: def.scl.spread(), uv: def.uvSets.map((u) => ({ scale: u.scale.spread(), scroll: u.scroll.spread(), turn: u.turn?.() ?? 0 })) }, middle: new THREE.Vector3(), reach: 0, seen: null });
+    this.particles.push({ def, flips, flip: def.flips?.random ? Math.floor(Math.random() * def.flips.list.length) : 0, age: 0, life, pace: stretched ? def.life / given : 1, loose: !holds(def, life), origin, onPoint: point !== undefined, emitter: run, object, material, masks, sprites: def.simple ? [] : undefined, spriteMesh, nextSprite: 0, released: 0, scaled: item.scaled, turned: item.turned, placed: item.placed, soft, distort, joined: false, spread: { pos: def.pos.spread(), rot: def.rot.spread(), scl: def.scl.spread(), uv: def.uvSets.map((u) => ({ scale: u.scale.spread(), scroll: u.scroll.spread(), turn: u.turn?.() ?? 0 })) }, middle: new THREE.Vector3(), reach: 0, seen: null });
   }
 
   // A particle's mesh and shader.
@@ -1296,7 +1298,7 @@ export class Effect {
     const sd = pt.def.simple!, sprites = pt.sprites!, mesh = pt.spriteMesh!;
     pt.object.visible = false;
     const step = this.lastStep;
-    while (!this.stopped && pt.age >= pt.nextSprite) {
+    while (!this.stopped && pt.age / pt.pace >= pt.nextSprite) {
       for (let i = 0; i < sd.perInterval && sprites.length < sd.count && (sd.endless || pt.released < sd.count); i++) {
         pt.released++;
         const pos = new THREE.Vector3((Math.random() * 2 - 1) * sd.area.x, (Math.random() * 2 - 1) * sd.area.y, (Math.random() * 2 - 1) * sd.area.z)
