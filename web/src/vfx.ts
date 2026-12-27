@@ -202,7 +202,12 @@ const clearNegatives: THREE.Object3D['onAfterRender'] = function (this: THREE.Ob
   renderer.renderBufferDirect(camera, null as unknown as THREE.Scene, geometry, LIFT, this, null as never);
 };
 
-const enum Kind { Powder = 1, Windmill = 2, Line = 3, Model = 5, Polyline = 6, Quad = 8, Decal = 10, DecalRing = 11, Disc = 12, LightModel = 13, Laser = 14 }
+const enum Kind { Powder = 1, Windmill = 2, Line = 3, Model = 5, Polyline = 6, Quad = 8, Decal = 10, DecalRing = 11, Disc = 12, LightModel = 13, Laser = 4 }
+
+// A ribbon: a line along the particle's own axis (`axis`, by its rotation base), a tether from its binder's start to
+// its goal, or the trail of the last `trail` frames a particle moved through, `length` metres of it at most (UNVERIFIED).
+// Its width and colour go from begin over a stretch of centre to end, and across it from the edge colours to the inner ones and back (UNVERIFIED: the shares, after VFXEditor's field names).
+interface StripDef { tether: boolean; trail: number; axis: THREE.Vector3; length: Curve | null; width: Curve | null; shares: (Curve | null)[]; middle: number; colors: (ColorCurve | null)[]; edges: (ColorCurve | null)[] | null }
 
 interface DiscDef { angle: number; radius: number; width: number; rise: number[]; inner: number[]; outer: number[] }
 // A model shaded by how squarely it faces the camera: begin colour (RGBA) where it faces the
@@ -239,7 +244,7 @@ interface ParticleDef {
   centerOffset: number;
   side: THREE.Side;
   model: number;
-  width: Curve | null;
+  strip: StripDef | null;
   depthTest: boolean;
   // Fades out as it nears the scene behind it (DsSp, VFXEditor's Soft Particle).
   soft: boolean;
@@ -474,7 +479,7 @@ class EffectDef {
           // faces of the Quicken and Slow clocks).
           .map((u) => (num(p, 'PrVT') === Kind.Powder && u.scale.still && u.scroll.still ? { ...u, scale: new Vec3Curve(undefined, 1), scroll: new Vec3Curve(undefined, 0) } : u)),
         model: num(data, 'MdNo', num(data, 'MNO', -1)),
-        width: Curve.of(get(data, 'Wd')),
+        strip: STRIPS.includes(num(p, 'PrVT')) ? stripOf(num(p, 'PrVT'), data, rbdt) : null,
         depthTest: num(p, 'DsDt', 1) !== 0,
         soft: num(p, 'DsSp') !== 0 && num(p, 'DsDt', 1) !== 0,
         priority: num(p, 'DwPr'),
@@ -621,6 +626,7 @@ interface Particle {
   object: THREE.Object3D;
   material: THREE.MeshBasicMaterial;
   masks: { def: MaskDef; texture: THREE.Texture }[];
+  trail?: THREE.Vector3[]; // Where it has been, the newest first.
   sprites?: SimpleSprite[];
   // All of a particle's sprites in one draw: a burst can hold thousands.
   spriteMesh?: THREE.InstancedMesh;
@@ -679,6 +685,19 @@ function rgbaOf(data: Tree | undefined, name: string): number[] {
 // exponent 5–8) then glow only toward their rims instead of showing as solid white balls.
 function fresnelOf(data: Tree | undefined): FresnelDef {
   return { power: firstKey(get<Tree>(data, 'FrC'), [0, 0, 1])[2], begin: rgbaOf(data, 'ColB'), end: rgbaOf(data, 'ColE') };
+}
+
+const AXES = [new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, 1)];
+function stripOf(kind: number, data: Tree | undefined, base: number): StripDef {
+  const curve = (name: string) => Curve.of(get(data, name)), color = (name: string) => (get(data, name) ? new ColorCurve(get(data, name)) : null);
+  const poly = kind === Kind.Polyline, points = num(data, 'PnC');
+  return {
+    tether: poly && num(data, 'bCtg') !== 0, trail: poly && num(data, 'bCtg') === 0 && num(data, 'LnCT') !== 0 ? points : 0, axis: AXES[base] ?? AXES[2], length: curve('Len'),
+    width: curve(poly ? 'Wd' : 'Wdt'), shares: poly ? ['WdB', 'WdC', 'WdE'].map(curve) : [null, null, null],
+    middle: points > 0 ? Math.min(1, num(data, 'PnCC') / points) : 0,
+    colors: kind === Kind.Laser ? [null, null, null] : poly ? ['ColB', 'ColC', 'ColE'].map(color) : ['ColB', 'ColB', 'ColE'].map(color),
+    edges: poly && num(data, 'bEdg') !== 0 ? ['CoEB', 'CoEC', 'CoEE'].map(color) : null,
+  };
 }
 
 function discOf(data: Tree | undefined): DiscDef {
@@ -1113,7 +1132,7 @@ export class Effect {
       // As the game draws it: three.js would draw a see-through double-sided shape twice, back
       // faces first, and look its shader up again both times.
       forceSinglePass: true,
-      vertexColors: def.kind === Kind.Model || def.kind === Kind.LightModel || def.kind === Kind.Disc,
+      vertexColors: def.kind === Kind.Model || def.kind === Kind.LightModel || def.kind === Kind.Disc || !!def.strip,
     });
     setBlend(material, def.drawMode);
     const object = this.makeObject(def, material);
@@ -1178,7 +1197,7 @@ export class Effect {
       case Kind.Windmill: return new THREE.Mesh(windmill, material);
       case Kind.Disc: return new THREE.Mesh(def.disc ? discGeometry(def.disc) : wholeDisk, material);
       case Kind.DecalRing: return new THREE.Mesh(def.ring ? ringGeometry(def.ring.width?.value(0) ?? 0.5, def.ring.fan) : wholeDisk, material);
-      case Kind.Polyline: case Kind.Laser: case Kind.Line: return new THREE.Mesh(strip(16), material);
+      case Kind.Polyline: case Kind.Laser: case Kind.Line: return new THREE.Mesh(strip(), material);
       // A quad stands upright until rotated: a waymark's letter floats upright, turning about Y.
       default: return new THREE.Mesh(quad, material);
     }
@@ -1333,41 +1352,78 @@ export class Effect {
     return out.add(point.offset.sample(f, v6));
   }
 
-  // Tethers and lasers: a camera-facing ribbon from the binder's start to its goal.
+  // Tethers, beams and lines: a camera-facing ribbon.
   private drawStrip(pt: Particle, f: number, camera: THREE.Camera, ownerPos: THREE.Vector3): void {
-    const binder = pt.emitter.binder;
-    const start = this.binderPoint(binder?.start ?? null, false, f, ownerPos, v4);
-    const goal = this.binderPoint(binder?.goal ?? null, true, f, ownerPos, v5);
-    if (!start || !goal) { pt.object.visible = false; return; }
-    pt.object.visible = true;
-    const width = (pt.def.width?.value(f) ?? 1) * 0.5;
-    const mesh = pt.object as THREE.Mesh;
-    const pos = mesh.geometry.getAttribute('position') as THREE.BufferAttribute;
-    const dir = v6.subVectors(goal, start);
-    const side = v1.crossVectors(dir, v2.subVectors(camera.position, start)).normalize().multiplyScalar(width);
-    const rows = pos.count / 2;
-    for (let i = 0; i < rows; i++) {
-      const t = i / (rows - 1);
-      const p = v3.copy(start).addScaledVector(dir, t);
-      pos.setXYZ(i * 2, p.x - side.x, p.y - side.y, p.z - side.z);
-      pos.setXYZ(i * 2 + 1, p.x + side.x, p.y + side.y, p.z + side.z);
+    const { emitter: { binder }, def: { strip: d, kind } } = pt;
+    if (!d) return;
+    const start = v4, goal = v5;
+    if (d.tether) {
+      if (!this.binderPoint(binder?.start ?? null, false, f, ownerPos, start) || !this.binderPoint(binder?.goal ?? null, true, f, ownerPos, goal)) { pt.object.visible = false; return; }
+    } else {
+      const rot = pt.def.rot.sample(f, v2), scale = pt.def.scl.sample(f, v3);
+      if (pt.spread.rot) rot.add(pt.spread.rot);
+      start.copy(v1).applyMatrix4(pt.placed ? pt.emitter.matrix : this.ownerMatrix);
+      pt.emitter.matrix.decompose(v5, q2, v6);
+      if (!pt.scaled) v6.copy(this.ownerScale).multiplyScalar(pt.placed ? pt.emitter.size : 1);
+      goal.copy(d.axis).multiplyScalar(d.length?.value(f) ?? 1).multiply(scale).multiply(v6)
+        .applyEuler(e1.set(rot.x, rot.y, rot.z, pt.def.order)).applyQuaternion(pt.turned ? q2 : this.ownerTurn).add(start);
     }
-    pos.needsUpdate = true;
+    const path = d.trail ? pt.trail ??= [] : null;
+    if (path) {
+      path.unshift(start.clone());
+      path.length = Math.min(path.length, Math.max(2, Math.ceil(d.trail / Math.max(0.01, this.lastStep))));
+    }
+    const long = path ? Math.min(d.length?.value(f) ?? Infinity, path.slice(1).reduce((sum, p, i) => sum + p.distanceTo(path[i]), 0)) : 0;
+    if (path && long < 1e-3) { pt.object.visible = false; return; }
+    pt.object.visible = true;
+    const width = kind === Kind.Line ? LINE_WIDTH : (d.width?.value(f) ?? 1);
+    const shares = d.shares.map((c) => c?.value(f) ?? 1);
+    const mesh = pt.object as THREE.Mesh;
+    const pos = mesh.geometry.getAttribute('position') as THREE.BufferAttribute, color = mesh.geometry.getAttribute('color') as THREE.BufferAttribute;
+    const dir = v6.subVectors(goal, start), side = v1;
+    if (!path) side.crossVectors(dir, v2.subVectors(camera.position, start)).normalize().multiplyScalar(width * 0.5);
+    let leg = 0, passed = 0;
+    const inner = d.colors.map((c, i) => c?.sample(f, STRIP_COLORS[i]) ?? STRIP_COLORS[i].set(1, 1, 1, 1));
+    const outer = d.edges?.map((c, i) => c?.sample(f, STRIP_COLORS[i + 3]) ?? STRIP_COLORS[i + 3].set(1, 1, 1, 1)) ?? inner;
+    const slope = (1 - d.middle) / 2;
+    for (let i = 0; i < STRIP_ROWS; i++) {
+      const t = i / (STRIP_ROWS - 1), late = t > 0.5;
+      const toMiddle = slope > 0 ? Math.min(1, (late ? 1 - t : t) / slope) : 1, end = late ? 2 : 0;
+      const p = v3.copy(start);
+      if (path) {
+        while (leg < path.length - 2 && passed + path[leg].distanceTo(path[leg + 1]) < t * long) passed += path[leg].distanceTo(path[leg + 1]), leg++;
+        dir.subVectors(path[leg + 1], path[leg]);
+        p.copy(path[leg]).addScaledVector(dir, Math.min(1, (t * long - passed) / Math.max(1e-6, dir.length())));
+        if (dir.lengthSq() > 1e-9) side.crossVectors(dir, v2.subVectors(camera.position, p)).normalize().multiplyScalar(width * 0.5);
+      } else p.addScaledVector(dir, t);
+      const w = shares[end] + (shares[1] - shares[end]) * toMiddle;
+      for (let k = 0; k < 3; k++) {
+        const at = i * 3 + k, out = (k - 1) * w, set = k === 1 ? inner : outer;
+        pos.setXYZ(at, p.x + side.x * out, p.y + side.y * out, p.z + side.z * out);
+        const c = c4.copy(set[end]).lerp(set[1], toMiddle);
+        color.setXYZW(at, c.x, c.y, c.z, c.w);
+      }
+    }
+    pos.needsUpdate = color.needsUpdate = true;
     mesh.geometry.computeBoundingSphere();
     mesh.position.set(0, 0, 0); mesh.quaternion.identity(); mesh.scale.set(1, 1, 1);
   }
 }
 
-// A ribbon of `rows` cross-sections, two vertices each, with U across it and V along its length.
-function strip(rows: number): THREE.BufferGeometry {
-  const g = new THREE.BufferGeometry();
-  const uv = new Float32Array(rows * 4), idx: number[] = [];
-  for (let i = 0; i < rows; i++) {
-    uv.set([0, i / (rows - 1), 1, i / (rows - 1)], i * 4);
-    if (i > 0) { const a = (i - 1) * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+const LINE_WIDTH = 0.02; // The game draws lines a pixel wide.
+const STRIP_ROWS = 17;
+const STRIP_COLORS = Array.from({ length: 6 }, () => new THREE.Vector4());
+
+// A ribbon's cross-sections, three vertices each, with U across it and V along its length.
+function strip(): THREE.BufferGeometry {
+  const g = new THREE.BufferGeometry(), uv: number[] = [], idx: number[] = [];
+  for (let i = 0; i < STRIP_ROWS; i++) {
+    for (let k = 0; k < 3; k++) uv.push(k / 2, i / (STRIP_ROWS - 1));
+    if (i > 0) for (const a of [i * 3 - 3, i * 3 - 2]) idx.push(a, a + 1, a + 3, a + 1, a + 4, a + 3);
   }
-  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(rows * 6), 3));
-  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(STRIP_ROWS * 9), 3));
+  g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(STRIP_ROWS * 12), 4));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   g.setIndex(idx);
   return g;
 }
@@ -1614,7 +1670,7 @@ const QUAD_BASE: (THREE.Quaternion | null)[] = [
   null,
 ];
 const q1 = new THREE.Quaternion(), q2 = new THREE.Quaternion(), e1 = new THREE.Euler(), c1 = new THREE.Vector4();
-const c2 = new THREE.Vector4(), c3 = new THREE.Vector4(), col = new THREE.Color(), m1 = new THREE.Matrix4(), m2 = new THREE.Matrix4();
+const c2 = new THREE.Vector4(), c3 = new THREE.Vector4(), c4 = new THREE.Vector4(), col = new THREE.Color(), m1 = new THREE.Matrix4(), m2 = new THREE.Matrix4();
 
 // Loads effect files once and runs every live effect each frame.
 export class VfxSystem {
