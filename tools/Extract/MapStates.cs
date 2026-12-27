@@ -6,8 +6,8 @@ using static Lumina.Data.Parsing.Layer.LayerCommon;
 using static Lumina.Data.Parsing.Common;
 
 // Which pieces of a shared group each map-effect state shows. A state is a bit, the group's settings
-// name the timeline each bit plays ("circle_on1", "circle_off"), and that timeline's C104 entries show
-// or hide the pieces. Against a retail capture of the Futures Rewritten arena 154 of
+// name the timeline each bit plays ("circle_on1", "circle_off"), and that timeline's C104 (fading) and
+// C019 (at once) entries show or hide the pieces. Against a retail capture of the Futures Rewritten arena 154 of
 // 156 states agree; the capture showed one floor overlay of phases 2 and 3 that these files hide.
 static class MapStates
 {
@@ -15,7 +15,7 @@ static class MapStates
     private const int Scene = 20;
 
     // What a timeline does to the pieces: shows or hides them, starts a timeline of a nested
-    // group, moves them, or tells an effect to start (C058), stop (C019) or fire one of its triggers (C059,
+    // group, moves them, or tells an effect to start (C058), stop (C019 again) or fire one of its triggers (C059,
     // counted from 1). Times are frames at 30 a second.
     private sealed record Timeline(int Id, Dictionary<uint, bool> Shows, Dictionary<uint, (int Id, int Time)> Starts, Dictionary<uint, int> Moves, List<(uint Piece, int Time, int Kind, int Trigger)> Effects)
     {
@@ -170,7 +170,11 @@ static class MapStates
                 }
                 else if (entry.Kind == "C082") timeline.Starts[piece] = (d[entry.At + 20], H(entry.At + 10));
                 else if (entry.Kind == "C058") timeline.Effects.Add((piece, H(entry.At + 10), Begin, 0));
-                else if (entry.Kind == "C019") timeline.Effects.Add((piece, H(entry.At + 10), End, 0));
+                else if (entry.Kind == "C019")
+                {
+                    timeline.Shows[piece] = d[entry.At + 20] != 0;
+                    if (d[entry.At + 20] == 0) timeline.Effects.Add((piece, H(entry.At + 10), End, 0));
+                }
                 else if (entry.Kind == "C059") timeline.Effects.Add((piece, H(entry.At + 10), Fire, I(entry.At + 20) - 1));
                 else if (entry.Kind == "C013" && items.TryGetValue(I(entry.At + 20), out var curves) && curves.Kind == "TMFC") timeline.Moves[piece] = curves.At;
             }
