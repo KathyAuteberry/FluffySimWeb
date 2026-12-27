@@ -88,6 +88,8 @@ export interface Snapshot {
   t?: number;
   status?: string;
   paused?: boolean;
+  // In a session: the host has started.
+  together?: boolean;
   scenario?: string;
   origin?: [number, number, number];
   actors?: Actor[];
@@ -118,6 +120,8 @@ export interface Packet { k: string; [field: string]: unknown; }
 export interface CatalogEntry {
   id: string;
   native: boolean; learn: boolean;
+  // Only for a duty of fewer than eight: its seats' names, null for those it doesn't have.
+  seats?: (string | null)[];
   name: string;
   duty: string;
   phase: string;

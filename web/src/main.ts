@@ -15,6 +15,7 @@ import { Hotbar, type Button } from './hotbar';
 import { KeyBinder } from './keybind';
 import { Keys } from './keys';
 import { Learn } from './learn';
+import { Lobby, pageWords } from './lobby';
 import { loadGameData } from './gamedata';
 import { JOBS, JOBS_OF_ROLE, ROLES, ROLE_SHORT } from './roles';
 import type { CatalogEntry, Packet, Snapshot } from './types';
@@ -221,6 +222,7 @@ async function rehearse(loaded: Sim): Promise<void> {
 const nextFrame = (): Promise<unknown> => new Promise((resolve) => { requestAnimationFrame(resolve); });
 
 // Asked while the page still prepares the fight, it starts once that is done; asked again, at once.
+let mpRefusal = '';
 let early = false, hurry = false, skip = (): void => {};
 const hurried = new Promise<void>((resolve) => { skip = resolve; });
 async function start(watch = false): Promise<void> {
@@ -235,8 +237,14 @@ async function start(watch = false): Promise<void> {
   client.reset();
   learn.watching = watch;
   setLearning();
-  const error = await sim.start(scenarioSelect.value, Number(stratSelect.value || 0), Number(seedInput.value) | 0, Number(roleSelect.value), Number(jobSelect.value), botPlays());
-  if (error) { hud.addLog(`Start failed: ${error}`); return; }
+  const error = pageWords(await sim.start(scenarioSelect.value, Number(stratSelect.value || 0), Number(seedInput.value) | 0, Number(roleSelect.value), Number(jobSelect.value), botPlays()));
+  if (error) {
+    hud.addLog(`Start failed: ${error}`);
+    status.textContent = mpRefusal = error;
+    menu.classList.remove('hidden');
+    return;
+  }
+  mpStarting = sim.mpState().inSession;
   paused = false;
   $('tb-pause').classList.remove('on');
   menu.classList.add('hidden');
@@ -343,7 +351,7 @@ client.stateOf = (row) => view.modelState(row);
 const packetLog: Packet[] = [];
 (window as unknown as { __fsw: unknown }).__fsw = { perf, music, sounds, client, keys, hotbar, packetLog, view, controls, focus, get sim() { return sim; }, get last() { return last; } };
 
-let previous = performance.now();
+let previous = performance.now(), together = false;
 function loop(now: number): void {
   const dt = Math.min(0.1, (now - previous) / 1000);
   const interval = now - previous;
@@ -355,6 +363,9 @@ function loop(now: number): void {
     last = sim.frame(dt, move.x, move.z, move.facing);
   }
   if (last) {
+    // The host has started: out of the way at once, before anything is loaded.
+    if (last.together && !together) { menuWas = false; menu.classList.add('hidden'); }
+    together = !!last.together;
     // Learn Mode pauses the fight by itself.
     if (paused !== !!last.paused) { paused = !!last.paused; $('tb-pause').classList.toggle('on', paused); }
     const t0 = performance.now();
@@ -412,69 +423,53 @@ setInterval(() => {
 void boot();
 
 // ---- Play together -------------------------------------------------------------------------
-const mpRelay = $<HTMLInputElement>('mp-relay');
-const mpName = $<HTMLInputElement>('mp-name');
-const mpCode = $<HTMLInputElement>('mp-code');
-const mpStatus = $('mp-status');
-const mpMembers = $('mp-members');
-const mpParams = new URLSearchParams(location.search);
-mpRelay.value = localStorage.getItem('mp-relay') ?? mpParams.get('relay') ?? '';
-mpName.value = localStorage.getItem('mp-name') ?? 'Web player';
-if (mpParams.get('code')) mpCode.value = mpParams.get('code')!;
-let mpWasRunning = false;
-let mpClaimed = '';
-
-function mpRemember(): void {
-  localStorage.setItem('mp-relay', mpRelay.value.trim());
-  localStorage.setItem('mp-name', mpName.value.trim());
-}
-
+const SEAT_ANSWER_MS = 2000;
+let mpStarting = false, mpInSession = false, mpWaited = '', mpSeated = '', mpWasRunning = false, mpAsked = 0;
 function mpResult(error: string): void {
   if (error) hud.addLog(`Multiplayer: ${error}`);
-  mpClaimed = '';
   renderMp();
 }
-
-$('mp-host').addEventListener('click', async () => {
-  if (!sim || !mpRelay.value.trim()) return;
-  mpRemember();
-  mpResult(await sim.mpHost(mpRelay.value.trim(), mpName.value.trim() || 'Web player'));
+const lobby = new Lobby(new URLSearchParams(location.search), {
+  host: async (relay, name) => { if (sim) mpResult(await sim.mpHost(relay, name)); },
+  join: async (relay, code, name) => { if (sim) mpResult(await sim.mpJoin(relay, code, name)); },
+  leave: () => { sim?.mpLeave(); renderMp(); },
+  take: (seat) => { roleSelect.value = String(seat); fillJobs(); mpClaim(); },
+  standUp: () => { sim?.mpRelease(); renderMp(); },
 });
-$('mp-join').addEventListener('click', async () => {
-  if (!sim || !mpRelay.value.trim() || !mpCode.value.trim()) return;
-  mpRemember();
-  mpResult(await sim.mpJoin(mpRelay.value.trim(), mpCode.value.trim().toUpperCase(), mpName.value.trim() || 'Web player'));
-});
-$('mp-leave').addEventListener('click', () => { sim?.mpLeave(); renderMp(); });
-for (const pick of [roleSelect, jobSelect]) pick.addEventListener('change', () => { if (sim?.mpState().inSession) sim.mpClaim(Number(roleSelect.value), Number(jobSelect.value)); });
+function mpClaim(): void { mpAsked = performance.now(); sim?.mpClaim(Number(roleSelect.value), Number(jobSelect.value)); }
+// Another job in the same seat.
+jobSelect.addEventListener('change', () => { if (sim?.mpState().myRole) mpClaim(); });
 
 function renderMp(): void {
   if (!sim) return;
-  const s = sim.mpState();
-  // Once the relay has said who we are, take the seat picked above.
-  if (s.inSession && s.connected && s.members.some((m) => m.me) && mpClaimed !== roleSelect.value && s.myRole !== ROLES[Number(roleSelect.value)]) {
-    mpClaimed = roleSelect.value;
-    sim.mpClaim(Number(roleSelect.value), Number(jobSelect.value));
+  const s = sim.mpState(), fight = catalog.find((c) => c.id === (s.isHost ? scenarioSelect.value : s.scenario));
+  lobby.render(s, fight?.seats);
+  // Why the last start failed stands until somebody moves.
+  const seated = s.members.map((m) => m.role).join();
+  if (seated !== mpSeated && mpRefusal && status.textContent === mpRefusal) { status.textContent = 'Ready.'; mpRefusal = ''; }
+  mpSeated = seated;
+  // The seat above shows the one the host's list gives: a claim can be refused, and the host can move people.
+  if (s.inSession && s.myRole && performance.now() - mpAsked > SEAT_ANSWER_MS && s.myRole !== ROLES[Number(roleSelect.value)]) {
+    roleSelect.value = String(ROLES.indexOf(s.myRole as typeof ROLES[number]));
+    fillJobs();
+    mpClaim();
   }
-  const state = !s.inSession ? 'Not in a session.'
-    : s.reconnecting ? 'Reconnecting…'
-    : !s.code ? 'Connecting…'
-    : s.isHost ? `Hosting · code ${s.code}` : s.waitingForHost ? `Joining ${s.code}…` : `In ${s.code}`;
-  mpStatus.textContent = [state, s.waitingOn ? `waiting on ${s.waitingOn}` : '', s.error ?? ''].filter(Boolean).join(' · ');
-  mpMembers.innerHTML = '';
-  for (const m of s.members) {
-    const li = document.createElement('li');
-    li.textContent = `${m.role ? ROLE_SHORT[m.role] : '—'} ${m.name}${m.host ? ' (host)' : ''}`;
-    if (m.me) li.className = 'me';
-    mpMembers.appendChild(li);
-  }
-  for (const id of ['mp-host', 'mp-join']) ($(id) as HTMLButtonElement).disabled = s.inSession;
-  ($('mp-leave') as HTMLButtonElement).disabled = !s.inSession;
+  menu.classList.toggle('together', s.inSession);
+  menu.classList.toggle('guest', s.inSession && !s.isHost);
+  if (s.inSession && !mpInSession) $<HTMLDetailsElement>('mp-box').open = true;
+  // Ended by the host or the relay: say so, and give the menu back.
+  if (!s.inSession && mpInSession && s.error) { hud.addLog(`Multiplayer: ${s.error}`); menu.classList.remove('hidden'); }
+  mpInSession = s.inSession;
+  roleSelect.disabled = s.inSession;
+  roleSelect.title = s.inSession ? 'Take a seat under “Play together”' : '';
   ($('start') as HTMLButtonElement).disabled = s.inSession && !s.isHost;
-  // A peer's fight starts when the host's does: get the menu out of the way.
   showLearning();
-  const running = s.inSession && !s.isHost && !!last?.scenario && (last.status === 'Running');
-  if (running && !mpWasRunning) menu.classList.add('hidden');
+  // A start the others or the relay turned down brings the menu back, with the reason in it.
+  if (mpStarting && s.waitingOn && s.waitingOn !== mpWaited) hud.addLog(`Waiting for ${s.waitingOn}…`);
+  mpWaited = s.waitingOn ?? '';
+  if (s.started || !s.inSession) mpStarting = false;
+  else if (mpStarting && s.error && !s.waitingOn && !s.checking) { mpStarting = false; menu.classList.remove('hidden'); }
+  const running = s.inSession && !s.isHost && !!last?.scenario && last.status === 'Running';
   if (running && !mpWasRunning && last?.scenario && !has(last.scenario)) hud.addLog('Your browser doesn’t have all of this fight’s files. Get them with “Fights in this browser…” in the menu, then join again.');
   mpWasRunning = running;
 }

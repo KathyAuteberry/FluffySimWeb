@@ -92,6 +92,13 @@ public static partial class SimHost
                 w.WriteString("phase", s.Phase.Name);
                 w.WriteString("zone", s.Phase.Zone.Name);
                 w.WriteString("type", s.GetType().FullName);
+                if (!s.Party.IsFull)
+                {
+                    // Criterion's four seats, by their names there.
+                    w.WriteStartArray("seats");
+                    foreach (var seat in Enum.GetValues<PartyRole>()) w.WriteStringValue(s.Party.Has(seat) ? s.Party.Label(seat) : null);
+                    w.WriteEndArray();
+                }
                 w.WriteStartArray("strats");
                 foreach (var ai in s.AiStrats) w.WriteStringValue(ai.Name);
                 w.WriteEndArray();
@@ -111,6 +118,7 @@ public static partial class SimHost
             if (multiplayer!.InSession)
             {
                 if (!multiplayer.IsHost) return "Only the host starts the fight.";
+                if (StartRefusal(chosen) is { } refusal) return refusal;
                 if (game.ActiveScenario is not null) game.Reset();
                 // In game the host walks out of the duty before another; its guests are told to follow.
                 if (game.Zone is { } zone && zone != chosen.Phase.Zone) game.Leave();
@@ -298,6 +306,7 @@ public static partial class SimHost
                 w.WriteNumber("t", game.World.Events.Elapsed);
                 w.WriteString("status", game.Status.ToString());
                 w.WriteBoolean("paused", game.Paused);
+                if (multiplayer is { InSession: true }) w.WriteBoolean("together", multiplayer.Session.Started);
                 var shown = game.ActiveScenario ?? scenario;
                 w.WriteString("scenario", shown?.FullName());
                 var origin = game.World.ScenarioOrigin;

@@ -51,12 +51,26 @@ export function inflate(b: Brotli, frame: Uint8Array): Uint8Array | null {
   return out;
 }
 
+// A browser tells a page only that its connection failed, not why. A relay also answers plain
+// requests (/info): one that does but takes no connection has turned this page away.
+async function whyNot(url: string): Promise<string> {
+  const { protocol, host } = new URL(url), here = self.location.origin;
+  if (self.location.protocol === 'https:' && protocol === 'ws:' && !/^(localhost|127\.0\.0\.1|\[::1\])(:|$)/.test(host))
+    return `This page can only use encrypted relays, and ${host} is given as an unencrypted one (ws://).`;
+  try {
+    await fetch(`${protocol === 'wss:' ? 'https' : 'http'}://${host}/info`, { mode: 'no-cors', cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(5000) });
+  } catch {
+    return `Couldn’t reach ${host}. Is the address right, and is the relay running?`;
+  }
+  return `${host} is running but didn’t let this page in. Most likely its owner hasn’t allowed this page’s address yet (${here}).`;
+}
+
 export function relayImports(callbacks: () => RelayCallbacks) {
   return {
     open(id: number, url: string, protocols: string[]): void {
       let ws: WebSocket;
-      try { ws = new WebSocket(url, protocols); } catch (e) {
-        queueMicrotask(() => callbacks().Closed(id, 1006, String(e)));
+      try { ws = new WebSocket(url, protocols); } catch {
+        void whyNot(url).catch(() => 'That relay address can’t be used.').then((why) => callbacks().Closed(id, 1006, why));
         return;
       }
       ws.binaryType = 'arraybuffer';
@@ -82,9 +96,11 @@ export function relayImports(callbacks: () => RelayCallbacks) {
           if (plain) callbacks().Received(id, plain, true);
         });
       };
+      let opened = false;
+      ws.onopen = () => { opened = true; };
       ws.onclose = (e) => {
         sockets.delete(id);
-        later(() => callbacks().Closed(id, e.code, e.reason));
+        later(async () => callbacks().Closed(id, e.code, e.reason || (opened || e.code !== 1006 ? '' : await whyNot(url))));
       };
       sockets.set(id, ws);
     },

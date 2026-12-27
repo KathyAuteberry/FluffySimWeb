@@ -92,8 +92,20 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0d1020; col
 
 #mp-box input:not([type]) { width: 14em; }
 #mp-box #mp-code { width: 6em; text-transform: uppercase; }
-#mp-members { margin: 4px 0 0; padding-left: 18px; font-size: 12px; }
-#mp-members .me { font-weight: 600; }
+/* In a session the seats come first, and a guest is spared what only the host decides. */
+#menu.together:not(.hidden) { display: flex; flex-direction: column; } #menu.together > * { flex: none; } #menu.together > h1 { order: -3; }
+#menu.together > #mp-box { order: -2; } #menu.together > .buttons { order: -1; margin-bottom: 14px; }
+#menu.guest > label:has(#duty, #scenario, #strat, #seed), #menu.guest > .mode, #menu.guest > #learn-options, #menu.guest > .buttons { display: none; }
+#mp-box .buttons, #mp-box .session { align-items: center; }
+#mp-box .session { display: flex; gap: 8px; margin: 10px 0; } #mp-session { font: 700 20px ui-monospace, monospace; letter-spacing: 3px; } #mp-leave { margin-left: auto; }
+#mp-box .session [hidden] { display: none; }
+#mp-seats .seats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; } #mp-seats p { margin: 6px 0 0; font-size: 12px; color: #aeb8d6; }
+#menu #mp-seats button { display: grid; justify-items: start; gap: 1px; min-width: 0; padding: 7px 9px; text-align: left; background: #0d1020; border: 1px solid #3b4670; border-left: 4px solid var(--role); }
+#mp-seats span, #mp-seats small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #mp-seats small { min-height: 1.3em; color: #99a5c4; font-size: 11px; }
+#menu #mp-seats .free span { color: #8fa6ff; } #menu #mp-seats .free:not(:disabled):hover { background: #26305c; border-color: #8fa6ff; border-left-color: var(--role); }
+#menu #mp-seats .mine { background: #3a3014; border-color: #ffd54d; border-left-color: var(--role); }
+#menu #mp-seats button:disabled { cursor: default; } #menu #mp-seats .free:disabled { opacity: .5; }
+#mp-status { min-height: 1.4em; font-size: 13px; }
 
 #need-files { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(560px, calc(100vw - 32px)); max-height: calc(100vh - 32px); overflow: auto; background: #151a2ef0; border: 1px solid #3b4670; border-radius: 10px; padding: 18px 22px; line-height: 1.5; }
 #need-files[hidden] { display: none; }

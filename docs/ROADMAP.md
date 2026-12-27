@@ -156,22 +156,32 @@ timelines (`mapplays.json`).
 
 ## Web ↔ game multiplayer
 
-The page already speaks the multiplayer wire format: it receives the same `GamePacket` stream an
-in-game peer applies. Two pieces are missing:
+It works, in both directions the plugin knows: the page hosts, or joins as a guest. On 2026-12-27 a
+page joined a real in-game host for the first time, through a relay on the same computer
+(`--allow-origin http://localhost:5173`).
 
-- **Browser transport.** Done in FluffySim's relay (`feat(relay): accept browser connections
-  from allow-listed origins`, integrated locally, not yet released or deployed). The relay host
-  takes `--allow-origin <origin>` (repeatable); a page at an allowed origin connects with
+- **Transport.** FluffySim's relay accepts browsers from the origins it is given
+  (`--allow-origin <origin>`, repeatable). The page connects with
   `new WebSocket(url, ["anomech.<protocol version>", "anomech-secret.<64 hex>", "anomech-token.<token as UTF-8 hex>"])`
-  and the relay picks `anomech.<version>`. Checked from this page against a local relay: it
-  hosted a room and got the greeting. A stronger scheme against arbitrary scripted clients is
-  still to be designed; any non-browser client can already connect as the plugin does.
+  and the relay picks `anomech.<version>`.
 - **Compression.** In-game senders Brotli-compress; the page inflates those frames in `relay.ts`
-  (`brotli-dec-wasm`, capped like `RelayWire.Decode`) and sends plain JSON itself. Untested against
-  a real in-game sender.
-- **Peer mode in the page.** As a peer the page skips its own sim and applies received packets
-  (the `PeerNatives` path), sending its own pose each tick. As host it runs the sim and
-  broadcasts, as the plugin does.
+  (`brotli-dec-wasm`, capped like `RelayWire.Decode`) and sends plain JSON itself.
+- **Guest.** The page applies the host's packets over its own sim (`PeerNatives`, FluffySim's own
+  code) and sends its pose, as the plugin does. A guest's Autopilot works where FluffySim lets the
+  host steer it (`IMultiplayerReplayable`); elsewhere the host is told to have it switched off.
+- **Lobby.** `lobby.ts`: the seats with who sits where, taken by a click. The menu goes away as soon as
+  the host starts, and a host moving to another duty takes its guests along.
+
+Still open:
+
+- **The public relay.** The page offers `mp.fluffysim.net`, which turns web pages away until its
+  owner allows the page's final address. The page says so when it happens: a browser hides why a
+  connection failed, so it asks the relay's `/info` whether the relay is there at all.
+- **Versions.** The page can't tell its FluffySim build from the host's (no checksum in the
+  browser, which counts as a match), so two different builds may play together and drift apart.
+- **Scripted clients.** An allowed origin only stops other web pages. A stronger scheme is still to be
+  designed; any non-browser client can already connect as the plugin does.
+- **Not tried yet.** A page hosting for players in game, and more than two players.
 
 ## In-game captures
 

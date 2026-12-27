@@ -15,6 +15,7 @@ export interface HostExports {
   SetTankMitigation(required: boolean): void;
   Frame(dt: number, moveX: number, moveZ: number, facing: number): string;
   MpHost(relayUrl: string, name: string): string;
+  MpRelease(): void;
   MpJoin(relayUrl: string, code: string, name: string): string;
   MpLeave(): void;
   MpClaim(role: number, job: number): void;

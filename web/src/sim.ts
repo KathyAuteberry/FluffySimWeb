@@ -14,10 +14,10 @@ const SHEETS = [
 // The longest step the sim takes.
 const REHEARSAL_STEP = 0.1;
 
-export interface MpMember { name: string; host: boolean; me: boolean; role?: string }
+export interface MpMember { name: string; host: boolean; me: boolean; otherVersion: boolean; role?: string; job?: number }
 export interface MpState {
   inSession: boolean; isHost: boolean; connected: boolean; reconnecting: boolean; code: string | null;
-  error: string | null; waitingOn: string | null; waitingForHost: boolean; myRole?: string; members: MpMember[];
+  error: string | null; waitingOn: string | null; checking: boolean; started: boolean; scenario: string | null; waitingForHost: boolean; myRole?: string; members: MpMember[];
 }
 
 // In the page a call answers at once, from a worker later.
@@ -78,6 +78,7 @@ export abstract class Sim {
   mpHost(relayUrl: string, name: string): Soon<string> { return this.call('MpHost', relayUrl, name); }
   mpJoin(relayUrl: string, code: string, name: string): Soon<string> { return this.call('MpJoin', relayUrl, code, name); }
   mpLeave(): void { void this.call('MpLeave'); }
+  mpRelease(): void { void this.call('MpRelease'); }
   mpClaim(role: number, job: number): void { void this.call('MpClaim', role, job); }
 
   // Plays a scenario unseen from start to end. The runtime prepares each piece of code the first time
@@ -136,7 +137,7 @@ class PageSim extends Sim {
   }
 }
 
-const NO_SESSION: MpState = { inSession: false, isHost: false, connected: false, reconnecting: false, code: null, error: null, waitingOn: null, waitingForHost: false, members: [] };
+const NO_SESSION: MpState = { inSession: false, isHost: false, connected: false, reconnecting: false, code: null, error: null, waitingOn: null, checking: false, started: false, scenario: null, waitingForHost: false, members: [] };
 // The longest pause the sim catches up on.
 const CATCH_UP = 5;
 
@@ -181,11 +182,14 @@ class WorkerSim extends Sim {
   }
 
   // What the run before still had to say must not reach the new one.
-  start(id: string, strat: number, seed: number, role: number, job: number, bot: boolean): Promise<string> {
+  async start(id: string, strat: number, seed: number, role: number, job: number, bot: boolean): Promise<string> {
     this.arrived = [];
     this.asked = this.owed = 0;
     this.latest = null;
-    return super.start(id, strat, seed, role, job, bot) as Promise<string>;
+    const error = await super.start(id, strat, seed, role, job, bot);
+    // Whether it went through is read from here; what was known before is out of date.
+    this.session = JSON.parse(await this.call('MpState'));
+    return error;
   }
 
   mpState(): MpState {

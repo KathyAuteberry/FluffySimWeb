@@ -174,7 +174,7 @@ internal sealed partial class WebRelay(string peerSecret) : IRelayConnection
             var text = string.IsNullOrEmpty(reason) ? "the relay closed the connection" : reason;
             pending.TrySetException(RelayWire.MovedTo(text) is { } movedTo
                 ? new RelaySessionRejectedException("the session is on another server", movedTo)
-                : code == 1006 ? new IOException("Couldn't reach the relay.") : new RelaySessionRejectedException(text));
+                : code == 1006 ? new IOException(reason.Length > 0 ? reason : "Couldn't reach the relay.") : new RelaySessionRejectedException(text));
             return;
         }
         if (!connected) return;
