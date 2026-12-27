@@ -1422,9 +1422,10 @@ function layoutsOf(def: ParticleDef, model: THREE.BufferGeometry | undefined): s
 
 function patchMap(material: THREE.MeshBasicMaterial, def: ParticleDef, map: boolean, masks: { def: MaskDef; texture: THREE.Texture }[], distort: Particle['distort'], geometry: THREE.BufferGeometry | undefined): void {
   const layout = (set: number) => layoutOf(set, geometry);
-  // The brightest channel becomes the opacity, and the colour keeps its hue at full strength: a blue
-  // gradient lights the release's sky blue, where plain white washed it out.
-  const toAlpha = (v: string) => `${v}.a = max(max(${v}.r, ${v}.g), ${v}.b); ${v}.rgb /= max(${v}.a, 0.001);`;
+  // The texture's luminance becomes its opacity and its colour plain white, as the game's own particle shaders
+  // do it (apricot_shape.shpk, apricot_model.shpk). Keeping a hue blew up the compression noise of near-black
+  // texels: green and orange blocks along a sky's smoke.
+  const toAlpha = (v: string) => `${v} = vec4(vec3(1.0), dot(${v}.rgb, vec3(0.298912, 0.586611, 0.114478)));`;
   const bent = (set: number) => (distort && def.distort!.targets[set] ? ' + bend' : '');
   const edges = [def.border[0] ? 'vMapUv.x < 0.0 || vMapUv.x > 1.0' : '', def.border[1] ? 'vMapUv.y < 0.0 || vMapUv.y > 1.0' : ''].filter(Boolean).join(' || ');
   // From the first texture that does more than multiply, the joins come after the particle's own
@@ -1577,7 +1578,7 @@ export class VfxSystem {
   private sounds: Record<string, { time: number; path: string }[]> = {};
   private played: { played: Record<string, string>; fades: Record<string, Fade[]>; states?: Record<string, number> } = { played: {}, fades: {} };
   private readonly oneShots = new Map<Effect, number>();
-  private index: { channeling: Record<string, { path: string }>; lockon: Record<string, string>; vfx: Record<string, string>; statusLoop: Record<string, string[]> } | null = null;
+  private index: { channeling: Record<string, { path: string }>; lockon: Record<string, string>; vfx: Record<string, string>; statusLoop: Record<string, string[]>; absent?: string[] } | null = null;
   private readonly base = `${import.meta.env.BASE_URL}assets/`;
 
   // Told of every sound an effect starts.
@@ -1634,8 +1635,8 @@ export class VfxSystem {
     const marker = /^vfx\/lockon\/eff\/(\d+)\.avfx$/.exec(path);
     if (!p && marker) this.defs.set(path, p = this.ready.then(() => { const named = this.lockonPath(Number(marker[1])); return named && named !== path ? this.load(named) : null; }));
     if (!p) {
-      p = fetch(`${this.base}${path.replace(/\.avfx$/, '.json')}`)
-        .then((r) => (r.ok ? r.json() : null))
+      p = this.ready.then(() => (this.index?.absent?.includes(path) ? null : fetch(`${this.base}${path.replace(/\.avfx$/, '.json')}`)))
+        .then((r) => (r?.ok ? r.json() : null))
         .then((tree) => (tree ? new EffectDef(tree as Tree, this.base, path.startsWith('vfx/omen/')) : null))
         .catch(() => null);
       this.defs.set(path, p);

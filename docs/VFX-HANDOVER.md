@@ -112,9 +112,12 @@ combine flags `TCCT`/`TCAT`, `Data`) reads `web/public/assets/vfx/**/<name>.json
   <skeleton,...>` writes just that file.
 - A particle bound to the camera (binder type `lens`) lives in camera space and moves with a quake.
 - Draw mode 5 (Reverse) inverts what is behind it: the orange floor and violet sky at t≈12.3.
-- `bC2A` turns a texture's brightness into opacity and keeps its hue at full strength. Against the recording
-  that is closer than plain white at 8 of 17 moments, most of all at the release, equal at 4, and worse by at
-  most 0.2 of 255 at 5.
+- `bC2A` turns a texture's luminance (0.299, 0.587, 0.114) into its opacity and its colour into plain white, before
+  the textures join. Read out of the game's own shaders: all 7,712 places in `apricot_shape.shpk` and
+  `apricot_model.shpk` that take a luminance drop the colour. We used the brightest channel and kept the hue, which
+  blew up the compression noise of near-black texels (green and orange blocks along Dancing Mad P5's sky).
+  Against the Crystallize Time recording the game's way is closer at 11 of 16 moments, by up to 10.8 of 255 (63 s),
+  and at most 0.6 worse at the others.
 - Reverse on a glow brighter than white gives less than nothing, which then swallows every glow drawn over it
   (the release's black ball). `clearNegatives` lifts it back to black.
 - A shared group's timelines also place pieces (C013, `MapStates.Places`). The glow below the arena is stored 75 m
