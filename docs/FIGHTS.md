@@ -172,8 +172,8 @@ All 141 scenarios were played in the page (27 December 2026).
 - **The first floor of Futures Rewritten** stood under the older scenarios in every phase: only FluffySim's own
   scenarios hold its layers off. `arenas.ts` now names them.
 - **Dancing Mad P5's Kefka** (19511, m1005) was a stand-in. His model and four of its five textures are in the
-  install without their first 64 bytes, the header the server sends on entering the duty. `Locked.cs` holds those
-  five headers and joins them with the visitor's own files in memory. When one doesn't fit any more, after a
+  install without their first 64 bytes, which the server sends on entering the duty. `Locked.cs` holds those
+  five starts and joins them with the visitor's own files in memory. When one doesn't fit any more, after a
   patch, he is a stand-in again and the rest of the fight is extracted as usual.
 - **Not shown on purpose or not known:** Alexander's plasma shield (11343): its model row names nothing, stand-in until a recording shows it. The same
   kind of row under a helper nobody can target (17834) draws nothing (UNVERIFIED). Event objects 2000182, 2002872,

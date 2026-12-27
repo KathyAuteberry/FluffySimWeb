@@ -40,7 +40,7 @@ After a few seconds it prints a line like
 
 ## Things to know
 
-- **Everyone needs their own game.** The page carries no Square Enix files (only 64-byte headers the
+- **Everyone needs their own game.** The page carries no Square Enix files (only the first 64 bytes of some, which the
   game's server sends for one duty, see "Game data" in the README). Each visitor picks their
   own FINAL FANTASY XIV folder, on a computer that has the game installed. The page reads the
   models, effects, music and game text of the fight they start and keeps them in that browser. Nothing is

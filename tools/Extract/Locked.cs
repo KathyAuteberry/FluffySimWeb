@@ -5,15 +5,15 @@ using Lumina.Data;
 using Lumina.Data.Structs;
 
 // Files the install holds without their beginning. Such an archive entry is marked empty; its body is the file
-// zlib-compressed, with 64 bytes of filler for a start. The game's server sends the real 64 bytes, the header of
-// that stream, to every client entering the duty. Below are the ones for Dancing Mad's last Kefka (BNpcBase
-// 19511, m1005), as FluffySim's DmuReplayData.cs has them. All the rest comes from the visitor's own install and
-// is joined in memory; nothing is written to the game's folder.
+// zlib-compressed, with 64 bytes of filler for a start. The game's server sends the real first 64 bytes (zlib's
+// short header and the first of the compressed data) to every client entering the duty. Below are the ones for
+// Dancing Mad's last Kefka (BNpcBase 19511, m1005), as FluffySim's DmuReplayData.cs has them. All the rest comes
+// from the visitor's own install and is joined in memory; nothing is written to the game's folder.
 static class Locked
 {
-    private const int HeaderLength = 64;
+    private const int StartLength = 64;
 
-    private static readonly Dictionary<string, string> Headers = new()
+    private static readonly Dictionary<string, string> Starts = new()
     {
         ["chara/monster/m1005/obj/body/b0001/model/m1005b0001.mdl"] = "eNrsvQdUFEu799uAwGRyFDFHDIMYmaqZx5zFnBUBE2JAFLOCCirmiAqYFTOgmOkaMGJWDBuz24w5R1RuTw90YQ==",
         ["chara/monster/m1005/obj/body/b0001/texture/v01_m1005b0001_base.tex"] = "eNrsvQ1YVOed938cxJChKfbJJqH57787JmJmBiNM3+K4aXBofBlsd2F0QI9GFKvCkLQGzMZClBESXyDb7K6ydQ==",
@@ -22,17 +22,17 @@ static class Locked
         ["chara/monster/m1005/obj/body/b0001/texture/v01_m1005b0001_id.tex"] = "eNrsnQ18HFW5/89MtklmaZtNQKiW2qFsaYsgqBAvoGQLEXcq0Iq6l3vxpS8YQEmDeK16tSQELyR4sdsl8kF5KQ==",
     };
 
-    // Any game file. Null, like a missing one, when a header doesn't fit what the install has: a patch replaced it.
+    // Any game file. Null, like a missing one, when a start doesn't fit what the install has: a patch replaced it.
     public static T? File<T>(GameData game, string path) where T : FileResource
     {
-        if (!Headers.ContainsKey(path) || Entry(game, path) is not { } at) return game.GetFile<T>(path);
+        if (!Starts.ContainsKey(path) || Entry(game, path) is not { } at) return game.GetFile<T>(path);
         // A model whose textures no longer fit isn't shown at all, rather than bare.
-        if (path.EndsWith(".mdl") && Headers.Keys.Where(other => other != path && Path.GetDirectoryName(Path.GetDirectoryName(other)) == Path.GetDirectoryName(Path.GetDirectoryName(path)))
-                .Any(other => Entry(game, other) is { } o && Join(o, Headers[other]) is null)) return Refuse<T>(path);
-        return Join(at, Headers[path]) is { } data ? Read<T>(data) : Refuse<T>(path);
+        if (path.EndsWith(".mdl") && Starts.Keys.Where(other => other != path && Path.GetDirectoryName(Path.GetDirectoryName(other)) == Path.GetDirectoryName(Path.GetDirectoryName(path)))
+                .Any(other => Entry(game, other) is { } o && Join(o, Starts[other]) is null)) return Refuse<T>(path);
+        return Join(at, Starts[path]) is { } data ? Read<T>(data) : Refuse<T>(path);
     }
 
-    private static T? Refuse<T>(string path) where T : FileResource { Console.WriteLine($"  {path}: the header kept for it doesn't fit this version of the game"); return null; }
+    private static T? Refuse<T>(string path) where T : FileResource { Console.WriteLine($"  {path}: the first 64 bytes kept for it don't fit this version of the game"); return null; }
 
     // Where the entry is, if it is one marked empty.
     private static (FileInfo Dat, long Offset)? Entry(GameData game, string path)
@@ -48,7 +48,7 @@ static class Locked
     }
 
     // The whole file, or null unless it unpacks to the length the archive gives and to zlib's own checksum.
-    private static byte[]? Join((FileInfo Dat, long Offset) at, string header)
+    private static byte[]? Join((FileInfo Dat, long Offset) at, string start)
     {
         try
         {
@@ -61,13 +61,13 @@ static class Locked
             var packed = new byte[blocks * 128];
             dat.Position = at.Offset + infoLength;
             dat.ReadExactly(packed);
-            Convert.FromBase64String(header).CopyTo(packed, 0);
+            Convert.FromBase64String(start).CopyTo(packed, 0);
             var data = new byte[length];
             using var stream = new MemoryStream(packed);
             using var unpacked = new ZLibStream(stream, CompressionMode.Decompress);
             unpacked.ReadExactly(data);
             // .NET doesn't always check the sum at the stream's end, so it is compared here; padding follows it.
-            return unpacked.ReadByte() < 0 && packed.AsSpan(Math.Max(0, packed.Length - 128 - HeaderLength)).IndexOf(Checksum(data)) >= 0 ? data : null;
+            return unpacked.ReadByte() < 0 && packed.AsSpan(Math.Max(0, packed.Length - 128 - StartLength)).IndexOf(Checksum(data)) >= 0 ? data : null;
         }
         catch (Exception e) when (e is InvalidDataException or IOException) { return null; }
     }

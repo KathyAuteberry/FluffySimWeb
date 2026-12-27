@@ -82,9 +82,9 @@ Paths: `FFXIV_SQPACK` overrides the game folder, `FLUFFYSIM_DIR` the FluffySim c
 ## Game data
 
 Everything `tools/Extract` writes is Square Enix's property. It's gitignored and must never be
-committed, published or bundled. One exception, made by the owner: `tools/Extract/Locked.cs` holds five
-64-byte headers for Dancing Mad's last Kefka, which the game's server sends on entering the duty.
-(The simulator is compiled from FluffySim's source, whose recorded packets hold all 220 of that duty's.)
+committed, published or bundled. One exception, made by the owner: `tools/Extract/Locked.cs` holds the
+first 64 bytes of five files of Dancing Mad's last Kefka, which the game's server sends on entering the duty.
+The simulator carries FluffySim's own list of 220 such records because it is unchanged FluffySim; the page doesn't use them.
 
 - **Development** (`npm run dev`) serves those files straight from `web/public`, to this computer
   only: it refuses to start with `--host`.
