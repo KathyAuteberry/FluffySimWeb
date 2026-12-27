@@ -239,6 +239,7 @@ interface ParticleDef {
   pos: Vec3Curve; rot: Vec3Curve; scl: Vec3Curve;
   color: ColorCurve;
   texture: number; uvSet: number; uvSets: UvSet[]; wrap: [THREE.Wrapping, THREE.Wrapping]; border: [boolean, boolean]; colorToAlpha: boolean;
+  tint: boolean; cutout: boolean; // Whether the first texture gives its colour and its opacity.
   distort: DistortDef | null;
   depthOffset: number;
   // A powder sprite's depth is taken this many of its sizes nearer the camera (CnOf): a light burst
@@ -478,7 +479,7 @@ class EffectDef {
         centerOffset: num(p, 'PrVT') === Kind.Powder ? num(data, 'CnOf') : 0,
         wrap: wraps(tc1, omen),
         border: [omen && num(tc1, 'TBUT') === 2, omen && num(tc1, 'TBVT') === 2] as [boolean, boolean],
-        colorToAlpha: num(tc1, 'bC2A') !== 0,
+        colorToAlpha: num(tc1, 'bC2A') !== 0, tint: num(tc1, 'TCCT', 1) !== 0, cutout: num(tc1, 'TCAT', 1) !== 0,
         uvSet: num(tc1, 'UvSN'),
         uvSets: all<Tree>(p, 'UvSt').map((u) => ({ scale: new Vec3Curve(get(u, 'Scl'), 1), scroll: new Vec3Curve(get(u, 'Scr'), 0), rot: Curve.of(get(u, 'Rot')) ?? Curve.of(get(get<Tree>(u, 'Rot'), 'X')), turn: spreadOf(u, 'RotR') }))
           // UNVERIFIED: a powder shows its whole picture unless its layout moves. 89 of them carry the double,
@@ -1550,17 +1551,14 @@ function patchMap(material: THREE.MeshBasicMaterial, def: ParticleDef, map: bool
   const toAlpha = (v: string) => `${v} = vec4(vec3(1.0), dot(${v}.rgb, vec3(0.298912, 0.586611, 0.114478)));`;
   const bent = (set: number) => (distort && def.distort!.targets[set] ? ' + bend' : '');
   const edges = [def.border[0] ? 'vMapUv.x < 0.0 || vMapUv.x > 1.0' : '', def.border[1] ? 'vMapUv.y < 0.0 || vMapUv.y > 1.0' : ''].filter(Boolean).join(' || ');
-  // From the first texture that does more than multiply, the joins come after the particle's own
-  // colours: the Maelstrom's core tints one texture black and still shows two glows added to it.
-  const first = masks.findIndex((k) => k.def.color >= 1 && k.def.color <= 4), late = first < 0 ? masks.length : first;
-  const after = masks.slice(late).map((k, i) => (COLOR_JOIN[k.def.color] ?? '').replaceAll('c.rgb', 'diffuseColor.rgb').replaceAll('m.rgb', `late${late + i}`)).join('\n');
   const body = [
     'vec4 c = vec4(1.0), m;',
     distort ? 'vec2 bend = (texture2D(bendMap, vBendUv).rg - 0.5) * vec2(1.0, -1.0) * bendPower;' : '',
     map ? `c = texture2D(map, vMapUv${bent(def.uvSet)});` : '',
     map && def.colorToAlpha ? toAlpha('c') : '',
+    map && !def.tint ? 'c.rgb = vec3(1.0);' : '', map && !def.cutout ? 'c.a = 1.0;' : '',
     map && edges ? `if (${edges}) c.a = 0.0;` : '',
-    ...masks.map((k, i) => `m = texture2D(mask${i}, vMask${i}Uv${bent(k.def.uvSet)}); ${k.def.colorToAlpha ? toAlpha('m') : ''} ${i < late ? COLOR_JOIN[k.def.color] ?? '' : `vec3 late${i} = m.rgb;`} ${ALPHA_JOIN[k.def.alpha] ?? ''}`),
+    ...masks.map((k, i) => `m = texture2D(mask${i}, vMask${i}Uv${bent(k.def.uvSet)}); ${k.def.colorToAlpha ? toAlpha('m') : ''} ${COLOR_JOIN[k.def.color] ?? ''} ${ALPHA_JOIN[k.def.alpha] ?? ''}`),
     'diffuseColor *= c;',
   ].filter(Boolean).join('\n');
   const extra = [...masks.map((k, i) => ({ map: `mask${i}`, uv: `vMask${i}Uv`, texture: k.texture, layout: layout(k.def.uvSet) })), ...(distort ? [{ map: 'bendMap', uv: 'vBendUv', texture: distort.texture, layout: layout(def.distort!.uvSet) }] : [])];
@@ -1568,7 +1566,7 @@ function patchMap(material: THREE.MeshBasicMaterial, def: ParticleDef, map: bool
     shader.fragmentShader = `${distort ? 'uniform float bendPower;\n' : ''}${shader.fragmentShader}`
       .replace('#include <map_fragment>', body)
       // The game's targets hold no opacity past 1, and a blend by one would darken what is behind.
-      .replace('#include <opaque_fragment>', `${after}\ndiffuseColor.a = clamp(diffuseColor.a, 0.0, 1.0);\n#include <opaque_fragment>`)
+      .replace('#include <opaque_fragment>', `diffuseColor.a = clamp(diffuseColor.a, 0.0, 1.0);\n#include <opaque_fragment>`)
       .replace('#include <colorspace_fragment>', '');
     if (distort) shader.uniforms.bendPower = distort.power;
     shader.uniforms.depthOffset = { value: def.depthOffset };
@@ -1594,7 +1592,7 @@ if (mvPosition.z < -0.11) gl_Position.z = nearer.z / nearer.w * gl_Position.w;`)
         .replace('#include <uv_vertex>', `#include <uv_vertex>\n${e.uv} = (${e.map}Transform * vec3(${e.layout}, 1.0)).xy;`);
     }
   };
-  material.customProgramCacheKey = () => [body, after, layout(def.uvSet), ...extra.map((e) => e.layout)].join('\n');
+  material.customProgramCacheKey = () => [body, layout(def.uvSet), ...extra.map((e) => e.layout)].join('\n');
 }
 
 function wraps(t: Tree | undefined, omen: boolean): [THREE.Wrapping, THREE.Wrapping] { return [wrapMode(num(t, 'TBUT'), omen), wrapMode(num(t, 'TBVT'), omen)]; }
