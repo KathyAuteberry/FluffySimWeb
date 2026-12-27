@@ -5,7 +5,7 @@ const NO_TARGET = 0xE0000000;
 
 export interface NativeTether { id: number; target: number; }
 // A marker's effect plays to its own end; one that has none goes `after`.
-export interface Lockon { id: number; after: number; until: number; }
+export interface Lockon { actor: number; id?: number; path?: string; after: number; until: number; }
 export interface Talk { text: string; until: number; }
 export interface Fired { actor: number; action: number; x: number; y: number; z: number; rot: number; target: number | null; targets: number[] }
 export interface GroundVfx { id: number; x: number; y: number; z: number; key: number; }
@@ -14,7 +14,9 @@ export interface GroundVfx { id: number; x: number; y: number; z: number; key: n
 // The same packets reach an in-game peer, so this grows into the web peer's whole world model.
 export class PacketClient {
   readonly tethers = new Map<number, NativeTether>();
-  readonly lockons = new Map<number, Lockon>();
+  // One actor can wear several at once.
+  readonly lockons = new Map<string, Lockon>();
+  private marked = 0;
   // VFX-sheet effects placed on the ground, not yet handed to the scene.
   readonly ground: GroundVfx[] = [];
   private groundKey = 0;
@@ -63,6 +65,13 @@ export class PacketClient {
     this.fired.push({ actor, action, x: 0, y: 0, z: 0, rot: 0, target: null, targets: [] });
   }
 
+  mark(what: { actor: number; id?: number; path?: string }): void {
+    this.unmark((l) => l.actor === what.actor && l.id === what.id && l.path === what.path);
+    this.lockons.set(`lockon:${++this.marked}`, { ...what, after: this.clock + 6, until: this.clock + 30 });
+  }
+
+  private unmark(which: (l: Lockon) => boolean): void { for (const [key, l] of this.lockons) if (which(l)) this.lockons.delete(key); }
+
   clock = 0;
 
   reset(): void { this.tethers.clear(); this.slides.clear(); this.lockons.clear(); this.signs.clear(); this.mapEffects.clear(); this.mapPlays.length = this.beats.length = 0; this.turning.clear(); this.clips.clear(); this.modelStates.clear(); this.fired.length = 0; this.played.length = 0; this.ground.length = 0; this.mapVersion++; this.talk = null; this.weather = { id: 0, since: 0 }; }
@@ -90,7 +99,7 @@ export class PacketClient {
         case 'control': this.control(this.id(p.Actor as number), p.Category as number, p.Args as number[], this.id(p.ArgActor as number)); break;
         case 'controlTarget': this.control(this.id(p.Actor as number), p.Category as number, p.Args as number[], this.id(p.Target as number)); break;
         case 'npc': this.modelStates.set(p.Actor as number, p.ModelState as number); break;
-        case 'despawn': this.modelStates.delete(p.Actor as number); this.tethers.delete(this.id(p.Actor as number)); this.lockons.delete(this.id(p.Actor as number)); break;
+        case 'despawn': this.modelStates.delete(p.Actor as number); this.tethers.delete(this.id(p.Actor as number)); this.unmark((l) => l.actor === this.id(p.Actor as number)); break;
         case 'effect': {
           const actor = this.id(p.Actor as number);
           this.animate(actor, `act_${p.ActionId}`);
@@ -118,7 +127,7 @@ export class PacketClient {
         case 'npcYell': this.talk = { text: `Yell #${p.YellId}`, until: clock + 4 }; break;
       }
     }
-    for (const [actor, l] of this.lockons) if (l.until < clock) this.lockons.delete(actor);
+    this.unmark((l) => l.until < clock);
     if (this.talk && this.talk.until < clock) this.talk = null;
   }
 
@@ -136,7 +145,7 @@ export class PacketClient {
     switch (category) {
       case 0x23: this.tethers.set(actor, { id: args[1] ?? 0, target: argActor || args[2] || 0 }); break;
       case 0x2F: this.tethers.delete(actor); break;
-      case 0x22: this.lockons.set(actor, { id: args[0] ?? 0, after: this.clock + 6, until: this.clock + 30 }); break;
+      case 0x22: this.mark({ actor, id: args[0] ?? 0 }); break;
       case 0x3F: this.modelStates.set(actor, args[0] ?? 0); break;
       case 0x5FB: this.modelStates.set(actor, this.stateOf(args[0] ?? 0)); break;
       case 0xDF: this.slides.set(actor, this.clock); break;

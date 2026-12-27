@@ -74,19 +74,20 @@ export class SceneEffects {
 
     for (const t of tethers(snap, client)) {
       const path = this.vfx.tetherPath(t.id);
-      if (path) this.keep(`tether:${t.id}:${t.a}:${t.b}`, path, this.actorAnchor(t.a, 0, t.b));
+      if (path) this.keep(`tether:${t.id}:${t.a}:${t.b}`, path, this.actorAnchor(t.a, t.b));
     }
     for (const a of snap.actors ?? []) {
       if (a.hidden) continue;
       const worn = this.visibility(a.id) > 0.5 ? this.modelVfx(a.id) : null;
-      if (worn) this.keep(`model:${a.id}`, worn, this.actorAnchor(a.id, 0));
-      for (const path of a.avfx ?? []) this.keep(`avfx:${a.id}:${path}`, path, this.actorAnchor(a.id, 0));
-      for (const s of a.statuses) for (const path of this.vfx.statusLoopPaths(s.id)) this.keep(`status:${a.id}:${s.id}:${path}`, path, this.actorAnchor(a.id, 0));
-      const lockon = client?.lockons.get(a.id);
-      const lockonPath = lockon ? this.vfx.lockonPath(lockon.id) : null;
-      const marker = `lockon:${a.id}:${lockon?.id}`, marked = this.live.get(marker)?.effect;
-      if (lockonPath && (!marked || !(marked.idle || (marked.endless && snap.clock! > lockon!.after)))) this.keep(marker, lockonPath, this.actorAnchor(a.id, headHeight(a)));
-      else if (marked) client?.lockons.delete(a.id);
+      if (worn) this.keep(`model:${a.id}`, worn, this.actorAnchor(a.id));
+      for (const path of a.avfx ?? []) this.keep(`avfx:${a.id}:${path}`, path, this.actorAnchor(a.id));
+      for (const s of a.statuses) for (const path of this.vfx.statusLoopPaths(s.id)) this.keep(`status:${a.id}:${s.id}:${path}`, path, this.actorAnchor(a.id));
+    }
+    for (const [key, l] of client?.lockons ?? []) {
+      const a = this.actors.get(l.actor), path = l.path ?? this.vfx.lockonPath(l.id!), marked = this.live.get(key)?.effect;
+      if (!a || a.hidden || !path) continue;
+      if (marked && (marked.idle || (marked.endless && snap.clock > l.after))) client!.lockons.delete(key);
+      else this.keep(key, path, this.actorAnchor(a.id));
     }
     this.eventObjects(snap, client);
     this.groups.update(dt);
@@ -145,12 +146,12 @@ export class SceneEffects {
       const cast = a.cast;
       if (!cast) { this.casting.delete(a.id); continue; }
       const fx = this.vfx.action(cast.action);
-      if (fx?.castVfx) this.keep(`cast:${a.id}:${cast.action}`, fx.castVfx, this.actorAnchor(a.id, 0));
+      if (fx?.castVfx) this.keep(`cast:${a.id}:${cast.action}`, fx.castVfx, this.actorAnchor(a.id));
       // UNVERIFIED: the cast loop's animation effects are held for the whole cast, not their
       // timeline's own duration (Crystallize Time's glow lasts the cast bar in game).
       const since = this.casting.get(a.id)?.action === cast.action ? this.clock - this.casting.get(a.id)!.at : 0;
       this.castFx(a.id, cast.action).forEach((e, i) => {
-        if (since >= e.Time / 30) this.keep(`castanim:${a.id}:${cast.action}:${i}`, e.Path, this.actorAnchor(a.id, 0));
+        if (since >= e.Time / 30) this.keep(`castanim:${a.id}:${cast.action}:${i}`, e.Path, this.actorAnchor(a.id));
       });
       if (this.casting.get(a.id)?.action === cast.action) continue;
       this.casting.set(a.id, { action: cast.action, at: this.clock });
@@ -280,9 +281,9 @@ export class SceneEffects {
     });
   }
 
-  private actorAnchor(id: number, height: number, target?: number) {
+  private actorAnchor(id: number, target?: number) {
     return {
-      position: (out: THREE.Vector3) => { const a = this.actors.get(id); return a ? out.set(a.x, a.y + height, a.z) : out; },
+      position: (out: THREE.Vector3) => { const a = this.actors.get(id); return a ? out.set(a.x, a.y, a.z) : out; },
       rotation: () => this.actors.get(id)?.rot ?? 0,
       target: target === undefined ? undefined : (out: THREE.Vector3) => { const b = this.actors.get(target); return b ? out.set(b.x, b.y, b.z) : null; },
       bodyHeight: (onTarget: boolean) => this.bodyHeight(onTarget && target !== undefined ? target : id),
@@ -315,9 +316,6 @@ export function omenPath(raw: string): string {
   const withExt = raw.endsWith('.avfx') ? raw : `${raw}.avfx`;
   return withExt.includes('/') ? withExt : `vfx/omen/eff/${withExt}`;
 }
-
-// UNVERIFIED: head markers sit over the head bone, which the page doesn't have.
-function headHeight(a: Actor): number { return a.role ? 2.0 : Math.max(2.5, a.radius * 1.2); }
 
 export function tethers(snap: Snapshot, client?: PacketClient): { id: number; a: number; b: number }[] {
   const all = [...(snap.tethers ?? [])];
