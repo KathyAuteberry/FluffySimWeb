@@ -42,13 +42,13 @@ broken, not that it matches the game.
 | Dancing Mad (Ultimate) — P3 Limit Cut | 60.3 s | Fine; scenery of several stages stands together, unverified |
 | Dancing Mad (Ultimate) — P3 Black Hole | 163.3 s | Fine; scenery of several stages stands together, unverified |
 | Dancing Mad (Ultimate) — P4 Kefka Says | 126.1 s | Fine; the black screens at 22, 37 and 52 s are an authored black hole |
-| Dancing Mad (Ultimate) — P5 Full Phase | 220.2 s | Kefka is a stand-in: his model file is locked |
-| Dancing Mad (Ultimate) — P5 Ultima Repeater | 20.2 s | Kefka is a stand-in: his model file is locked |
-| Dancing Mad (Ultimate) — P5 Flood | 17.2 s | Kefka is a stand-in: his model file is locked |
-| Dancing Mad (Ultimate) — P5 Maddening Orchestra | 24.3 s | Kefka is a stand-in: his model file is locked |
-| Dancing Mad (Ultimate) — P5 Celestriad | 30.4 s | Kefka is a stand-in: his model file is locked |
-| Dancing Mad (Ultimate) — P5 Exaflares | 26.7 s | Kefka is a stand-in: his model file is locked |
-| Dancing Mad (Ultimate) — P5 Forsaken Null | 73.6 s | Kefka is a stand-in: his model file is locked |
+| Dancing Mad (Ultimate) — P5 Full Phase | 220.2 s | Fine |
+| Dancing Mad (Ultimate) — P5 Ultima Repeater | 20.2 s | Fine |
+| Dancing Mad (Ultimate) — P5 Flood | 17.2 s | Fine |
+| Dancing Mad (Ultimate) — P5 Maddening Orchestra | 24.3 s | Fine |
+| Dancing Mad (Ultimate) — P5 Celestriad | 30.4 s | Fine |
+| Dancing Mad (Ultimate) — P5 Exaflares | 26.7 s | Fine |
+| Dancing Mad (Ultimate) — P5 Forsaken Null | 73.6 s | Fine |
 | The Omega Protocol (Ultimate) — P1 Program Loop | 57.3 s | Fine |
 | The Omega Protocol (Ultimate) — P1 Pantokrator | 62.8 s | Fine |
 | The Omega Protocol (Ultimate) — P2 Party Synergy | 39.7 s | Fine; near-white background unverified |
@@ -66,10 +66,10 @@ broken, not that it matches the game.
 | Dancing Mad — P3 Limit Cut | 43.4 s | Fine; scenery of several stages stands together, unverified |
 | Dancing Mad — P3 Black Hole | 159.2 s | Fine; scenery of several stages stands together, unverified |
 | Dancing Mad — P4 Kefka Says | 126.1 s | Fine; the black screens at 22, 37 and 52 s are an authored black hole |
-| Dancing Mad — P5 Flood | 11.7 s | Kefka is a stand-in: his model file is locked |
-| Dancing Mad — P5 Celestriad | 28.8 s | Kefka is a stand-in: his model file is locked |
-| Dancing Mad — P5 Exaflares | 26.7 s | Kefka is a stand-in: his model file is locked |
-| Dancing Mad — P5 Forsaken Null | 53.1 s | Kefka is a stand-in: his model file is locked |
+| Dancing Mad — P5 Flood | 11.7 s | Fine |
+| Dancing Mad — P5 Celestriad | 28.8 s | Fine |
+| Dancing Mad — P5 Exaflares | 26.7 s | Fine |
+| Dancing Mad — P5 Forsaken Null | 53.1 s | Fine |
 | Futures Rewritten (upstream) — P2 Light Rampant | 47.6 s | Fine; the trees outside are unverified |
 | Futures Rewritten (upstream) — P3 Ultimate Relativity | 61.1 s | Fine |
 | Futures Rewritten (upstream) — P3 Apocalypse | 58.0 s | Fine |
@@ -171,9 +171,11 @@ All 141 scenarios were played in the page (27 December 2026).
   its own.
 - **The first floor of Futures Rewritten** stood under the older scenarios in every phase: only FluffySim's own
   scenarios hold its layers off. `arenas.ts` now names them.
-- **Not shown on purpose or not known:** Dancing Mad P5's Kefka (19511): his model file is in the install but
-  locked, and the server sends the missing first 64 bytes on entering the duty, so the page shows a stand-in.
-  Alexander's plasma shield (11343): its model row names nothing, stand-in until a recording shows it. The same
+- **Dancing Mad P5's Kefka** (19511, m1005) was a stand-in. His model and four of its five textures are in the
+  install without their first 64 bytes, the header the server sends on entering the duty. `Locked.cs` holds those
+  five headers and joins them with the visitor's own files in memory. When one doesn't fit any more, after a
+  patch, he is a stand-in again and the rest of the fight is extracted as usual.
+- **Not shown on purpose or not known:** Alexander's plasma shield (11343): its model row names nothing, stand-in until a recording shows it. The same
   kind of row under a helper nobody can target (17834) draws nothing (UNVERIFIED). Event objects 2000182, 2002872,
   2006588, 2007457 and 2009061 have no effects in the game's files either.
 - **`InsideActionAoe: action 31554 …`** in Omega's P5 Sigma is the sim's own warning about a ground circle.
@@ -195,7 +197,7 @@ Several starts can go into one video. Most useful first.
    the blades, and what covers the ground outside the ring? Then the first 10 s of *P2 Light Rampant*: do the trees
    stand outside the arena?
 4. **Dancing Mad**, one video. The first 10 s of *P1 Graven Image 1*, *P2 Trine*, *P3 Limit Cut*,
-   *P4 Kefka Says* and *P5 Ultima Repeater*. Which scenery belongs to which phase, and does Kefka show in P5?
+   *P4 Kefka Says* and *P5 Ultima Repeater*. Which scenery belongs to which phase?
 5. **The Epic of Alexander**, *P2 BJ/CC* from 90 to 102 s only: what the plasma shield looks like.
 
 None needed: Weapon's Refrain, Unending Coil, Another Aloalo Island (the files name what belongs where), and

@@ -119,6 +119,9 @@ menu adds or deletes several.
   (File System Access), but refuse anything under Program Files, `~/.local/share` and macOS's Library, where
   the game usually is. So the ordinary picker comes first and remembering is an extra. Firefox and Safari
   have no such feature.
+- **Locked files.** Some files are in the install without their first 64 bytes, a header the server sends on
+  entering the duty. `Locked.cs` has the five that Dancing Mad's last Kefka needs, and joins them with the
+  visitor's files in memory. zlib's checksum decides whether they fit.
 - After a patch that adds effects, visitors get them only once the list is made again from that version.
 
 The sqpack files are read through a read-only Emscripten file system backed by `FileReaderSync` slices, so
