@@ -1,14 +1,16 @@
 #!/usr/bin/env node
-// Plays every fight whose id contains --filter once, and lists what the page could not show: files it
-// asked for in vain, errors, actors without a model, telegraphs and tethers drawn with a stand-in.
+// Plays every fight whose id contains --filter once, and lists what the page could not show: files it asked for
+// in vain, files outside the fight's list (a visitor's browser lacks those), errors, actors without a model,
+// telegraphs and tethers drawn with a stand-in.
 //   node tools/bench/tour.mjs [--filter "Futures Rewritten (Ultimate)"] [--every 5] [--from 2] [--until 300]
-//     [--size 960x540] [--seed 7] [--query pose=…] [--out dir]
+//     [--size 960x540] [--seed 7] [--query pose=…] [--out dir] [--part 1/2]
 // Writes <out>/<fight>/<seconds>.png every --every seconds, and <out>/tour.json.
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { launch, loaded, options } from './launch.mjs';
+import { lists } from './lists.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const args = options();
@@ -40,8 +42,9 @@ function watch() {
   };
 }
 
-const failed = new Set(), errors = [];
+const failed = new Set(), errors = [], asked = new Set(), unlisted = lists(web);
 const heard = (method, p) => {
+  if (method === 'Network.requestWillBeSent') asked.add(decodeURIComponent(new URL(p.request.url, 'http://x').pathname));
   if (method === 'Network.responseReceived') {
     const { url, status, mimeType } = p.response, at = new URL(url, 'http://x').pathname;
     if (at.startsWith('/assets/') && (status >= 400 || (mimeType === 'text/html' && !at.endsWith('.html')))) failed.add(at);
@@ -53,11 +56,13 @@ const heard = (method, p) => {
 const index = JSON.parse(readFileSync(join(web, 'public/data/dump/index.json'), 'utf8')).scenarios;
 const file = join(out, 'tour.json');
 const report = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {};
+// --part 2/3 plays every third fight, from the second on: parts can run side by side.
+const [part, parts] = String(args.part ?? '1/1').split('/').map(Number);
 const { run, send, close, origin } = await launch({ web, out, width, height, browser: args.browser, heard });
 try {
   await send('Network.enable');
-  for (const { id } of index.filter((s) => s.id.toLowerCase().includes(String(args.filter ?? 'Futures Rewritten (Ultimate)').toLowerCase()))) {
-    failed.clear(); errors.length = 0;
+  for (const { id } of index.filter((s) => s.id.toLowerCase().includes(String(args.filter ?? 'Futures Rewritten (Ultimate)').toLowerCase())).filter((_, i) => i % parts === part - 1)) {
+    failed.clear(); errors.length = 0; asked.clear();
     const began = Date.now(), dir = join(out, id.replace(/[^\p{L}\p{N}]+/gu, '_'));
     await send('Page.navigate', { url: `${origin}/?simpage&autostart&autopilot&seed=${seed}&scenario=${encodeURIComponent(id)}${args.query ? `&${args.query}` : ''}` });
     await new Promise((r) => { setTimeout(r, 500); });
@@ -74,11 +79,12 @@ try {
     mkdirSync(dir, { recursive: true });
     for (const t of await run('Object.keys(__bench.shots)')) writeFileSync(join(dir, `${t.padStart(3, '0')}.png`), Buffer.from((await run(`__bench.shots[${t}]`)).split(',')[1], 'base64'));
     const seen = await run('[...__seen].map(([what, s]) => ({ what, ...s }))'), end = await run('({ t: __fsw.last.t, status: __fsw.last.status, memory: performance.memory?.usedJSHeapSize / 1e6 })');
-    report[id] = { ...end, loadedIn, seen, failed: [...failed], errors: [...new Set(errors)] };
+    report[id] = { ...end, loadedIn, seen, failed: [...failed], unlisted: [...asked].filter(unlisted(id)), asked: asked.size, errors: [...new Set(errors)] };
     writeFileSync(file, JSON.stringify(report, null, 1));
     console.log(`\n${id}: ${end.status} at ${end.t.toFixed(1)} s, loaded in ${loadedIn.toFixed(0)} s, ${end.memory?.toFixed(0)} MB of script memory`);
     for (const s of seen) if (!s.what.startsWith('status Succeeded')) console.log(`  ${s.from.toFixed(1)}–${s.until.toFixed(1)} s  ${s.what}`);
     for (const f of failed) console.log(`  missing file ${f}`);
+    for (const f of report[id].unlisted) console.log(`  not in its list ${f}`);
     for (const e of new Set(errors)) console.log(`  ${e.split('\n')[0]}`);
   }
 } finally { await close(); }

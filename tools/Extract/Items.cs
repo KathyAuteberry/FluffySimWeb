@@ -38,7 +38,7 @@ static class Items
             case "sheets": Sheets.Run(game, opts.Out); break;
             case "icons": Icons.Run(game, opts); break;
             case "tables":
-                Vfx.WriteIndex(game, opts);
+                Vfx.WriteIndex(game, opts, recipe.Absent);
                 EObjs.Run(game, opts, recipe.EObjs);
                 Tmb.Run(game, opts, recipe.Actions, recipe.Timelines, recipe.Bnpcs.Keys.Select(b => Bnpc.SkeletonOf(game, b)).OfType<string>().Distinct());
                 uses.Clear();
@@ -89,6 +89,7 @@ sealed class Recipe
     public SortedDictionary<uint, Npc> Bnpcs { get; set; } = [];
     public SortedDictionary<uint, List<float[]>> Arenas { get; set; } = [];
     public List<Human.Preset> Party { get; set; } = [];
+    public SortedSet<string> Absent { get; set; } = [];
 }
 
 // Reads a FluffySim.Dump output, makes what its scenarios need, and writes needs.json beside the dump: the
@@ -150,6 +151,8 @@ static class FromDump
 
         // An item the reference game gives nothing for is asked of nobody.
         var order = made.Where(m => m.Value.Any).Select(m => m.Key).Order(StringComparer.Ordinal).ToList();
+        foreach (var s in wanted)
+            if (s.Roots.Where(r => !made[r].Any).ToList() is { Count: > 0 } none) Console.WriteLine($"nothing in the game for {s.Id}: {string.Join(", ", none)}");
         var number = order.Select((id, i) => (id, i)).ToDictionary(x => x.id, x => x.i);
         int[] Needs(IEnumerable<string> roots)
         {
@@ -218,7 +221,7 @@ static class FromDump
             }
             foreach (var id in Ids(assets, "classJob")) roots.Add($"humans/{id}");
             foreach (var id in Ids(assets, "bgm")) roots.Add($"bgm/{id}");
-            if (assets.TryGetProperty("vfx", out var paths)) foreach (var p in paths.EnumerateArray()) roots.Add(p.GetString()!);
+            if (assets.TryGetProperty("vfx", out var paths)) roots.UnionWith(paths.EnumerateArray().Select(p => Vfx.Named(game, p.GetString()!)));
             roots.UnionWith(Vfx.Resolve(game, Ids(assets, "tether"), Ids(assets, "lockon"), Ids(assets, "groundVfx"), Ids(assets, "status"), Ids(assets, "action")));
             roots.UnionWith(EObjs.Effects(game, Ids(assets, "eobj")));
             roots.UnionWith(Tmb.Starts(game, Ids(assets, "action").Concat(Human.Buttons), Ids(assets, "actionTimeline"), skeletons));
@@ -235,6 +238,7 @@ static class FromDump
                 roots.Add($"territory/{t}");
             }
             roots.RemoveWhere(r => r.Contains('.') && !(r.EndsWith(".avfx") || r.EndsWith(".scd")));
+            recipe.Absent.UnionWith(roots.Where(r => r.EndsWith(".avfx") && !game.FileExists(r)));
             string Text(string name) => entry.GetProperty(name).GetString()!;
             scenarios.Add(new(Text("id"), Text("duty"), Text("phase"), Text("name"), entry.GetProperty("native").GetBoolean(), roots));
         }

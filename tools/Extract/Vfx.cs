@@ -16,7 +16,7 @@ static class Vfx
     {
         var paths = opts.Positional.SelectMany(a => a.Split(',')).Where(p => p.EndsWith(".avfx")).Distinct().ToList();
         foreach (var path in paths) foreach (var texture in One(game, path, opts)) Texture(game, texture, opts);
-        WriteIndex(game, opts);
+        WriteIndex(game, opts, []);
         Console.WriteLine($"vfx: {paths.Count} effects → {Path.Combine(opts.Out, "vfx")}");
     }
 
@@ -35,8 +35,9 @@ static class Vfx
         return textures;
     }
 
-    // Tether ids (Channeling) and head-marker ids (Lockon) to the effect files they name.
-    public static void WriteIndex(GameData game, Options opts)
+    // Tether ids (Channeling) and head-marker ids (Lockon) to the effect files they name. absent: effects that
+    // scenarios name and the game doesn't have, so the page doesn't ask for them.
+    public static void WriteIndex(GameData game, Options opts, IEnumerable<string> absent)
     {
         var channeling = game.GetExcelSheet<Lumina.Excel.Sheets.Channeling>()!
             .Where(r => !r.File.IsEmpty).ToDictionary(r => r.RowId.ToString(), r => new { path = $"vfx/channeling/eff/{r.File}.avfx", width = r.WidthScale });
@@ -51,11 +52,15 @@ static class Vfx
                 .Select(v => CommonPath(v.Value.Location.ToString())).ToArray()))
             .Where(x => x.Paths.Length > 0).ToDictionary(x => x.RowId.ToString(), x => x.Paths);
         Directory.CreateDirectory(Path.Combine(opts.Out, "vfx"));
-        File.WriteAllText(Path.Combine(opts.Out, "vfx", "index.json"), JsonSerializer.Serialize(new { channeling, lockon, vfx, statusLoop }));
+        File.WriteAllText(Path.Combine(opts.Out, "vfx", "index.json"), JsonSerializer.Serialize(new { channeling, lockon, vfx, statusLoop, absent }));
     }
 
     // The ground markers the field-marker sheet draws, A-D then 1-4.
     public static readonly string[] Waymarks = new[] { "a", "b", "c", "d", "1", "2", "3", "4" }.Select(m => $"vfx/common/eff/fld_mark_{m}0f.avfx").ToArray();
+
+    // The sim has no game sheets: a head marker a scenario attaches itself carries its number for a name.
+    public static string Named(GameData game, string path)
+        => System.Text.RegularExpressions.Regex.Match(path, @"^vfx/lockon/eff/(\d+)\.avfx$") is { Success: true } m && Resolve(game, [], [uint.Parse(m.Groups[1].Value)], [], [], []).FirstOrDefault() is { } named ? named : path;
 
     // The effect files that tethers, head markers, ground effects and status loops name.
     public static IEnumerable<string> Resolve(GameData game, IEnumerable<uint> tethers, IEnumerable<uint> lockons, IEnumerable<uint> ground, IEnumerable<uint> statuses, IEnumerable<uint> actions)

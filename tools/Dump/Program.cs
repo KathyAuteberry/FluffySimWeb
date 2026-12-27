@@ -18,7 +18,9 @@ namespace FluffySim.Dump;
 // would have been told to show: the multiplayer packet stream, and the ids and paths in it that
 // the extractor resolves to game files.
 //
-//   dump [--out dir] [--filter text] [--packets] [--seed n] [--seeds how many] [--add] [--limit seconds] [--fps n]
+//   dump [--out dir] [--filter text] [--packets] [--seed n] [--seeds how many] [--add] [--slip] [--limit seconds] [--fps n]
+//
+// --slip, with --add, has the player stop at a random moment of the known run, for what only a mistake shows.
 public static class Program
 {
     private static float Step = 1f / 30f;
@@ -43,7 +45,6 @@ public static class Program
         AnoMech.Tests.DalamudServices.Install(nameof(Plugin.Config), new Configuration());
         var game = new Game();
         AnoMech.Tests.DalamudServices.Install(nameof(Plugin.Game), game);
-        DebugBotControl.Enabled = true;
 
         var index = new JsonArray();
         var total = new Assets();
@@ -65,14 +66,17 @@ public static class Program
             var earlier = args.Contains("--add") && File.Exists(path) ? JsonNode.Parse(File.ReadAllText(path)) : null;
             foreach (var (kind, values) in earlier?["assets"]?.AsObject() ?? []) foreach (var v in values!.AsArray()) assets.Add(kind, v!.ToString());
             JsonArray? packets = null;
+            // When the autopilot lets go of the player's seat.
+            float Until(int strat, int seed) => args.Contains("--slip") && earlier?["runs"]?[strat]?["duration"]?.GetValue<float>() is { } length
+                ? new Random(seed).NextSingle() * length : float.MaxValue;
             for (var strat = 0; strat < Math.Max(1, scenario.AiStrats.Count); ++strat)
             {
                 var name = strat < scenario.AiStrats.Count ? scenario.AiStrats[strat].Name : "";
                 var recorded = withPackets && strat == 0 ? new JsonArray() : null;
-                var run = Run(game, fake, recorder, bgm, scenario, strat, seed, limit, assets, recorded);
+                var run = Run(game, fake, recorder, bgm, scenario, strat, seed, limit, Until(strat, seed), assets, recorded);
                 run["strat"] = name;
                 // Only for what they show: another seed may deal out other mechanics, with effects of their own.
-                for (var more = 1; more < seeds; ++more) Run(game, fake, recorder, bgm, scenario, strat, seed + more, limit, assets, null);
+                for (var more = 1; more < seeds; ++more) Run(game, fake, recorder, bgm, scenario, strat, seed + more, limit, Until(strat, seed + more), assets, null);
                 runs.Add(run);
                 packets ??= recorded;
                 Console.WriteLine($"{id} [{name}]: {run["outcome"]} at {run["duration"]}s");
@@ -104,9 +108,12 @@ public static class Program
     }
 
     private static JsonObject Run(Game game, FakeGame fake, PacketRecorder recorder, RecordingBgm bgm, IScenario scenario, int strat,
-        int seed, float limit, Assets assets, JsonArray? packets)
+        int seed, float limit, float autopilotUntil, Assets assets, JsonArray? packets)
     {
-        const PartyRole playerRole = PartyRole.MainTank;
+        // What the player's own seat does goes to the game client and not into the packets, so the seat changes with
+        // the seed: eight in a row hear every seat act.
+        var playerRole = (PartyRole)(seed % 8);
+        DebugBotControl.Enabled = true;
         if (game.Status >= SessionStatus.InZone) game.Leave();
         recorder.Recording = false;
         recorder.Drain();
@@ -131,6 +138,7 @@ public static class Program
             while (game.Status is SessionStatus.Running or SessionStatus.RunningWithMistake or SessionStatus.Failed
                    && game.World.Events.Elapsed < limit)
             {
+                DebugBotControl.Enabled = game.World.Events.Elapsed < autopilotUntil;
                 fake.Frame(Step, game.Tick);
                 Collect(recorder, game.World.Events.Elapsed, assets, packets);
                 foreach (var character in AttachedVfx.Characters(game.World))

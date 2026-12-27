@@ -106,6 +106,8 @@ menu adds or deletes several.
   item its size and a fingerprint of the files the reference extraction made. No version number is kept by
   hand: whatever changes a file changes its fingerprint, and nothing else does. `ship.mjs` refuses a list
   older than the extractor's source, a visitors' extractor older than that source, or one for other fights.
+- **Checking the lists.** The extractor prints what a fight names and the game doesn't have.
+  `tools/bench/tour.mjs` plays fights and prints each file the page asked for that is not in the fight's list.
 - **What a browser holds** is in IndexedDB (`store.ts`): a record per item, written once all its files are in
   Cache Storage (`fluffysim-files`), with the list's fingerprint, the list's code and the game version. An item
   without a record doesn't count, so an extraction cut short goes on where it stopped.
@@ -119,7 +121,7 @@ menu adds or deletes several.
   (File System Access), but refuse anything under Program Files, `~/.local/share` and macOS's Library, where
   the game usually is. So the ordinary picker comes first and remembering is an extra. Firefox and Safari
   have no such feature.
-- **Locked files.** Some files are in the install without their first 64 bytes, a header the server sends on
+- **Locked files.** Some files are in the install without their first 64 bytes, which the server sends on
   entering the duty. `Locked.cs` has the five that Dancing Mad's last Kefka needs, and joins them with the
   visitor's files in memory. zlib's checksum decides whether they fit.
 - After a patch that adds effects, visitors get them only once the list is made again from that version.
@@ -131,7 +133,9 @@ runs, `web/src/assets.ts` reads the cache directly. Build the browser's extracto
 message handler it never finishes starting.
 
 The build also ships the dump (`data/dump`): ids, a start position and stand-in party looks, no game text. The
-dump plays each fight with 41 seeds, because one seed missed things in 57 of the 141. Which pieces each map
+dump plays each fight with 41 seeds, because one seed missed things in 57 of the 141, and each seed puts the player
+in another seat, because one seat missed things in 36. Another 56 runs per strategy add the player's mistakes (`--slip`: the
+autopilot stops at a random moment; the last eight found nothing new), and 16 run at other frame rates. Which pieces each map
 effect shows comes from the install (`MapStates.cs`): the state bit picks one of the shared group's timelines,
 whose C104 entries show and hide pieces. The effects a change starts, and how long it fades, come from the same
 timelines (`mapplays.json`).

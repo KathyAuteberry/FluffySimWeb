@@ -178,7 +178,8 @@ static class Arena
             .Select(row => (Row: row.RowId, Slots: row.Select(s => (Slot: (int)s.SubrowId, LayoutId: (uint)s.LayoutId)).ToList()))
             .Select(r => (r.Row, r.Slots, Hits: r.Slots.Count(s => groups.ContainsKey(s.LayoutId))))
             .MaxBy(r => r.Hits);
-        if (best.Hits == 0) { Console.WriteLine("map effects: no ContentDirectorManagedSG row matches"); return; }
+        // Without any, the lists are written empty: the page asks for them in every arena.
+        if (best.Hits == 0) { Console.WriteLine("map effects: no ContentDirectorManagedSG row matches"); best = (0, [], 0); }
         var slots = best.Slots.Where(s => s.LayoutId != 0).ToDictionary(s => s.Slot.ToString(), s => s.LayoutId);
         File.WriteAllText(Path.Combine(dir, "mapeffects.json"), System.Text.Json.JsonSerializer.Serialize(new { row = best.Row, slots }));
         var states = slots.Values.Where(groups.ContainsKey).Distinct().ToDictionary(g => g.ToString(), g => MapStates.Of(game, groups[g]));
