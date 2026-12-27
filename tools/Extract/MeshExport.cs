@@ -10,7 +10,7 @@ static class MeshExport
         MdlReader model;
         try
         {
-            var raw = game.GetFile(path);
+            var raw = Locked.File<Lumina.Data.FileResource>(game, path);
             if (raw is null) return null;
             model = new MdlReader(Mdl.Parse(raw.Data));
         }

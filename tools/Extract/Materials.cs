@@ -194,7 +194,7 @@ static class Materials
         if (textures.TryGetValue(path, out var t)) return t;
         try
         {
-            var file = game.GetFile<TexFile>(path);
+            var file = Locked.File<TexFile>(game, path);
             t = file is null ? null : Png.Downscale(file.ImageData, file.Header.Width, file.Header.Height, max);
         }
         catch (Exception e) { Console.Error.WriteLine($"  texture {path}: {e.Message}"); t = null; }
