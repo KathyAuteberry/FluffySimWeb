@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Actor, Snapshot, Waymark } from './types';
 import { buildOmen, disposeGroup, shapeForAction, shapeForVfx } from './omen';
-import { ROLE_SHORT, roleColor } from './roles';
+import { JOBS_OF_ROLE, ROLES, ROLE_SHORT, roleColor } from './roles';
 import type { PacketClient } from './client';
 import { played, type GroupPlays } from './groups';
 import { Warmer } from './warm';
@@ -832,10 +832,18 @@ export class SceneView {
   // Whose look a copy of a player has: it appears where its owner stands.
   private ownerJob(a: Actor): number {
     let best = 0, near = Infinity;
-    for (const p of this.party) { const d = Math.hypot(p.x - a.x, p.z - a.z); if (d < near) { near = d; best = p.job; } }
+    for (const p of this.party) { const d = Math.hypot(p.x - a.x, p.z - a.z); if (d < near) { near = d; best = this.humanJob(p); } }
     return best;
   }
   private party: Actor[] = [];
+
+  // Only each seat's usual job has a model, and a player brings their own: they wear their seat's. Between
+  // fights they have no seat, and wear that of the first one their job can take.
+  private humanJob(a: Actor): number {
+    if (this.models.hasHuman(a.job)) return a.job;
+    const seat = JOBS_OF_ROLE[ROLES.indexOf(a.role as (typeof ROLES)[number])] ?? JOBS_OF_ROLE.find((jobs) => jobs.includes(a.job));
+    return seat?.[0] ?? a.job;
+  }
 
   private createActor(a: Actor): ActorView {
     const root = new THREE.Group();
@@ -883,7 +891,7 @@ export class SceneView {
     label.className = 'nameplate' + (isParty ? ' party' : ' enemy');
     this.overlay.appendChild(label);
     const view: ActorView = { key: actorKey(a), root, body, ring, label, marker: null, anim: null, speed: 0, thrown: 0 };
-    const job = isParty ? a.job : this.models.copies(a.bnpcBase) ? this.ownerJob(a) : 0;
+    const job = isParty ? this.humanJob(a) : this.models.copies(a.bnpcBase) ? this.ownerJob(a) : 0;
     if (this.models.hasHuman(job)) {
       void this.models.human(job).then((model) => {
         if (!model) return;
