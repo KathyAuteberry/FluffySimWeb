@@ -10,6 +10,7 @@ import { iconUrl, markerIconUrl } from './gamedata';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { type ArenaParts, loadArenaFile } from './arenafile';
 import { activeLayerSets, hiddenWithoutSet, otherPhase, NEVER_SHOWN } from './arenas';
+import { poseLikeHavok } from './bones';
 import { SceneEffects, tethers } from './effects';
 import { ScreenPipeline } from './screenfx';
 import { softDepth } from './vfx';
@@ -45,6 +46,7 @@ class ActorAnimation {
   private action: THREE.AnimationAction | null = null;
 
   constructor(object: THREE.Object3D, private readonly clips: THREE.AnimationClip[]) {
+    poseLikeHavok(object, clips);
     this.mixer = new THREE.AnimationMixer(object);
     this.mixer.addEventListener('finished', () => {
       if (this.current === '_ded') return;
