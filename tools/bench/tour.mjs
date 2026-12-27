@@ -22,12 +22,28 @@ mkdirSync(out, { recursive: true });
 
 // Runs in the page, once a frame.
 function watch() {
-  const seen = window.__seen = new Map();
+  const seen = window.__seen = new Map(), gaps = window.__gaps = new Map();
+  // Orders from the sim that the page has no answer to.
+  const known = new Set([0x23, 0x2F, 0x22, 0x3F, 0x5FB, 0x19D, 0x197, 0x1F6, 0xB7, 0xDF]), { client } = window.__fsw, control = client.control.bind(client);
+  client.control = (actor, category, ...rest) => { if (!known.has(category)) note(`unanswered control 0x${category.toString(16)}`); control(actor, category, ...rest); };
   const note = (what) => { const t = window.__fsw.last.t, s = seen.get(what); if (s) { s.until = t; s.frames++; } else seen.set(what, { from: t, until: t, frames: 1 }); };
   window.__bench.watch = () => {
     const { last, view } = window.__fsw, { models, effects } = view;
     for (const e of last.events ?? []) note(`event: ${e}`);
     if (last.status !== 'Running') note(`status ${last.status}`);
+    // What the sim still shows and whose effect has nothing left on screen: the whole time, and the blank part.
+    const wanted = (key, path, effect) => {
+      const seen = effect.particles.some((p) => p.material.opacity > 0.03);
+      const g = gaps.get(key) ?? { path, from: last.t, blank: 0, longest: 0, at: 0 };
+      gaps.set(key, g);
+      if (last.t - (g.until ?? last.t) > 0.3) g.blank = 0;
+      g.until = last.t;
+      g.blank = seen ? 0 : g.blank || last.t;
+      if (!seen && last.t - g.blank > g.longest) { g.longest = last.t - g.blank; g.at = g.blank; }
+    };
+    for (const p of view.lastPlays?.values() ?? []) if (!p.settled && !p.seen) { p.seen = true; if (!view.playsOf(p).length) note(`no effects for map effect ${p.slot.toString(16)} ${p.timeline.toString(16)}|${p.state.toString(16)}, group ${view.mapEffectGroups.get(p.slot)}`); }
+    for (const [key, l] of effects.live) if (l.effect) wanted(key, l.path, l.effect);
+    for (const [group, held] of effects.groups?.running ?? []) for (const [sub, h] of held) if (h.effect && h.running) wanted(`${group}:${sub}`, h.path, h.effect);
     for (const a of last.actors ?? []) {
       const shown = view.actors.get(a.id);
       if (a.hidden || !shown?.root.visible) continue;
@@ -79,7 +95,7 @@ try {
     mkdirSync(dir, { recursive: true });
     for (const t of await run('Object.keys(__bench.shots)')) writeFileSync(join(dir, `${t.padStart(3, '0')}.png`), Buffer.from((await run(`__bench.shots[${t}]`)).split(',')[1], 'base64'));
     const seen = await run('[...__seen].map(([what, s]) => ({ what, ...s }))'), end = await run('({ t: __fsw.last.t, status: __fsw.last.status, memory: performance.memory?.usedJSHeapSize / 1e6 })');
-    report[id] = { ...end, loadedIn, seen, failed: [...failed], unlisted: [...asked].filter(unlisted(id)), asked: asked.size, errors: [...new Set(errors)] };
+    report[id] = { ...end, loadedIn, seen, gaps: await run('[...__gaps].map(([key, g]) => ({ key, ...g })).filter((g) => g.longest > 0.7 || (g.key.startsWith("lockon") && !g.blank))'), failed: [...failed], unlisted: [...asked].filter(unlisted(id)), asked: asked.size, errors: [...new Set(errors)] };
     writeFileSync(file, JSON.stringify(report, null, 1));
     console.log(`\n${id}: ${end.status} at ${end.t.toFixed(1)} s, loaded in ${loadedIn.toFixed(0)} s, ${end.memory?.toFixed(0)} MB of script memory`);
     for (const s of seen) if (!s.what.startsWith('status Succeeded')) console.log(`  ${s.from.toFixed(1)}–${s.until.toFixed(1)} s  ${s.what}`);

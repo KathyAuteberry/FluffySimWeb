@@ -25,6 +25,12 @@ and tethers drawn with a stand-in. It saves a picture every 5 s and a summary in
 files have to be extracted first (`Extract dump web/public/data/dump`, all fights in one run: the lists
 of actions, timelines and sounds are written anew each time).
 
+`tour.json` also keeps `gaps`: effects the sim still wants while nothing of them is on screen, with how long and
+from when. Most are finished flashes; compare the time with the scenario's own events.
+
+`keys.mjs --scenario "<fight>" --shots 14,20` plays a fight with W, A, S and D: it watches the autopilot's walk
+once and then walks it with autopilot off.
+
 `same.mjs --filter "<fight>" --seeds 1,7` plays the same runs with the sim in the page and in a worker
 and compares every snapshot of the two, its timings aside. The page runs the sim in a worker; the tools that
 step a clock of their own ask for it in the page (`?simpage`).
