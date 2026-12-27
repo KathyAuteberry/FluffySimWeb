@@ -43,7 +43,7 @@ export class SceneEffects {
 
   constructor(private readonly bodyHeight: (id: number) => number, private readonly skeleton: (id: number) => string | null,
     private readonly castFx: (id: number, action: number) => AnimFx[], private readonly modelScale: (id: number) => number,
-    private readonly bindPoint: (id: number, point: number, out: THREE.Vector3) => boolean, private readonly modelVfx: (id: number) => string | null) {
+    private readonly bindPoint: (id: number, point: number, out: THREE.Vector3) => boolean, private readonly modelVfx: (id: number, state?: number) => string | null) {
     void fetch(`${import.meta.env.BASE_URL}assets/eobj.json`)
       .then((r) => (r.ok && (r.headers.get('content-type') ?? '').includes('json') ? r.json() : {}))
       .then((j: Record<string, EventObjectEffects>) => { this.eobjEffects = new Map(Object.entries(j).map(([k, v]) => [Number(k), v])); })
@@ -78,7 +78,7 @@ export class SceneEffects {
     }
     for (const a of snap.actors ?? []) {
       if (a.hidden) continue;
-      const worn = this.visibility(a.id) > 0.5 ? this.modelVfx(a.id) : null;
+      const worn = this.visibility(a.id) > 0.5 ? this.modelVfx(a.id, client?.modelStates.get(a.id)) : null;
       if (worn) this.keep(`model:${a.id}`, worn, this.actorAnchor(a.id, 0));
       for (const path of a.avfx ?? []) this.keep(`avfx:${a.id}:${path}`, path, this.actorAnchor(a.id, 0));
       for (const s of a.statuses) for (const path of this.vfx.statusLoopPaths(s.id)) this.keep(`status:${a.id}:${s.id}:${path}`, path, this.actorAnchor(a.id, 0));

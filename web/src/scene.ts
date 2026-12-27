@@ -169,9 +169,9 @@ export class SceneView {
   }, (id) => {
     const b = this.lastActors.get(id)?.bnpcBase;
     return b ? this.models.scale(b) : 1;
-  }, (id, point, out) => this.bindPoint(id, point, out), (id) => {
+  }, (id, point, out) => this.bindPoint(id, point, out), (id, state) => {
     const b = this.lastActors.get(id)?.bnpcBase;
-    return b ? this.models.vfx(b) : null;
+    return b ? this.models.vfx(b, state) : null;
   });
   private marks: Waymark[] = [];
   private arena: THREE.Object3D | null = null;

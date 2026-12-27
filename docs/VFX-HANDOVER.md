@@ -279,8 +279,9 @@ combine flags `TCCT`/`TCAT`, `Data`) reads `web/public/assets/vfx/**/<name>.json
 - Next, by size of the gap: the Maelstrom's darkness; the stack beam's white core; the ice storms; the clock
   tether's brightness.
 - Joyless Dragonsong has no extracted effect.
-- The dragon heads' variant names an effect (`m0253` `vm0002`) that draws a dark bubble round each head; the
-  recording shows none, so `models.ts` leaves it out (UNVERIFIED why the game does).
+- A variant's effect on a body with a surface (`m0253` `vm0002`, a dark bubble round the dragon heads; `m0295`
+  `vm0001`, a growing white ball over Chaos) shows in ModelStates 21 to 23 only, those whose BNpcState rows carry
+  the sheet's last flag (UNVERIFIED reading, agrees with recordings). A variant without a surface always shows its own.
 - `TCCT` 1 read as "add to the colour" for models raised the error against the recording from 27.8 to 29.7 over
   five moments; it stays a plain multiplication.
 
