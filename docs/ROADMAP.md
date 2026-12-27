@@ -34,8 +34,9 @@ The other fights: [FIGHTS.md](FIGHTS.md).
   vertices' opacity; bg.shpk's emissive colour is drawn only through a mask (without one the CT
   floor came out teal). P4 has a teal fill instead. Tuned by eye against retail
   screenshots: the CT floor's colour between the lines now measures within a few levels of
-  retail. Point lights aren't used, and the per-weather environment (`genv_n4gw.envb`, partly
-  decoded) isn't read. The rings, clock faces and debris that shared groups
+  retail. Point lights aren't used. The per-weather environment (`genv_*.envb`, `tools/Extract/Env.cs`)
+  gives sun, ambient light, fog and the sky's picture (`weather.json`, `web/src/sky.ts`); its clouds,
+  bloom and particles aren't read, and the strengths are matched by eye to pictures of FRU and DMU. The rings, clock faces and debris that shared groups
   keep turning or floating do so (`motions.json`). Scenery reaches 130 m
   from the arena centre. Layout effects are exported and play while their layer or map-effect
   group shows; the ones CT's layer holds are short bursts, likely started by the layout's own

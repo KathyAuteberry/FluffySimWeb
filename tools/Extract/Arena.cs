@@ -82,8 +82,12 @@ static class Arena
             }
             if (mesh is { } m) { glb.Node($"{p.Layer}|{Path.GetFileNameWithoutExtension(p.Mdl)}|{p.Group}|{p.Sub}{(p.Motions is { } moves ? "|" + string.Join('_', moves) : "")}", m, p.World); n++; }
         }
-        // Which objects each weather shows.
-        File.WriteAllText(Path.Combine(dir, "weather.json"), System.Text.Json.JsonSerializer.Serialize(new { weathers, shown = weathered }, new System.Text.Json.JsonSerializerOptions { PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase }));
+        // What the weather shows, and how it lights the arena.
+        var looks = Env.Looks(game, $"bg/{bg}.lvb");
+        foreach (var sky in looks.Values.Select(l => l.Sky).Where(s => s != 0).Distinct())
+            if (game.GetFile<TexFile>($"bgcommon/nature/sky/texture/sky_{sky:D3}.tex") is { } picture)
+                File.WriteAllBytes(Path.Combine(dir, $"sky-{sky}.png"), Png.FromBgra(picture.ImageData, picture.Header.Width, picture.Header.Height));
+        File.WriteAllText(Path.Combine(dir, "weather.json"), System.Text.Json.JsonSerializer.Serialize(new { weathers, shown = weathered, looks }, new System.Text.Json.JsonSerializerOptions { PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase }));
         // The endless motions of its pieces: a model's fifth name field lists its own, innermost first.
         File.WriteAllText(Path.Combine(dir, "motions.json"), System.Text.Json.JsonSerializer.Serialize(motions, new System.Text.Json.JsonSerializerOptions { PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase }));
         // Scenery effects (crystals, spinning blades, glows) placed like the models, under the same

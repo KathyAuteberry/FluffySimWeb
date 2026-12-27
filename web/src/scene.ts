@@ -10,6 +10,7 @@ import { iconUrl, markerIconUrl } from './gamedata';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { type ArenaParts, loadArenaFile } from './arenafile';
 import { otherPhase, phaseWeathers, NEVER_SHOWN } from './arenas';
+import { Sky, type WeatherLook } from './sky';
 import { SceneEffects, tethers } from './effects';
 import { ScreenPipeline } from './screenfx';
 import { softDepth } from './vfx';
@@ -125,17 +126,22 @@ class ActorAnimation {
 // Metres a second: a sprint is under 8.
 const THROWN = [10, 90];
 
-// The light an arena has besides its spotlights. UNVERIFIED: the game takes it from the weather's
-// environment set, which is not read. Futures Rewritten's P4 is read off one recording; P2's only
-// keeps the ice outside its one spotlight from being black.
+// The light an arena has besides its spotlights, where its weather's is not known. Futures Rewritten's P4 is read
+// off one recording.
 interface Fill { sky: number; ground: number; strength: number }
 const FILL: Fill = { sky: 0xbfd4ff, ground: 0x202030, strength: 0.16 };
 // For an arena whose layout has no spotlight on the floor.
 const UNLIT_FILL: Fill = { sky: 0xffffff, ground: 0x606070, strength: 1.2 };
 const FILLS: Record<string, Fill> = {
-  '1238 P2': { sky: 0xbfd4ff, ground: 0x202030, strength: 1 },
   '1238 P4': { sky: 0x1878d8, ground: 0x1878d8, strength: 1.6 },
 };
+
+const PLAIN_SUN = 0.18, NIGHT = 0x0d1020;
+// UNVERIFIED: how strong a weather's sun and ambient light are here, how much of the sky's upper colour, in linear
+// light, each step of its mist takes, and how far away that begins and is full. Matched to pictures of Futures Rewritten and Dancing Mad.
+const SUN = 1.9, AMBIENT = 0.8, MIST_SKY = 0.35, MIST = [40, 500];
+// A colour written past the shaders' encoding, given as the display value it should show as.
+const shownAs = (hex: number): THREE.Color => new THREE.Color().setHex(hex, THREE.LinearSRGBColorSpace);
 
 type MapPlay = PacketClient['mapPlays'][number];
 interface Judged { key: string; pieces: { o: THREE.Object3D; switched: boolean; shown: boolean }[] }
@@ -143,8 +149,9 @@ interface ArenaState { phase: string | undefined; weather: number; layers: Map<n
 
 interface KeyedView { key: string; group: THREE.Group; }
 
-// What tools/Extract/Env.cs reads: the weathers a territory knows, and those that show each object some weather hides.
-interface ArenaWeather { weathers: number[]; shown: Record<string, number[]> }
+// What tools/Extract/Env.cs reads: the weathers a territory knows, those that show each object some weather hides,
+// and how each lights the arena.
+interface ArenaWeather { weathers: number[]; shown: Record<string, number[]>; looks: Record<string, WeatherLook> }
 
 // Draws a Snapshot. Everything here is a view: no sim state lives in the scene.
 export class SceneView {
@@ -154,6 +161,9 @@ export class SceneView {
   // lights reach every object and FFXIV lights characters apart from the background.
   private readonly arenaScene = new THREE.Scene();
   // UNVERIFIED: a faint fill so the arena outside its spotlights is not black.
+  private readonly arenaSun = new THREE.DirectionalLight(0xffffff, PLAIN_SUN);
+  private readonly haze = new THREE.Fog(0, 60, 160);
+  private readonly sky = new Sky();
   private readonly arenaFill = new THREE.HemisphereLight(0xbfd4ff, 0x202030, 0.16);
   private readonly cameraLight = new THREE.DirectionalLight(0xffffff, 1.5);
   readonly camera = new THREE.PerspectiveCamera(50, 1, 0.1, 2000);
@@ -189,13 +199,12 @@ export class SceneView {
     this.renderer = new THREE.WebGLRenderer({ canvas });
     this.renderer.setPixelRatio(window.devicePixelRatio);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    // Written past the shaders' encoding, so given as the display value it should show as.
-    const night = new THREE.Color().setHex(0x0d1020, THREE.LinearSRGBColorSpace);
+    const night = shownAs(NIGHT);
     this.arenaScene.background = night;
-    this.scene.fog = this.arenaScene.fog = new THREE.Fog(night, 60, 160);
-    const arenaSun = new THREE.DirectionalLight(0xffffff, 0.18);
-    arenaSun.position.set(30, 60, 20);
-    this.arenaScene.add(this.arenaFill, arenaSun);
+    this.scene.fog = this.arenaScene.fog = this.haze;
+    this.arenaSun.position.set(30, 60, 20);
+    this.sky.mesh.visible = false;
+    this.arenaScene.add(this.arenaFill, this.arenaSun, this.sky.mesh);
     // Nothing in the arena moves: its thousands of nodes are placed once, when it loads.
     this.arenaScene.matrixWorldAutoUpdate = false;
     this.arenaScene.updateMatrixWorld(true);
@@ -591,9 +600,30 @@ export class SceneView {
       this.judged = { key, pieces };
       for (const { o, shown } of pieces) o.visible = shown;
     } else for (const { o, switched, shown } of this.judged.pieces) o.visible = switched ? this.showsPiece(o, state, slots) ?? true : shown;
-    const { phase, weather } = this.shownState, lit = !!this.weather?.weathers.includes(weather) || this.dimLights() >= FLOOR_LIGHT / 4;
-    const fill = FILLS[`${this.arenaTerritory} ${phase}`] ?? (lit ? FILL : UNLIT_FILL);
+    this.lightArena();
+  }
+
+  private lightArena(): void {
+    const { phase, weather } = this.shownState, look = this.weather?.looks[weather], own = FILLS[`${this.arenaTerritory} ${phase}`];
+    const lit = !!look || this.dimLights() >= FLOOR_LIGHT / 4, fill = own ?? (lit ? FILL : UNLIT_FILL);
     this.arenaFill.color.setHex(fill.sky); this.arenaFill.groundColor.setHex(fill.ground); this.arenaFill.intensity = fill.strength;
+    this.arenaSun.color.setHex(0xffffff); this.arenaSun.intensity = PLAIN_SUN;
+    this.sky.mesh.visible = !!look;
+    if (!look) { this.haze.color.copy(shownAs(NIGHT)); this.haze.near = 60; this.haze.far = 160; return; }
+    if (!own) {
+      const [above, , below] = look.ambient;
+      this.arenaFill.color.setRGB(above[0] / 255, above[1] / 255, above[2] / 255, THREE.SRGBColorSpace);
+      this.arenaFill.groundColor.setRGB(below[0] / 255, below[1] / 255, below[2] / 255, THREE.SRGBColorSpace);
+      this.arenaFill.intensity = AMBIENT * above[3];
+      this.arenaSun.color.setRGB(look.sun[0] / 255, look.sun[1] / 255, look.sun[2] / 255, THREE.SRGBColorSpace);
+      this.arenaSun.intensity = SUN * look.sun[3];
+    }
+    const mist = look.mist * MIST_SKY, high = new THREE.Color().setRGB(...look.skyHigh.slice(0, 3).map((c) => c / 255) as [number, number, number], THREE.SRGBColorSpace).toArray();
+    this.haze.color.setRGB(...[0, 1, 2].map((i) => Math.min(1, look.fog[i] / 255 + mist * high[i])) as [number, number, number], THREE.LinearSRGBColorSpace);
+    this.haze.near = look.fogNear;
+    this.haze.far = look.fogNear + (look.fogFar - look.fogNear) / Math.max(0.001, look.fogMost);
+    if (mist) { this.haze.near = MIST[0]; this.haze.far = MIST[1]; }
+    this.sky.show(look.sky ? `${import.meta.env.BASE_URL}assets/territory/${this.arenaTerritory}/sky-${look.sky}.png` : null, this.haze.color, look.fogOnSky * Math.min(1, look.fogMost), mist ? 1 : 0);
   }
 
   // Where nobody knows which layers belong to a phase, the lights of every phase shine at once (46 in
