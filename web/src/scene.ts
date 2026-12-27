@@ -1199,7 +1199,10 @@ function drawLayers(material: THREE.MeshStandardMaterial, data: { diffuse?: numb
   const second = material.aoMap ?? material.map!, scale = data.uvScale ?? [1, 1, 1, 1];
   if (material.aoMap) { second.colorSpace = THREE.SRGBColorSpace; second.anisotropy = 8; material.aoMap = null; }
   const tint = [new THREE.Color(...rgb(data.diffuse ?? [1])), new THREE.Color(...rgb(data.multiDiffuse ?? data.diffuse ?? [1]))];
-  const glow = [data.emissive ?? [0], data.multiEmissive ?? data.emissive ?? [0]].map((g) => new THREE.Vector3(...rgb(g)).multiplyScalar(LAYER_GLOW));
+  // UNVERIFIED: black in the second layer means "as the first". Taken as no glow, it left the floor of Crystallize Time
+  // a third less green than the recording.
+  const own = Math.max(...data.multiEmissive ?? [0]) > 0 ? data.multiEmissive : data.emissive;
+  const glow = [data.emissive ?? [0], own ?? [0]].map((g) => new THREE.Vector3(...rgb(g)).multiplyScalar(LAYER_GLOW));
   const uniforms = { second: { value: second }, layerGlow: { value: glow }, layerScale: { value: new THREE.Vector4(...scale) }, layerTint: { value: tint } };
   material.userData.layerUniforms = uniforms;
   material.onBeforeCompile = (shader) => {
