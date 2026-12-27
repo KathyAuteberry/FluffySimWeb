@@ -28,6 +28,7 @@ export interface Actor {
   player: boolean;
   role?: string;
   job: number;
+  pace?: number; // Another player's speed as they report it; the figure here only follows their poses.
   x: number; y: number; z: number;
   rot: number;
   hidden: boolean;

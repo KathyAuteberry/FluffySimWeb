@@ -177,6 +177,7 @@ export class SceneView {
   private arena: THREE.Object3D | null = null;
   private scenery: THREE.Object3D[] = [];
   private readonly clock = new THREE.Clock();
+  private simClock = 0;
   private readonly screen = new ScreenPipeline();
   private readonly quake = new THREE.Vector3();
   private arenaKey = '';
@@ -685,6 +686,10 @@ export class SceneView {
     this.moveArena();
     const live = new Set<number>();
     const dt = Math.min(this.clock.getDelta(), 0.1) * (snap.paused ? 0 : snap.speed ?? 1);
+    // What the sim itself played since the last look: the page's own frame is another length whenever the
+    // fight changes speed or its snapshots come late, and a run then measured as a throw.
+    const played = Math.max(0, snap.clock - this.simClock);
+    this.simClock = snap.clock;
     scrollMasks(dt);
     tintSkies(client?.weather.id === PULSING_WEATHER ? client.clock - client.weather.since : null);
     this.party = (snap.actors ?? []).filter((a) => a.role || a.player);
@@ -698,13 +703,13 @@ export class SceneView {
       if (!view) { view = this.createActor(a); this.actors.set(a.id, view); }
       view.root.visible = !a.hidden && this.effects.visibility(a.id) > 0.5 && (a.targetable || !this.models.nameless(a.bnpcBase));
       const moved = Math.hypot(a.x - view.root.position.x, a.z - view.root.position.z);
-      view.speed = dt > 0 ? view.speed * 0.7 + (moved / dt) * 0.3 : view.speed;
+      view.speed = played > 0 ? view.speed * 0.7 + (moved / played) * 0.3 : view.speed;
       // Faster than anyone runs but no teleport, for more than a moment: something pushes them.
-      const thrown = dt > 0 && moved / dt > THROWN[0] && moved / dt < THROWN[1];
+      const pace = a.pace ?? (played > 0 ? moved / played : 0), thrown = pace > THROWN[0] && pace < THROWN[1];
       // UNVERIFIED: on ice a character slides as it stands.
       const slid = client?.slides.get(a.id), sliding = slid !== undefined && client!.clock - slid < 2;
-      view.thrown = thrown && !sliding ? view.thrown + dt : 0;
-      if (dt > 0 && !a.bnpcBase) view.anim?.push(view.thrown > 0.04);
+      if (played > 0) view.thrown = thrown && !sliding ? view.thrown + played : 0;
+      if (played > 0 && !a.bnpcBase) view.anim?.push(view.thrown > 0.04);
       view.root.position.set(a.x, a.y, a.z);
       view.root.rotation.y = a.rot;
       (view.body.material as THREE.MeshStandardMaterial).opacity = a.hp > 0 || !a.role ? 1 : 0.35;

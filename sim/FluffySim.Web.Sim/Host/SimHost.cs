@@ -422,7 +422,12 @@ public static partial class SimHost
             w.WriteNumber("id", a.EntityId);
             w.WriteString("name", a.Name);
             w.WriteBoolean("player", slot < 0);
-            if (roles.TryGetValue(a.EntityId, out var role)) w.WriteString("role", role.ToString());
+            if (roles.TryGetValue(a.EntityId, out var role))
+            {
+                w.WriteString("role", role.ToString());
+                if (multiplayer is { InSession: true } mp && mp.Session.ClaimedBy.ContainsKey(role) && world.Party.Get(role) is SimNetworkPuppet remote)
+                    w.WriteNumber("pace", remote.PoseVelocity.Length());
+            }
             w.WriteNumber("job", a.ClassJob);
             w.WriteNumber("x", a.Position.X);
             w.WriteNumber("y", a.Position.Y);
