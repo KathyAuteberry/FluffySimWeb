@@ -503,6 +503,7 @@ public static partial class SimHost
                 w.WriteNumber("param", s.Param);
                 w.WriteNumber("remaining", s.RemainingTime <= 0 ? 0 : Math.Max(0, entry.Remaining - (clock - entry.SeenAt)));
                 w.WriteNumber("source", key.Source);
+                if (row is { ParamEffect: AttachedVfx.LoopByParam } && s.Param != 0) w.WriteNumber("loop", s.Param);
                 w.WriteEndObject();
             }
             w.WriteEndArray();

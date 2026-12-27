@@ -230,6 +230,9 @@ public static class Program
         if (type.GetProperty("StatusId") is { } status && (type.GetProperty("StatusParam") ?? type.GetProperty("Param")) is { } param
             && Natives.Data.Status(Convert.ToUInt16(status.GetValue(value))) is { Transfiguration: true } && Convert.ToUInt32(param.GetValue(value)) is var form and not 0)
             assets.Add("transformation", form);
+        if (type.GetProperty("StatusId") is { } looping && (type.GetProperty("StatusParam") ?? type.GetProperty("Param")) is { } row
+            && Natives.Data.Status(Convert.ToUInt16(looping.GetValue(value))) is { ParamEffect: AttachedVfx.LoopByParam } && Convert.ToUInt32(row.GetValue(value)) is var loop and not 0)
+            assets.Add("statusLoop", loop);
         foreach (var p in type.GetProperties(BindingFlags.Public | BindingFlags.Instance))
         {
             if (p.GetIndexParameters().Length > 0) continue;

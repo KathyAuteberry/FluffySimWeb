@@ -22,6 +22,7 @@ export interface Status {
   param: number;
   remaining: number;
   source: number;
+  loop?: number; // The StatusLoopVFX row its parameter picks.
 }
 
 export interface Actor {

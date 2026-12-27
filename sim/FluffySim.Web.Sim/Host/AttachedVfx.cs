@@ -9,6 +9,9 @@ namespace FluffySim.Web.Host;
 // sim character; of the rest it keeps nothing, and only the fake client's list of all attached paths names them.
 public static class AttachedVfx
 {
+    // The Status sheet's ParamEffect of a status whose param names its looping effect.
+    public const byte LoopByParam = 28;
+
     private static readonly FieldInfo Owned = typeof(SimCharacter).GetField("ownedVfx", BindingFlags.NonPublic | BindingFlags.Instance)
         ?? throw new MissingFieldException(nameof(SimCharacter), "ownedVfx");
 

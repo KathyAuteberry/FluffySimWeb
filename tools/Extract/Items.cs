@@ -40,6 +40,7 @@ static class Items
             case "tables":
                 Vfx.WriteIndex(game, opts, recipe.Absent);
                 EObjs.Run(game, opts, recipe.EObjs);
+                StatusLoops.Run(game, opts);
                 Tmb.Run(game, opts, recipe.Actions, recipe.Timelines, recipe.Bnpcs.Keys.Select(b => Bnpc.SkeletonOf(game, b)).OfType<string>().Distinct());
                 uses.Clear();
                 break;
@@ -223,6 +224,7 @@ static class FromDump
             foreach (var id in Ids(assets, "bgm")) roots.Add($"bgm/{id}");
             if (assets.TryGetProperty("vfx", out var paths)) roots.UnionWith(paths.EnumerateArray().Select(p => Vfx.Named(game, p.GetString()!)));
             roots.UnionWith(Vfx.Resolve(game, Ids(assets, "tether"), Ids(assets, "lockon"), Ids(assets, "groundVfx"), Ids(assets, "status"), Ids(assets, "action")));
+            roots.UnionWith(StatusLoops.Effects(game, Ids(assets, "statusLoop")));
             roots.UnionWith(EObjs.Effects(game, Ids(assets, "eobj")));
             roots.UnionWith(Tmb.Starts(game, Ids(assets, "action").Concat(Human.Buttons), Ids(assets, "actionTimeline"), skeletons));
             actions.UnionWith(Ids(assets, "action"));

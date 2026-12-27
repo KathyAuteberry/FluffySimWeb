@@ -4,7 +4,7 @@ import type { VfxSystem } from './vfx';
 
 interface Assets {
   action?: number[]; actionTimeline?: number[]; bnpcBase?: number[]; transformation?: number[]; classJob?: number[]; eobj?: number[]; groundVfx?: number[]; lockon?: number[];
-  status?: number[]; tether?: number[]; vfx?: string[];
+  status?: number[]; statusLoop?: number[]; tether?: number[]; vfx?: string[];
 }
 
 const DUMP = `${import.meta.env.BASE_URL}data/dump/`;
@@ -60,6 +60,10 @@ export class Warmer {
       for (const id of assets.eobj) for (const e of placed[id]?.effects ?? []) add(e.path);
     }
     for (const id of assets.status ?? []) this.vfx.statusLoopPaths(id).forEach(add);
+    if (assets.statusLoop?.length) {
+      const loops = await (await fetch(`${import.meta.env.BASE_URL}assets/vfx/loops.json`)).json().catch(() => ({})) as Record<string, string[]>;
+      for (const row of assets.statusLoop) loops[row]?.forEach(add);
+    }
     for (const id of assets.actionTimeline ?? [])
       for (const skeleton of skeletons) for (const e of this.vfx.timeline(this.vfx.playedKey(id), skeleton)) add(e.path);
     for (const id of assets.action ?? []) {

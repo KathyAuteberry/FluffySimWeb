@@ -40,10 +40,16 @@ export class SceneEffects {
   private eobjEffects = new Map<number, EventObjectEffects>();
   readonly groups = new EffectGroups(this.vfx);
   private objects = new Set<number>();
+  // StatusLoopVFX row → its effects.
+  private loops: Record<string, string[]> = {};
 
   constructor(private readonly bodyHeight: (id: number) => number, private readonly skeleton: (id: number) => string | null,
     private readonly castFx: (id: number, action: number) => AnimFx[], private readonly modelScale: (id: number) => number,
     private readonly bindPoint: (id: number, point: number, out: THREE.Vector3) => boolean, private readonly modelVfx: (id: number) => string | null) {
+    void fetch(`${import.meta.env.BASE_URL}assets/vfx/loops.json`)
+      .then((r) => (r.ok && (r.headers.get('content-type') ?? '').includes('json') ? r.json() : {}))
+      .then((j: Record<string, string[]>) => { this.loops = j; })
+      .catch(() => {});
     void fetch(`${import.meta.env.BASE_URL}assets/eobj.json`)
       .then((r) => (r.ok && (r.headers.get('content-type') ?? '').includes('json') ? r.json() : {}))
       .then((j: Record<string, EventObjectEffects>) => { this.eobjEffects = new Map(Object.entries(j).map(([k, v]) => [Number(k), v])); })
@@ -61,6 +67,8 @@ export class SceneEffects {
     for (const k of f.fades) if (frame >= k.time) shown = k.from + (k.to - k.from) * Math.min(1, (frame - k.time) / Math.max(1, k.frames));
     return shown;
   }
+
+  statusLoops(row: number): string[] { return this.loops[row] ?? []; }
 
   // Also while it loads: a stand-in must not flash for the first frame.
   has(key: string): boolean { const l = this.live.get(key); return !!l && !l.failed; }
@@ -81,7 +89,7 @@ export class SceneEffects {
       const worn = this.visibility(a.id) > 0.5 ? this.modelVfx(a.id) : null;
       if (worn) this.keep(`model:${a.id}`, worn, this.actorAnchor(a.id));
       for (const path of a.avfx ?? []) this.keep(`avfx:${a.id}:${path}`, path, this.actorAnchor(a.id));
-      for (const s of a.statuses) for (const path of this.vfx.statusLoopPaths(s.id)) this.keep(`status:${a.id}:${s.id}:${path}`, path, this.actorAnchor(a.id));
+      for (const s of a.statuses) for (const path of s.loop ? this.statusLoops(s.loop) : this.vfx.statusLoopPaths(s.id)) this.keep(`status:${a.id}:${s.id}:${path}`, path, this.actorAnchor(a.id));
     }
     for (const [key, l] of client?.lockons ?? []) {
       const a = this.actors.get(l.actor), path = l.path ?? this.vfx.lockonPath(l.id!), marked = this.live.get(key)?.effect;

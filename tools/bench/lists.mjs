@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const own = /^\/assets\/(bnpc\/\d+\.glb|humans\/job_\d+\.glb|bgm\/.+\.ogg|territory\/.+|sounds\/.+\.(wav|ogg)|(vfx|bg|bgcommon|chara)\/.+\.(json|png))$/;
-const shared = /^\/assets\/vfx\/(index|actions|tmb|played|sounds)\.json$/;
+const shared = /^\/assets\/vfx\/(index|actions|tmb|played|sounds|loops)\.json$/;
 
 // (scenario id) → (path) → the page asked for something the list leaves out.
 export function lists(web) {
