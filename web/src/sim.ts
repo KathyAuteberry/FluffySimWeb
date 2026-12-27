@@ -1,6 +1,7 @@
 import { PacketClient } from './client';
 import { omenPath } from './effects';
 import { startRuntime, type HostExports, type SimReply, type SimRequest } from './sim-host';
+import type { Button } from './hotbar';
 import type { CatalogEntry, Snapshot } from './types';
 
 // The sheets DataminingGameData reads; tools/Extract writes them from the game install.
@@ -61,18 +62,21 @@ export abstract class Sim {
 
   async catalog(): Promise<CatalogEntry[]> { return JSON.parse(await this.call('Catalog')); }
 
-  start(id: string, strat: number, seed: number, role: number, bot: boolean): Soon<string> {
-    return this.call('Start', id, strat, seed, role, bot);
+  start(id: string, strat: number, seed: number, role: number, job: number, bot: boolean): Soon<string> {
+    return this.call('Start', id, strat, seed, role, job, bot);
   }
 
   stop(): void { void this.call('Stop'); }
   setPaused(paused: boolean): void { void this.call('SetPaused', paused); }
   setBotControl(enabled: boolean): void { void this.call('SetBotControl', enabled); }
-  useAction(kind: string): Soon<string> { return this.call('UseAction', kind); }
+  // What happened, or '' when the sim took no notice.
+  useAction(action: number, target: number): Soon<string> { return this.call('UseAction', action, target); }
+  async hotbar(scenario: string, job: number): Promise<Button[]> { return JSON.parse(await this.call('Hotbar', scenario, job)); }
+  setTankMitigation(required: boolean): void { void this.call('SetTankMitigation', required); }
   mpHost(relayUrl: string, name: string): Soon<string> { return this.call('MpHost', relayUrl, name); }
   mpJoin(relayUrl: string, code: string, name: string): Soon<string> { return this.call('MpJoin', relayUrl, code, name); }
   mpLeave(): void { void this.call('MpLeave'); }
-  mpClaim(role: number): void { void this.call('MpClaim', role); }
+  mpClaim(role: number, job: number): void { void this.call('MpClaim', role, job); }
 
   // Plays a scenario unseen from start to end. The runtime prepares each piece of code the first time
   // it runs, which in the middle of a fight held frames up by as much as 0.2 s. Returns the effects and
@@ -83,7 +87,7 @@ export abstract class Sim {
     const effects = new Set<string>(), client = new PacketClient();
     let layout = '';
     try {
-      if (await this.call('Start', id, strat, 1, role, true)) return effects;
+      if (await this.call('Start', id, strat, 1, role, 0, true)) return effects;
       for (let n = 0; n < 6000; n++) {
         const json: string = await this.call('Frame', REHEARSAL_STEP, 0, 0, NaN);
         for (const [path] of json.matchAll(/\w[\w/]*\.avfx/g)) effects.add(path);
@@ -175,11 +179,11 @@ class WorkerSim extends Sim {
   }
 
   // What the run before still had to say must not reach the new one.
-  start(id: string, strat: number, seed: number, role: number, bot: boolean): Promise<string> {
+  start(id: string, strat: number, seed: number, role: number, job: number, bot: boolean): Promise<string> {
     this.arrived = [];
     this.asked = this.owed = 0;
     this.latest = null;
-    return super.start(id, strat, seed, role, bot) as Promise<string>;
+    return super.start(id, strat, seed, role, job, bot) as Promise<string>;
   }
 
   mpState(): MpState {

@@ -18,6 +18,16 @@ export class Hud {
   private selfHtml = '';
   private readonly talkEl = document.getElementById('talk')!;
 
+  target: number | null = null;
+
+  // A press on a party member picks them.
+  onPick(pick: (id: number) => void): void {
+    this.party.addEventListener('pointerdown', (e) => {
+      const id = (e.target as HTMLElement).closest<HTMLElement>('[data-id]')?.dataset.id;
+      if (id && e.button === 0) pick(Number(id));
+    });
+  }
+
   update(snap: Snapshot, client?: PacketClient): void {
     const talk = client?.talk?.text ?? '';
     if (this.talkEl.textContent !== talk) { this.talkEl.textContent = talk; this.talkEl.style.display = talk ? '' : 'none'; }
@@ -51,7 +61,7 @@ export class Hud {
     const members = actors.filter((a) => a.role).sort((a, b) => ROLES.indexOf(a.role as never) - ROLES.indexOf(b.role as never));
     const html = members.map((a) => {
       const pct = a.maxHp > 0 ? (100 * a.hp) / a.maxHp : 0;
-      return `<div class="member ${a.player ? 'me' : ''} ${a.hp === 0 ? 'dead' : ''} role-${roleClass(a.role!)}">
+      return `<div data-id="${a.id}" class="member ${a.id === this.target ? 'targeted' : ''} ${a.player ? 'me' : ''} ${a.hp === 0 ? 'dead' : ''} role-${roleClass(a.role!)}">
         <span class="role">${ROLE_SHORT[a.role!] ?? a.role}</span>
         <div class="bars"><div class="hp"><div style="width:${pct}%"></div></div>
         ${a.cast ? `<div class="mini-cast"><div style="width:${(100 * a.cast.current) / Math.max(0.01, a.cast.total)}%"></div><span>${esc(a.cast.name)}</span></div>` : ''}</div>

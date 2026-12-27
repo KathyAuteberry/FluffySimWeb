@@ -40,10 +40,10 @@ public static partial class SimHost
 
     // A real player's job always fits their seat, and the others read the job from their hello.
     [JSExport]
-    public static void MpClaim(int role)
+    public static void MpClaim(int role, int job)
     {
         if (multiplayer is not { InSession: true }) return;
-        fake!.BattleCharas.Player.ClassJob = PartyPresets.Standard[role].ClassJob;
+        fake!.BattleCharas.Player.ClassJob = JobFor(role, job);
         multiplayer.ClaimRole((PartyRole)role);
     }
 

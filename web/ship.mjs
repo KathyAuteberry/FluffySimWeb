@@ -79,7 +79,7 @@ function copyNeeds(publicDir, dist) {
 export function extractorSource() {
   const dir = resolve(import.meta.dirname, "../tools/Extract"), hash = createHash("sha256");
   const files = readdirSync(dir).filter((f) => f.endsWith(".cs") && f !== "Program.cs").map((f) => [f, join(dir, f)]);
-  files.push(["ScdOgg.cs", resolve(dir, "../../../FluffySim/AnoMech/Core/Game/ScdOgg.cs")]);
+  files.push(["ScdOgg.cs", resolve(dir, "../../../FluffySim/AnoMech/Core/Game/ScdOgg.cs")], ["HotbarActions.cs", resolve(dir, "../../sim/FluffySim.Web.Sim/Host/HotbarActions.cs")]);
   for (const [, file] of files.sort((a, b) => (a[0] < b[0] ? -1 : 1))) hash.update(readFileSync(file));
   return hash.digest("hex").slice(0, 8);
 }

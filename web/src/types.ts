@@ -83,6 +83,10 @@ export interface Snapshot {
   events: string[];
   acted?: [actor: number, action: number][];
   packets?: Packet[];
+  // The player's buttons: the party's limit break bars, cooldowns as [action, seconds left], and their own cast.
+  limitBreak?: number;
+  recasts?: [action: number, left: number][];
+  casting?: { name: string; current: number; total: number };
 }
 
 // FluffySim's multiplayer GamePacket, discriminated by k (see AnoMech.Multiplayer.GamePackets).

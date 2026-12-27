@@ -5,16 +5,18 @@ export interface HostExports {
   AddSheet(name: string, csv: string): void;
   Boot(): void;
   Catalog(): string;
-  Start(id: string, strat: number, seed: number, role: number, botControlsPlayer: boolean): string;
+  Start(id: string, strat: number, seed: number, role: number, job: number, botControlsPlayer: boolean): string;
   Stop(): void;
   SetPaused(paused: boolean): void;
   SetBotControl(enabled: boolean): void;
-  UseAction(kind: string): string;
+  UseAction(action: number, target: number): string;
+  Hotbar(scenarioId: string, job: number): string;
+  SetTankMitigation(required: boolean): void;
   Frame(dt: number, moveX: number, moveZ: number, facing: number): string;
   MpHost(relayUrl: string, name: string): string;
   MpJoin(relayUrl: string, code: string, name: string): string;
   MpLeave(): void;
-  MpClaim(role: number): void;
+  MpClaim(role: number, job: number): void;
   MpState(): string;
   SetVerbose(verbose: boolean): void;
 }

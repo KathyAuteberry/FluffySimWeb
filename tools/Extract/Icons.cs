@@ -30,6 +30,11 @@ static class Icons
             markers[m.RowId] = new { icon = m.Icon, name = m.Name.ToString() };
         }
         File.WriteAllText(Path.Combine(dir, "markers.json"), JsonSerializer.Serialize(markers));
+        // The hotbar's buttons.
+        var actions = new SortedDictionary<uint, uint>();
+        foreach (var id in FluffySim.Web.Host.HotbarActions.AllIds) // an attack has the blank icon
+            if (game.GetExcelSheet<Lumina.Excel.Sheets.Action>()!.GetRowOrDefault(id) is { Icon: not (0 or 405) } action) wanted.Add(actions[id] = action.Icon);
+        File.WriteAllText(Path.Combine(dir, "actions.json"), JsonSerializer.Serialize(actions));
         var written = 0;
         foreach (var icon in wanted)
         {

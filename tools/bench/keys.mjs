@@ -1,6 +1,7 @@
-// node tools/bench/keys.mjs --scenario <id> [--web dir] [--seed 3] [--role 0] [--shots 14,20] [--out dir]
+// node tools/bench/keys.mjs --scenario <id> [--web dir] [--seed 3] [--role 0] [--job 32] [--press 27.5:Digit1,40:Shift+KeyE] [--shots 14,20] [--out dir]
 // Plays a fight with key presses: watches the autopilot's walk once, then walks it again with autopilot
 // off, holding W, A, S and D as a player would from their own camera. --stay stands still instead.
+// --press presses more keys at those seconds: the hotbar's, by where they sit on the board.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -11,12 +12,13 @@ const args = options(), web = resolve(String(args.web ?? join(dirname(fileURLToP
 const id = String(args.scenario), seed = Number(args.seed ?? 3), out = resolve(String(args.out ?? join(tmpdir(), 'fluffysim-keys')));
 const shots = String(args.shots ?? '').split(',').filter(Boolean).map(Number), [width, height] = String(args.size ?? '960x540').split('x').map(Number);
 mkdirSync(out, { recursive: true });
+const buttons = String(args.press ?? '').split(',').filter(Boolean).map((p) => { const [t, key] = p.split(':'); return { t: Number(t), key }; });
 const errors = [];
 const { run, send, close, origin } = await launch({ web, out, width, height, browser: args.browser, heard: (m, p) => { if (m === 'Runtime.exceptionThrown') errors.push(p.exceptionDetails.exception?.description ?? p.exceptionDetails.text); } });
 const TICK = 6, CODES = { KeyW: 87, KeyA: 65, KeyS: 83, KeyD: 68 };
-const step = `(async () => { const events = []; for (let i = 0; i < ${TICK}; i++) { __bench.step(1 / 60); events.push(...(__fsw.last?.events ?? [])); await new Promise((r) => setTimeout(r)); } const { last } = __fsw, me = last.actors?.find((a) => a.player); return { t: last.t, status: last.status, x: me?.x, z: me?.z, yaw: __fsw.controls.yaw, events }; })()`;
+const step = `(async () => { const events = []; let recasts; for (let i = 0; i < ${TICK}; i++) { __bench.step(1 / 60); events.push(...(__fsw.last?.events ?? [])); if (__fsw.last?.recasts?.length) recasts = __fsw.last.recasts; await new Promise((r) => setTimeout(r)); } const { last } = __fsw, me = last.actors?.find((a) => a.player); return { t: last.t, status: last.status, x: me?.x, z: me?.z, yaw: __fsw.controls.yaw, events, recasts, mine: me?.statuses.map((x) => x.id + ' ' + x.name + ' ' + x.remaining.toFixed(0)) }; })()`;
 try {
-  await send('Page.navigate', { url: `${origin}/?simpage&autostart&autopilot&movement=legacy&seed=${seed}&role=${args.role ?? 0}&scenario=${encodeURIComponent(id)}` });
+  await send('Page.navigate', { url: `${origin}/?simpage&autostart&autopilot&movement=legacy&seed=${seed}&role=${args.role ?? 0}${args.job ? `&job=${args.job}` : ''}&scenario=${encodeURIComponent(id)}` });
   await new Promise((r) => { setTimeout(r, 500); });
   await loaded(run);
   await run('__bench.load(1 / 60)');
@@ -40,9 +42,14 @@ try {
       if (on) { down.add(code); presses++; } else down.delete(code);
     }
   };
-  const told = [];
+  const tap = async (key) => {
+    const code = key.split('+').at(-1), windowsVirtualKeyCode = code.at(-1).charCodeAt(0), modifiers = (key.includes('Alt+') ? 1 : 0) | (key.includes('Ctrl+') ? 2 : 0) | (key.includes('Shift+') ? 8 : 0);
+    for (const type of ['rawKeyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, code, key: code.at(-1).toLowerCase(), windowsVirtualKeyCode, modifiers });
+  };
+  const told = [], due = [...buttons];
   const end = await play(async (s) => {
     told.push(...s.events.map((e) => `${s.t.toFixed(1)} s ${e}`));
+    while (due.length && s.t >= due[0].t) await tap(due.shift().key);
     if (want.length && s.t >= want[0]) {
       const { data } = await send('Page.captureScreenshot', { format: 'png' });
       writeFileSync(join(out, `${want.shift()}.png`), Buffer.from(data, 'base64'));
@@ -58,6 +65,7 @@ try {
     await hold(codes);
   });
   await hold(new Set());
+  if (args.log) for (const l of new Set(await run("[...document.querySelectorAll('#event-log div')].map((d) => d.textContent)"))) console.log(`  log: ${l}`);
   console.log(`  by keyboard: ${end.status} at ${end.t.toFixed(1)} s, ${presses} key presses, at most ${worst.toFixed(1)} m from the autopilot's walk`);
   for (const e of told.slice(0, 12)) console.log(`  ${e}`);
   for (const e of new Set(errors)) console.log(`  ${String(e).split('\n')[0]}`);

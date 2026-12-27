@@ -33,6 +33,9 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0d1020; col
 .member { display: grid; grid-template-columns: 34px 120px 1fr; gap: 6px; align-items: center; background: #0008; padding: 3px 6px; border-radius: 4px; border-left: 3px solid #888; }
 .member.role-tank { border-left-color: #3f6fd8; } .member.role-healer { border-left-color: #3fae5a; } .member.role-dps { border-left-color: #c8423e; }
 .member.me { background: #2b2a1188; }
+#party-list { pointer-events: auto; }
+.member { cursor: pointer; }
+.member.targeted { outline: 1px solid #60c0ff; }
 .member.dead { opacity: .45; }
 .member .role { font-weight: 700; }
 .member .hp { height: 7px; background: #222; border-radius: 3px; overflow: hidden; }
@@ -48,7 +51,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0d1020; col
 .status.large { width: 36px; height: 48px; font-size: 12px; }
 .status.large img { width: 36px; height: 48px; }
 .status.large b { width: 34px; height: 34px; font-size: 11px; }
-#self-status { position: absolute; bottom: 120px; left: 50%; transform: translateX(-50%); display: flex; gap: 4px; }
+#self-status { position: absolute; bottom: calc(var(--bar, 52px) + 52px); left: 50%; transform: translateX(-50%); display: flex; gap: 4px; }
 #clock { position: absolute; top: 8px; right: 14px; color: #aab; font-size: 12px; }
 #banner { position: absolute; top: 30%; left: 50%; transform: translate(-50%, -50%); font-size: 64px; font-weight: 800; opacity: 0; transition: opacity .3s; text-shadow: 0 0 12px #000; }
 #banner.show { opacity: 1; } #banner.Succeeded { color: #9fffaf; } #banner.CompletedFailed, #banner.Frozen, #banner.RunningWithMistake { color: #ff8f8f; }
@@ -76,12 +79,11 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0d1020; col
 }
 
 .nameplate img.sign { display: block; width: 44px; height: 44px; margin: 0 auto 2px; }
-#toolbar { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; gap: 6px; z-index: 5; }
+#toolbar { position: fixed; left: 14px; top: 12px; display: flex; gap: 6px; z-index: 5; }
 #toolbar button { background: rgba(14,18,34,.85); color: #dfe8ff; border: 1px solid #44507a; border-radius: 6px; padding: 6px 10px; font-size: 13px; cursor: pointer; }
 #toolbar button:hover { border-color: #8fa6ff; }
 #toolbar button.on { border-color: #ffd54d; color: #ffd54d; }
 #toolbar button kbd { font-size: 10px; opacity: .65; margin-left: 4px; }
-#toolbar .sep { width: 10px; }
 
 #masochist { position: fixed; top: 34px; right: 14px; z-index: 6; padding: 8px 12px; border-radius: 8px; background: rgba(60,14,40,.88);
   border: 1px solid #ff7ab8; color: #ffd0e6; font-size: 13px; text-align: right; pointer-events: none; transition: opacity .6s; }
@@ -125,3 +127,32 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0d1020; col
 .fights .state[data-state=here] { color: #8fd18f; }
 .fights .state[data-state=update], .fights .state[data-state=unfinished] { color: #ffb86b; }
 .needs-files > dialog.files { display: block; }
+
+/* The player's buttons. */
+#hotbar { position: fixed; left: 0; right: 0; bottom: 14px; width: fit-content; margin: 0 auto; display: flex; gap: 5px; z-index: 5; max-width: calc(100vw - 28px); flex-wrap: wrap; justify-content: center; }
+.slot { --tone: #6b7391; position: relative; width: 52px; height: 52px; padding: 0; overflow: hidden; cursor: pointer; background: #10142a; color: #fff;
+  border: 1px solid color-mix(in srgb, var(--tone) 75%, #fff 10%); border-radius: 8px; box-shadow: 0 2px 6px #0008, inset 0 0 0 1px #0006; }
+.slot:hover { border-color: #fff; }
+.slot .face { position: absolute; inset: 0; display: grid; place-items: center; background: linear-gradient(160deg, color-mix(in srgb, var(--tone) 80%, #fff 8%), color-mix(in srgb, var(--tone) 45%, #0b0e1c)); }
+.slot .face img { width: 100%; height: 100%; display: block; }
+.slot .face b { font-size: 17px; letter-spacing: .02em; text-shadow: 0 1px 3px #000a; }
+.slot .sweep { position: absolute; inset: 0; display: none; background: conic-gradient(#0000 calc((1 - var(--wait, 0)) * 360deg), #05070fb8 0); }
+.slot.cooling .sweep { display: block; }
+.slot.spent .face { filter: saturate(.35) brightness(.7); }
+.slot .time { position: absolute; inset: 0; display: grid; place-items: center; font-size: 19px; font-weight: 700; font-variant-numeric: tabular-nums; text-shadow: 0 0 4px #000, 0 0 2px #000; }
+.slot kbd { position: absolute; top: 1px; right: 3px; font: 700 11px/1.3 inherit; font-family: inherit; text-shadow: 0 0 3px #000, 0 0 2px #000, 0 0 1px #000; }
+.slot .charges { position: absolute; right: 3px; bottom: 0; font-size: 12px; font-weight: 700; text-shadow: 0 0 3px #000, 0 0 2px #000; }
+.slot .left { position: absolute; left: 4px; bottom: 0; font-size: 13px; font-weight: 800; color: #b9ffc4; text-shadow: 0 0 3px #000, 0 0 2px #000; font-variant-numeric: tabular-nums; }
+.slot.active { border-color: #7dff9b; box-shadow: 0 0 0 1px #7dff9b, 0 0 12px #57e07a99; }
+.slot.active .sweep { opacity: .55; }
+.slot.off { opacity: .35; }
+.slot.pressed .face { animation: slot-press .18s ease-out; }
+@keyframes slot-press { from { transform: scale(.88); filter: brightness(1.7); } }
+@media (prefers-reduced-motion: reduce) { .slot.pressed .face { animation: none; } }
+.kind-Invulnerability { --tone: #d6a62c; } .kind-Mitigation { --tone: #3f6fd8; } .kind-ShortMitigation { --tone: #2f9fc9; } .kind-PartyMitigation { --tone: #7a5bd0; }
+.kind-EnemyDebuff { --tone: #a8437e; } .kind-Provoke { --tone: #c8423e; } .kind-KnockbackImmunity { --tone: #b0682f; } .kind-Sprint { --tone: #3fae5a; }
+.kind-Cleanse, .kind-Shield { --tone: #4aa88f; } .kind-LimitBreak { --tone: #c9832b; }
+#own-cast { position: absolute; bottom: calc(var(--bar, 52px) + 26px); left: 50%; transform: translateX(-50%); width: 260px; height: 16px; background: #1c1e2c; border: 1px solid #555; border-radius: 4px; overflow: hidden; font-size: 11px; }
+#own-cast[hidden] { display: none; }
+#own-cast div { height: 100%; background: linear-gradient(90deg, #3f6fd8, #8fb4ff); }
+#own-cast span { position: absolute; left: 6px; top: 0; } #own-cast em { position: absolute; right: 6px; top: 0; font-style: normal; }

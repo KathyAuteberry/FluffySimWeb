@@ -61,6 +61,8 @@ public static partial class SimHost
         multiplayer = new AnoMech.Multiplayer.MultiplayerManager { RelayFactory = secret => new WebRelay(secret) };
         DalamudServices.Install(nameof(Plugin.Multiplayer), multiplayer);
         game = new Game();
+        // On, as the plugin has it: a player's own mitigation counts (Mitigation.Required).
+        fake.UserActions.Enabled = true;
         DalamudServices.Install(nameof(Plugin.Game), game);
         game.PartyMemberKilled += (role, cause, _, _) => events.Add($"{role} died: {cause}");
         game.MechanicFailed += reason => events.Add($"Mechanic failed: {reason}");
@@ -100,7 +102,7 @@ public static partial class SimHost
     }
 
     [JSExport]
-    public static string Start(string scenarioId, int strat, int seed, int role, bool botControlsPlayer)
+    public static string Start(string scenarioId, int strat, int seed, int role, int job, bool botControlsPlayer)
     {
         try
         {
@@ -117,7 +119,7 @@ public static partial class SimHost
             }
             Stop();
             scenario = chosen;
-            fake!.BattleCharas.Player.ClassJob = PartyPresets.Standard[role].ClassJob;
+            fake!.BattleCharas.Player.ClassJob = JobFor(role, job);
             fake.BattleCharas.Player.Health = fake.BattleCharas.Player.MaxHealth;
             DebugBotControl.Enabled = botControlsPlayer;
             game.ZoneIn(scenario.Phase.Zone, SessionMode.Local);
@@ -136,6 +138,10 @@ public static partial class SimHost
         }
     }
 
+    // Job 0, or one the seat can't bring, is the seat's usual job.
+    private static byte JobFor(int role, int job)
+        => HotbarActions.JobsOfSeat[role].Contains((byte)job) ? (byte)job : PartyPresets.Standard[role].ClassJob;
+
     [JSExport]
     public static void Stop()
     {
@@ -147,6 +153,7 @@ public static partial class SimHost
         }
         if (game.Status >= SessionStatus.InZone) game.Leave();
         if (recorder is not null) { recorder.Recording = false; recorder.Drain(); }
+        ResetActions();
         statusClock.Clear();
         vfxBorn.Clear();
         fake!.Vfx.StaticSpawns.Clear();
@@ -157,33 +164,6 @@ public static partial class SimHost
 
     [JSExport]
     public static void SetBotControl(bool enabled) => DebugBotControl.Enabled = enabled;
-
-    // The player's own buttons, resolved the way FluffySim's UserActions resolves them in game: the
-    // status lands on the player at once. Returns what happened, for the page's log.
-    [JSExport]
-    public static string UseAction(string kind)
-    {
-        if (game is not { Status: >= SessionStatus.Running } || game.Paused) return "";
-        if (game.World.Party.Player is not SimCharacter player || fake!.BattleCharas.Player.Health == 0) return "";
-        var job = fake.BattleCharas.Player.ClassJob;
-        (uint Action, ushort Status, float Seconds) use = kind switch
-        {
-            "antikb" => KnockbackImmunity.ActionId(job) is var a && a == KnockbackImmunity.SurecastActionId
-                ? (a, KnockbackImmunity.Surecast, 6f) : (KnockbackImmunity.ArmsLengthActionId, KnockbackImmunity.ArmsLength, 6f),
-            "rampart" => (PracticeDefensiveActions.Rampart, (ushort)1191, 20f),
-            "forty" => (PracticeDefensiveActions.BigTankMitigation(job), FortyPercentStatus(job), 15f),
-            _ => (0u, (ushort)0, 0f),
-        };
-        if (use.Action == 0 || use.Status == 0) return $"{kind}: not available to this job";
-        if (player.FindStatus(use.Status) is not null) return "";
-        if (kind == "antikb") game.World.PracticeAntiKnockback.Activate(true);
-        player.AddStatus(use.Status, use.Seconds);
-        fake.UserActions.Act(new PlayerAction(PlayerActionStep.Resolved, FFXIVClientStructs.FFXIV.Client.Game.ActionType.Action, use.Action, player.EntityId));
-        acted.Add((player.EntityId, use.Action));
-        return Natives.Data.Action(use.Action)?.Name ?? kind;
-    }
-
-    private static ushort FortyPercentStatus(byte job) => job switch { 19 => 3829, 21 => 3832, 32 => 3835, 37 => 3838, _ => 0 };
 
     // moveX/moveZ: the wished world-space direction, its length the share of run speed (backpedalling
     // is slower); facing: radians, or NaN to face the way it moves (or keep, when still).
@@ -220,11 +200,13 @@ public static partial class SimHost
         {
             if (game!.Status >= SessionStatus.InZone) WalkPlayer(delta, move, facing);
             fake!.Frame(delta, d => { Natives.Tick(d); game.Tick(d); mp.Tick(d); });
+            TickActions(delta);
         }
         else if (game is { Status: >= SessionStatus.InZone })
         {
             WalkPlayer(delta, move, facing);
             fake!.Frame(delta, game.Tick);
+            TickActions(delta);
         }
     }
 
@@ -307,6 +289,7 @@ public static partial class SimHost
                 WriteEventObjects(w);
                 WriteVfx(w);
                 WriteTethers(w);
+                WriteActions(w);
             }
             if (recorder is { HasPending: true })
             {

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { Keys } from './keys';
 
 // FFXIV's two movement types (Character Configuration › Control Settings › Movement Settings):
 //  - standard: character-based. W runs where the character faces, S backpedals at reduced speed
@@ -12,6 +13,8 @@ export type MovementType = 'standard' | 'legacy';
 // UNVERIFIED against retail: backpedal speed as a share of run speed, and the keyboard turn rate.
 const BACKPEDAL_SCALE = 0.4;
 const TURN_RATE = Math.PI; // radians per second
+// How fast the camera keys turn it; the game's own rate is UNVERIFIED.
+const CAMERA_RATE = 2.2;
 
 export interface MoveInput {
   // World-space XZ direction (+X east, +Z south); length is the share of run speed.
@@ -41,13 +44,12 @@ export class Controls {
   // up direction: from the arena's side that rolls the picture.
   private readonly up: THREE.Vector3 | null = null;
   movementType: MovementType;
-  private readonly keys = new Set<string>();
   private buttons = 0;
   private lastX = 0;
   private lastY = 0;
   private facing = NaN;
 
-  constructor(private readonly element: HTMLElement) {
+  constructor(private readonly element: HTMLElement, private readonly keys: Keys) {
     const params = new URLSearchParams(location.search);
     const asked = params.get('movement') ?? localStorage.getItem(STORAGE_KEY);
     this.movementType = asked === 'standard' ? 'standard' : 'legacy';
@@ -102,12 +104,7 @@ export class Controls {
       if (this.pinned) return;
       this.distance = THREE.MathUtils.clamp(this.distance * Math.exp(e.deltaY * 0.001), 3, MAX_DISTANCE);
     }, { passive: false });
-    window.addEventListener('keydown', (e) => {
-      if ((e.target as HTMLElement)?.tagName === 'INPUT' || (e.target as HTMLElement)?.tagName === 'SELECT') return;
-      this.keys.add(e.code);
-    });
-    window.addEventListener('keyup', (e) => this.keys.delete(e.code));
-    window.addEventListener('blur', () => { this.keys.clear(); this.buttons = 0; });
+    window.addEventListener('blur', () => { this.buttons = 0; });
   }
 
   setMovementType(type: MovementType): void {
@@ -115,17 +112,24 @@ export class Controls {
     localStorage.setItem(STORAGE_KEY, type);
   }
 
-  private held(...codes: string[]): boolean { return codes.some((c) => this.keys.has(c)); }
+  private turnCamera(dt: number): void {
+    if (this.pinned) return;
+    const axis = (less: string, more: string): number => (this.keys.held(more) ? 1 : 0) - (this.keys.held(less) ? 1 : 0);
+    this.yaw += axis('camera.right', 'camera.left') * CAMERA_RATE * dt;
+    this.pitch = THREE.MathUtils.clamp(this.pitch + axis('camera.down', 'camera.up') * CAMERA_RATE * 0.5 * dt, -0.2, 1.45);
+    this.distance = THREE.MathUtils.clamp(this.distance * Math.exp(axis('camera.in', 'camera.out') * 1.5 * dt), 3, MAX_DISTANCE);
+  }
 
   // Called once per frame with the character's current facing from the sim (NaN when there is
   // none), so turns the sim makes itself (knockbacks, forced facing) carry over.
   movement(dt: number, currentFacing: number): MoveInput {
-    const forward = this.held('KeyW', 'ArrowUp') || (this.buttons & 3) === 3;
-    const back = this.held('KeyS', 'ArrowDown');
-    const left = this.held('KeyA', 'ArrowLeft');
-    const right = this.held('KeyD', 'ArrowRight');
-    const strafeLeft = this.held('KeyQ');
-    const strafeRight = this.held('KeyE');
+    this.turnCamera(dt);
+    const forward = this.keys.held('move.forward') || (this.buttons & 3) === 3;
+    const back = this.keys.held('move.back');
+    const left = this.keys.held('move.left');
+    const right = this.keys.held('move.right');
+    const strafeLeft = this.keys.held('strafe.left');
+    const strafeRight = this.keys.held('strafe.right');
     return this.movementType === 'legacy'
       ? this.legacy(forward, back, left || strafeLeft, right || strafeRight)
       : this.standard(dt, currentFacing, forward, back, left, right, strafeLeft, strafeRight);

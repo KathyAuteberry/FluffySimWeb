@@ -21,6 +21,7 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="../Extract/*.cs" Exclude="../Extract/Program.cs" LinkBase="Extract" />
+    <Compile Include="../../sim/FluffySim.Web.Sim/Host/HotbarActions.cs" Link="HotbarActions.cs" />
     <Compile Include="../../../FluffySim/AnoMech/Core/Game/ScdOgg.cs" Link="FluffySim/ScdOgg.cs" />
   </ItemGroup>
 </Project>

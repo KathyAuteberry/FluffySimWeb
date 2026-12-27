@@ -25,7 +25,7 @@ export async function loadGameData(): Promise<void> {
   try {
     const probe = await fetch(`${import.meta.env.BASE_URL}assets/icons/manifest.json`);
     iconsAvailable = probe.ok && (probe.headers.get('content-type') ?? '').includes('json');
-    if (iconsAvailable) await loadMarkers();
+    if (iconsAvailable) await Promise.all([loadMarkers(), loadActions()]);
   } catch { iconsAvailable = false; }
 }
 
@@ -43,6 +43,17 @@ export function markerIconUrl(sign: number): string | null {
   const icon = markers[String(sign + 1)]?.icon;
   return icon ? iconUrl(icon) : null;
 }
+
+// The hotbar's actions and their icons (tools/Extract Icons.cs).
+let actions: Record<string, number> = {};
+async function loadActions(): Promise<void> {
+  try {
+    const r = await fetch(`${import.meta.env.BASE_URL}assets/icons/actions.json`);
+    if (r.ok) actions = await r.json();
+  } catch { /* extracted before there was a hotbar */ }
+}
+
+export function actionIconUrl(id: number): string | null { return actions[id] ? iconUrl(actions[id]) : null; }
 
 export function statusInfo(id: number): StatusInfo | undefined { return statuses.get(id); }
 

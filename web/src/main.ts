@@ -11,8 +11,10 @@ import { SceneView } from './scene';
 import { Controls, type MovementType } from './input';
 import { esc } from './escape';
 import { Hud } from './hud';
+import { Hotbar, type Button } from './hotbar';
+import { Keys } from './keys';
 import { loadGameData } from './gamedata';
-import { ROLES, ROLE_SHORT } from './roles';
+import { JOBS, JOBS_OF_ROLE, ROLES, ROLE_SHORT } from './roles';
 import type { CatalogEntry, Packet, Snapshot } from './types';
 import { PacketClient } from './client';
 import { ModelLibrary } from './models';
@@ -26,6 +28,8 @@ const dutySelect = $<HTMLSelectElement>('duty');
 const scenarioSelect = $<HTMLSelectElement>('scenario');
 const stratSelect = $<HTMLSelectElement>('strat');
 const roleSelect = $<HTMLSelectElement>('role');
+const jobSelect = $<HTMLSelectElement>('job');
+const mitigation = $<HTMLInputElement>('mitigation');
 const seedInput = $<HTMLInputElement>('seed');
 const autopilot = $<HTMLInputElement>('autopilot');
 const movementSelect = $<HTMLSelectElement>('movement');
@@ -37,7 +41,8 @@ const sounds = new Sounds();
 const volumeInput = $<HTMLInputElement>('volume');
 const view = new SceneView($<HTMLCanvasElement>('view'), $('overlay'), models);
 view.heard = (path, from) => sounds.play(path, from.distanceTo(focus));
-const controls = new Controls($('view'));
+const keys = new Keys();
+const controls = new Controls($('view'), keys);
 if (controls.pinned) {
   // The game's default field of view, so a pinned recording lines up with one made in game.
   view.camera.fov = 44.7;
@@ -56,7 +61,7 @@ async function getFiles(id: string): Promise<boolean> {
   asking = true;
   const before = has(id), answer = await getFight(library, id);
   asking = false;
-  if (answer === 'reload') resumeWith({ scenario: id, strat: stratSelect.value, seed: seedInput.value, role: roleSelect.value, autostart: '', ...(autopilot.checked ? { autopilot: '' } : {}) });
+  if (answer === 'reload') resumeWith({ scenario: id, strat: stratSelect.value, seed: seedInput.value, role: roleSelect.value, job: jobSelect.value, autostart: '', ...(autopilot.checked ? { autopilot: '' } : {}) });
   if (answer !== 'ready') return false;
   if (!before) await filesCame();
   return true;
@@ -93,6 +98,7 @@ async function boot(): Promise<void> {
     catalog = (await loaded.catalog()).filter((c) => c.native || c.id === wanted);
     await rehearse(loaded);
     sim = loaded;
+    sim.setTankMitigation(mitigation.checked);
     fillMenus();
     status.textContent = LOADING;
     void view.prepared().then(() => { if (status.textContent === LOADING) status.textContent = 'Ready.'; });
@@ -120,6 +126,7 @@ function fillMenus(): void {
   if (preferred) scenarioSelect.value = preferred.id;
   roleSelect.innerHTML = ROLES.map((r, i) => `<option value="${i}">${ROLE_SHORT[r]}</option>`).join('');
   roleSelect.value = params.get('role') ?? '4';
+  fillJobs(params.get('job'));
   if (params.get('seed')) seedInput.value = params.get('seed')!;
   autopilot.checked = params.has('autopilot');
   fillStrats();
@@ -144,7 +151,25 @@ function fillScenarios(): void {
   }
 }
 
+// The seat's jobs, the one played there last first picked.
+const LAST_JOBS = 'fsw.jobs';
+const lastJobs = JSON.parse(localStorage.getItem(LAST_JOBS) ?? '{}') as Record<string, string>;
+function fillJobs(wanted?: string | null): void {
+  const jobs = JOBS_OF_ROLE[Number(roleSelect.value)];
+  jobSelect.innerHTML = jobs.map((j) => `<option value="${j}">${JOBS[j]}</option>`).join('');
+  const pick = wanted ?? lastJobs[roleSelect.value];
+  jobSelect.value = pick && jobs.includes(Number(pick)) ? pick : String(jobs[0]);
+  void fillHotbar();
+}
+
+async function fillHotbar(): Promise<void> {
+  const job = Number(jobSelect.value), asked = scenarioSelect.value;
+  const buttons = await sim?.hotbar(asked, job);
+  if (buttons && job === Number(jobSelect.value) && asked === scenarioSelect.value) hotbar.set(job, buttons);
+}
+
 function fillStrats(): void {
+  void fillHotbar();
   const entry = catalog.find((c) => c.id === scenarioSelect.value);
   stratSelect.innerHTML = (entry?.strats ?? []).map((s, i) => `<option value="${i}">${s}</option>`).join('');
   // What isn't there yet must not be asked for: the page would remember it as missing.
@@ -184,7 +209,7 @@ async function start(): Promise<void> {
   status.textContent = 'Ready.';
   hud.clearLog();
   client.reset();
-  const error = await sim.start(scenarioSelect.value, Number(stratSelect.value || 0), Number(seedInput.value) | 0, Number(roleSelect.value), autopilot.checked);
+  const error = await sim.start(scenarioSelect.value, Number(stratSelect.value || 0), Number(seedInput.value) | 0, Number(roleSelect.value), Number(jobSelect.value), autopilot.checked);
   if (error) { hud.addLog(`Start failed: ${error}`); return; }
   paused = false;
   $('tb-pause').classList.remove('on');
@@ -215,6 +240,17 @@ function detectMasochist(): void {
     masochistTimer = window.setTimeout(() => { note.hidden = true; }, 700);
   }, 5000);
 }
+roleSelect.addEventListener('change', () => fillJobs());
+jobSelect.addEventListener('change', () => {
+  lastJobs[roleSelect.value] = jobSelect.value;
+  localStorage.setItem(LAST_JOBS, JSON.stringify(lastJobs));
+  void fillHotbar();
+});
+mitigation.checked = localStorage.getItem('fsw.mitigation') !== 'off';
+mitigation.addEventListener('change', () => {
+  localStorage.setItem('fsw.mitigation', mitigation.checked ? 'on' : 'off');
+  sim?.setTankMitigation(mitigation.checked);
+});
 autopilot.addEventListener('change', () => sim?.setBotControl(autopilot.checked));
 $('start').addEventListener('click', () => void start());
 $('stop').addEventListener('click', () => { sim?.stop(); music.stop(); sounds.setPaused(true); });
@@ -228,20 +264,20 @@ $('reroll').addEventListener('click', () => { seedInput.value = String((Math.ran
 $('tb-menu').addEventListener('click', () => menu.classList.toggle('hidden'));
 $('tb-pause').addEventListener('click', () => togglePause());
 $('tb-restart').addEventListener('click', () => void start());
-const ACTIONS: Record<string, string> = { Digit1: 'antikb', Digit2: 'rampart', Digit3: 'forty' };
-for (const kind of Object.values(ACTIONS)) $(`tb-${kind}`).addEventListener('click', () => void useAction(kind));
-window.addEventListener('keydown', (e) => {
-  if ((e.target as HTMLElement).tagName === 'INPUT' || (e.target as HTMLElement).tagName === 'SELECT') return;
-  if (e.code === 'Escape' && !targeting.clear()) menu.classList.toggle('hidden');
-  if (e.code === 'Tab') { targeting.cycle(); e.preventDefault(); }
-  if (e.code === 'Space') { togglePause(); e.preventDefault(); }
-  if (e.code === 'Enter') void start();
-  if (ACTIONS[e.code] && !e.repeat) void useAction(ACTIONS[e.code]);
-});
+// Not focused by a click: Space and Enter would press the button again.
+$('toolbar').addEventListener('mousedown', (e) => e.preventDefault());
+const hotbar = new Hotbar($('hotbar'), keys, (b) => void useAction(b));
+keys.onPress = (id) => { hotbar.pressKey(id); };
+keys.on('target.next', () => targeting.cycle());
+keys.on('pause', () => togglePause());
+keys.on('restart', () => void start());
+window.addEventListener('keydown', (e) => { if (e.code === 'Escape' && !targeting.clear()) menu.classList.toggle('hidden'); });
+hud.onPick((id) => { targeting.id = id; });
 
-async function useAction(kind: string): Promise<void> {
-  const result = await sim?.useAction(kind);
-  if (result) hud.addLog(`You use ${result}.`);
+async function useAction(button: Button): Promise<void> {
+  if (autopilot.checked) { hud.addLog('The autopilot is playing your seat: switch it off in the menu to press buttons.'); return; }
+  const result = await sim?.useAction(button.id, targeting.id ?? 0);
+  if (result) hud.addLog(result.includes(':') ? result : `You use ${result}.`);
 }
 
 function togglePause(): void {
@@ -255,7 +291,7 @@ const client = new PacketClient();
 client.fadeSeconds = (slot, timeline) => view.fadeSeconds(slot, timeline);
 client.stateOf = (row) => view.modelState(row);
 const packetLog: Packet[] = [];
-(window as unknown as { __fsw: unknown }).__fsw = { perf, music, sounds, client, packetLog, view, controls, focus, get sim() { return sim; }, get last() { return last; } };
+(window as unknown as { __fsw: unknown }).__fsw = { perf, music, sounds, client, keys, hotbar, packetLog, view, controls, focus, get sim() { return sim; }, get last() { return last; } };
 
 let previous = performance.now();
 function loop(now: number): void {
@@ -286,7 +322,9 @@ function loop(now: number): void {
     if (controls.pinnedFocus) focus.copy(controls.pinnedFocus);
     else if (me) focus.lerp(new THREE.Vector3(me.x, me.y, me.z), Math.min(1, dt * 20));
     view.update(last, me?.id ?? null, client);
+    hud.target = targeting.id;
     hud.update(last, client);
+    hotbar.update(last);
     targeting.update(last.actors ?? []);
     music.update(last);
     sounds.setPaused(!!last.paused);
@@ -354,7 +392,7 @@ $('mp-join').addEventListener('click', async () => {
   mpResult(await sim.mpJoin(mpRelay.value.trim(), mpCode.value.trim().toUpperCase(), mpName.value.trim() || 'Web player'));
 });
 $('mp-leave').addEventListener('click', () => { sim?.mpLeave(); renderMp(); });
-roleSelect.addEventListener('change', () => { if (sim?.mpState().inSession) sim.mpClaim(Number(roleSelect.value)); });
+for (const pick of [roleSelect, jobSelect]) pick.addEventListener('change', () => { if (sim?.mpState().inSession) sim.mpClaim(Number(roleSelect.value), Number(jobSelect.value)); });
 
 function renderMp(): void {
   if (!sim) return;
@@ -362,7 +400,7 @@ function renderMp(): void {
   // Once the relay has said who we are, take the seat picked above.
   if (s.inSession && s.connected && s.members.some((m) => m.me) && mpClaimed !== roleSelect.value && s.myRole !== ROLES[Number(roleSelect.value)]) {
     mpClaimed = roleSelect.value;
-    sim.mpClaim(Number(roleSelect.value));
+    sim.mpClaim(Number(roleSelect.value), Number(jobSelect.value));
   }
   const state = !s.inSession ? 'Not in a session.'
     : s.reconnecting ? 'Reconnecting…'
