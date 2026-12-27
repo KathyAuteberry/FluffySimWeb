@@ -226,6 +226,8 @@ interface ParticleDef {
   ring: { width: Curve | null; fan: number } | null;
   fresnel: FresnelDef | null;
   joins?: boolean;
+  // A list of pictures it shows in turn, or one of them by chance.
+  flips: { list: number[]; at: Curve | null; random: boolean } | null;
   additive: boolean;
   drawMode: number;
   billboard: boolean;
@@ -438,6 +440,8 @@ class EffectDef {
       const tc1 = get<Tree>(p, 'TC1');
       const life = get<Tree>(p, 'Life');
       const rmt = num(p, 'RMT');
+      const listed = tc1 && num(tc1, 'bEna') ? get<unknown>(tc1, 'TLst') : null;
+      const flips = typeof listed === 'string' ? { list: Array.from(atob(listed), (c) => c.charCodeAt(0)), at: Curve.of(get(tc1, 'TxN')), random: num(get(tc1, 'TxNR'), 'KeyC') > 0 } : null;
       const rbdt = num(p, 'RBDT');
       return {
         kind: num(p, 'PrVT'),
@@ -458,7 +462,8 @@ class EffectDef {
         pos: new Vec3Curve(get(p, 'Pos'), 0), rot: new Vec3Curve(get(p, 'Rot'), 0), scl: new Vec3Curve(get(p, 'Scl'), 1),
         color: new ColorCurve(get(p, 'Col')),
         // Chunks holding their default value are left out of the file, so a missing index is 0.
-        texture: tc1 && num(tc1, 'bEna') ? num(tc1, 'TLst', num(tc1, 'TxNo', 0)) : -1,
+        texture: tc1 && num(tc1, 'bEna') ? flips?.list[0] ?? num(tc1, 'TLst', num(tc1, 'TxNo', 0)) : -1,
+        flips,
         masks: ['TC2', 'TC3', 'TC4'].map((name) => get<Tree>(p, name))
           .filter((t) => num(t, 'bEna') && num(t, 'TxNo', -1) >= 0)
           .map((t) => ({
@@ -628,6 +633,7 @@ interface Particle {
   object: THREE.Object3D;
   material: THREE.MeshBasicMaterial;
   masks: { def: MaskDef; texture: THREE.Texture }[];
+  flips: THREE.Texture[] | null; flip: number;
   trail?: THREE.Vector3[]; // Where it has been, the newest first.
   sprites?: SimpleSprite[];
   // All of a particle's sprites in one draw: a burst can hold thousands.
@@ -1070,7 +1076,7 @@ export class Effect {
       const item: EmitterItem = { enabled: true, target: 0, probability: 100, limit: 1, delay: 0, scaled: true, turned: true, placed: true, life: -1, lifeRandom: 0 };
       for (const particle of this.def.particles) this.spawn(particle, run, 0, undefined, item);
     }
-    this.group.userData.textures = this.particles.flatMap((p) => [...p.masks.map((m) => m.texture), ...(p.distort ? [p.distort.texture] : [])]);
+    this.group.userData.textures = this.particles.flatMap((p) => [...(p.flips ?? []), ...p.masks.map((m) => m.texture), ...(p.distort ? [p.distort.texture] : [])]);
     const batches = this.def.particles.filter((d) => this.batches(d)).map((d) => this.batch(d, 0).mesh).filter((m) => !m.parent);
     for (const m of batches) this.group.add(m);
     return { group: this.group, dispose: () => { for (const p of this.particles) this.discard(p); for (const m of batches) m.removeFromParent(); } };
@@ -1094,7 +1100,7 @@ export class Effect {
       const v = this.def.modelVertices[run.def.model];
       if (v?.length) { const i = Math.floor(Math.random() * (v.length / 3)) * 3; origin.set(v[i], v[i + 1], v[i + 2]); }
     }
-    const { object, material, masks, distort, soft } = this.look(def);
+    const { object, material, masks, flips, distort, soft } = this.look(def);
     object.matrixAutoUpdate = false;
     const group = run.lens ? this.lens : this.group;
     group.add(object);
@@ -1117,13 +1123,15 @@ export class Effect {
       withSprites(material, def.simple.cells);
       group.add(spriteMesh);
     }
-    this.particles.push({ def, age: 0, life, loose: !holds(def, life), origin, onPoint: point !== undefined, emitter: run, object, material, masks, sprites: def.simple ? [] : undefined, spriteMesh, nextSprite: 0, released: 0, scaled: item.scaled, turned: item.turned, placed: item.placed, soft, distort, joined: false, spread: { pos: def.pos.spread(), rot: def.rot.spread(), scl: def.scl.spread(), uv: def.uvSets.map((u) => ({ scale: u.scale.spread(), scroll: u.scroll.spread(), turn: u.turn?.() ?? 0 })) }, middle: new THREE.Vector3(), reach: 0, seen: null });
+    this.particles.push({ def, flips, flip: def.flips?.random ? Math.floor(Math.random() * def.flips.list.length) : 0, age: 0, life, loose: !holds(def, life), origin, onPoint: point !== undefined, emitter: run, object, material, masks, sprites: def.simple ? [] : undefined, spriteMesh, nextSprite: 0, released: 0, scaled: item.scaled, turned: item.turned, placed: item.placed, soft, distort, joined: false, spread: { pos: def.pos.spread(), rot: def.rot.spread(), scl: def.scl.spread(), uv: def.uvSets.map((u) => ({ scale: u.scale.spread(), scroll: u.scroll.spread(), turn: u.turn?.() ?? 0 })) }, middle: new THREE.Vector3(), reach: 0, seen: null });
   }
 
   // A particle's mesh and shader.
   private look(def: ParticleDef) {
     const map = this.def.texture(def.texture);
     if (map) { map.wrapS = def.wrap[0]; map.wrapT = def.wrap[1]; }
+    const flips = map && def.flips ? def.flips.list.map((n) => this.def.texture(n) ?? map) : null;
+    for (const t of flips ?? []) { t.wrapS = def.wrap[0]; t.wrapT = def.wrap[1]; }
     const masks = def.masks.map((m) => ({ def: m, texture: this.def.texture(m.texture) }))
       .filter((m): m is { def: MaskDef; texture: THREE.Texture } => !!m.texture);
     for (const m of masks) { m.texture.wrapS = m.def.wrap[0]; m.texture.wrapT = m.def.wrap[1]; }
@@ -1146,12 +1154,12 @@ export class Effect {
     if (soft) withSoftFade(material, soft, this.def.softRange);
     if (def.drawMode === DrawMode.Reverse) object.onAfterRender = clearNegatives;
     object.renderOrder = def.priority; // Higher draw priority draws later, over the rest.
-    return { object, material, masks, distort, soft };
+    return { object, material, masks, flips, distort, soft };
   }
 
   // Whether particles of a kind can be drawn as one batch.
   batches(def: ParticleDef): boolean {
-    return def.joins ??= !def.simple && def.drawMode !== DrawMode.Reverse && !STRIPS.includes(def.kind) && !(def.ring?.width && def.ring.width.keys.length > 1)
+    return def.joins ??= !def.simple && !def.flips && def.drawMode !== DrawMode.Reverse && !STRIPS.includes(def.kind) && !(def.ring?.width && def.ring.width.keys.length > 1)
       && fitsBatch((def.texture >= 0 ? 1 : 0) + def.masks.length + (def.distort ? 1 : 0), layoutsOf(def, this.def.models[def.model]).filter((l) => l !== 'uv').length + (def.fresnel ? 1 : 0));
   }
 
@@ -1216,6 +1224,7 @@ export class Effect {
     pt.material.color.setRGB(color.x, color.y, color.z).multiply(this.def.tint);
     pt.material.opacity = Math.max(0, color.w) * this.leaving * this.left(pt.emitter.track);
     const uv = def.uvSets[def.uvSet];
+    if (pt.flips) pt.material.map = pt.flips[Math.min(pt.flips.length - 1, Math.max(0, Math.floor((def.flips!.at?.value(f) ?? 0) + pt.flip)))];
     if (pt.material.map && uv) placeTexture(pt.material.map, uv, f, pt.spread.uv[def.uvSet]);
     for (const m of pt.masks) {
       const maskUv = def.uvSets[m.def.uvSet];
