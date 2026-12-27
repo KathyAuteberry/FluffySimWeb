@@ -202,7 +202,7 @@ const clearNegatives: THREE.Object3D['onAfterRender'] = function (this: THREE.Ob
   renderer.renderBufferDirect(camera, null as unknown as THREE.Scene, geometry, LIFT, this, null as never);
 };
 
-const enum Kind { Powder = 1, Windmill = 2, Line = 3, Model = 5, Polyline = 6, Quad = 8, Decal = 10, DecalRing = 11, Disc = 12, LightModel = 13, Laser = 4 }
+const enum Kind { Powder = 1, Windmill = 2, Line = 3, Model = 5, Polyline = 6, Quad = 8, Decal = 10, DecalRing = 11, Disc = 12, LightModel = 13, ModelSkin = 14, Dissolve = 15, Laser = 4 }
 
 // A ribbon: a line along the particle's own axis (`axis`, by its rotation base), a tether from its binder's start to
 // its goal, or the trail of the last `trail` frames a particle moved through, `length` metres of it at most (UNVERIFIED).
@@ -647,6 +647,8 @@ interface Drawn extends Seen { particle: Particle; effect: Effect }
 // Effects draw after characters, floor markers and the target ring.
 const EFFECT_ORDER = 6;
 const STRIPS = [Kind.Polyline, Kind.Laser, Kind.Line];
+// Not shapes of their own: they recolour or hide the character, weapon or floor the effect is on.
+const UNDRAWN: number[] = [Kind.ModelSkin, Kind.Dissolve];
 // Glows add up the same in any order, and so do screens.
 function commutes(a: number, b: number): boolean { return a === b && (a === DrawMode.Add || a === DrawMode.Screen); }
 
@@ -1025,7 +1027,7 @@ export class Effect {
     for (const item of run.def.particles) {
       if (!item.enabled || item.target < 0 || Math.random() * 100 >= item.probability) continue;
       const def = this.def.particles[item.target];
-      if (!def || (debug.only && !debug.only.has(item.target))) continue;
+      if (!def || (debug.only && !debug.only.has(item.target)) || UNDRAWN.includes(def.kind)) continue;
       // Distortion maps bend what is behind them (heat haze); the page has no refraction pass,
       // and blended over the scene as colour they make dark slabs. Added, the same texture only
       // lights up (a numbered waymark's stacked squares). UNVERIFIED.
