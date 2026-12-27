@@ -1,7 +1,9 @@
 // The dialogs around the library: getting one fight before it starts, and the list of all of them.
 import { esc } from './escape';
+import { OWN_FILES_ONLY } from './assets';
 import { canRemember, fromInput, fromMemory, openFolder, pickAndRemember, remembered, type GameFolder } from './folder';
 import { inMB, inTime, type Library } from './library';
+import { onMenu } from './offer';
 import { setMeta, getMeta } from './store';
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> = {}, ...children: (Node | string)[]): HTMLElementTagNameMap[K] => {
@@ -126,7 +128,7 @@ export async function openLibrary(lib: Library): Promise<boolean> {
   const list = el('div', { className: 'fights' }), summary = el('p', { className: 'estimate' }), said = el('p', { className: 'outcome' });
   const del = el('button', { type: 'button' }), wipe = el('button', { type: 'button', className: 'quiet', textContent: 'Delete everything' }), shut = el('button', { type: 'button', textContent: 'Close' });
   const getter = new Getter(lib, 'Extract the ticked fights', () => ({ ids: [...picked], patched: true }), (r) => { replaced ||= r; picked.clear(); draw(); });
-  const fights = lib.needs.scenarios.filter((s) => s.native || lib.chosen.has(s.id));
+  const fights = lib.needs.scenarios.filter((s) => onMenu(s, OWN_FILES_ONLY, null) || (!OWN_FILES_ONLY && lib.chosen.has(s.id)));
   const boxes = new Map<string, HTMLInputElement>(), states = new Map<string, HTMLElement>(), groups: [HTMLInputElement, string[]][] = [];
 
   const group = (name: string, ids: string[]): HTMLLabelElement => {
@@ -161,7 +163,8 @@ export async function openLibrary(lib: Library): Promise<boolean> {
       states.get(s.id)!.textContent = l.state === 'none' ? (l.make.length < s.items.length ? `${inMB(lib.size(l.make))} more` : all) : `${STATE[l.state]} · ${all}`;
       states.get(s.id)!.dataset.state = l.state;
     }
-    summary.textContent = `${lib.chosen.size} ${lib.chosen.size === 1 ? 'fight' : 'fights'} in this browser, ${inMB(lib.stored())}. Fights share files, so together they take less than their sizes add up to.`;
+    const here = fights.filter((s) => lib.chosen.has(s.id)).length;
+    summary.textContent = `${here} ${here === 1 ? 'fight' : 'fights'} in this browser, ${inMB(lib.stored())}. Fights share files, so together they take less than their sizes add up to.`;
     wipe.disabled = !lib.kept.size;
     update();
   };
@@ -179,7 +182,7 @@ export async function openLibrary(lib: Library): Promise<boolean> {
 
 // The two menus of the first page: instance and mechanic.
 export function fightMenus(lib: Library, duty: HTMLSelectElement, fight: HTMLSelectElement, wanted: string | null, changed: () => void): void {
-  const fights = lib.needs.scenarios.filter((s) => s.native || s.id === wanted);
+  const fights = lib.needs.scenarios.filter((s) => onMenu(s, OWN_FILES_ONLY, wanted));
   duty.innerHTML = [...new Set(fights.map((s) => s.duty))].map((d) => `<option>${esc(d)}</option>`).join('');
   const fill = (): void => { fight.innerHTML = fights.filter((s) => s.duty === duty.value).map((s) => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join(''); };
   const first = fights.find((s) => s.id === wanted) ?? fights.find((s) => lib.chosen.has(s.id)) ?? fights.find((s) => s.name.includes('Crystallize Time'));

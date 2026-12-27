@@ -96,8 +96,14 @@ The simulator carries FluffySim's own list of 220 such records because it is unc
 
 See [docs/ROADMAP.md](docs/ROADMAP.md) for status, known gaps and next steps.
 
+## What a built copy offers
+
+FluffySim Native scenarios of the duties named in `web/src/offer.ts`, for now Futures Rewritten and
+Dancing Mad. `npm run dev` keeps every fight.
+
 ## Development progress gallery
 
-`web/public/progress/` is a page of screenshots from development, linked from the menu. To add
+`web/public/progress/` is a page of screenshots from development, linked from the development server's
+menu; a build leaves it out. To add
 shots, put them in `shots/` as WebP (named `<date>-<n>.webp`) and add them to `gallery.json`, which
 lists chapters in order, each with its shots (`file`, ISO `time`, one-sentence `caption`).

@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { check } from './ship.mjs';
+import { inPublicVersion } from './src/offer.ts';
 
 const root = import.meta.dirname, dist = join(root, 'dist'), box = mkdtempSync(join(tmpdir(), 'ship-')), copy = join(box, 'dist');
 before(() => { for (const part of ['index.html', 'asset-sw.js', 'licenses.txt', 'app', 'data']) cpSync(join(dist, part), join(copy, part), { recursive: true }); });
@@ -63,6 +64,20 @@ test('pieces of an extraction on this computer, wherever they are', () => {
   writeFileSync(list, JSON.stringify({ items: [[path, 1, '0123abcd']] })); check(copy, game); writeFileSync(list, kept);
   refuses('data/needs.json', `[${inside},${inside}]`, /holds part of assets\/vfx\/effects\.json/, game);
   refuses('app/text.js', `const a = "${line}"`, /holds part of data\/sheets\/Status\.csv/, game);
+});
+
+test('only the offered fights and what they need are listed', () => {
+  const read = (file) => JSON.parse(readFileSync(join(dist, 'data', file), 'utf8'));
+  const { items, common, scenarios } = read('needs.json'), whole = JSON.parse(readFileSync(join(root, 'public/data/needs.json'), 'utf8'));
+  assert.ok(scenarios.length && scenarios.every(inPublicVersion));
+  assert.deepEqual(scenarios.map((s) => s.id), whole.scenarios.filter(inPublicVersion).map((s) => s.id));
+  // Renumbered, each still means the same items, and none is listed for nobody.
+  for (const s of scenarios) assert.deepEqual(s.items.map((n) => items[n]), whole.scenarios.find((w) => w.id === s.id).items.map((n) => whole.items[n]));
+  assert.deepEqual(common.map((n) => items[n]), whole.common.map((n) => whole.items[n]));
+  assert.equal(new Set([...common, ...scenarios.flatMap((s) => s.items)]).size, items.length);
+  const dumped = read('dump/index.json').scenarios;
+  assert.deepEqual(dumped.map((s) => s.id), scenarios.map((s) => s.id));
+  assert.deepEqual(readdirSync(join(dist, 'data/dump')).sort(), ['index.json', ...dumped.map((s) => s.file)].sort());
 });
 
 // With real files, where this computer has any.

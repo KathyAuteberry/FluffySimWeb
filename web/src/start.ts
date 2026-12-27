@@ -4,6 +4,7 @@ import { initAssets, OWN_FILES_ONLY } from './assets';
 import { registerAssetWorker } from './extract';
 import { Library, type Trouble } from './library';
 import { Getter, fightMenus, openLibrary } from './library-ui';
+import { namedNotOffered, onMenu } from './offer';
 import { params } from './resume';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -35,6 +36,8 @@ function first(lib: Library): Promise<void> {
   show(!lib.kept.size ? 'No game files have been read in this browser yet.'
     : ![...lib.kept.values()].some((k) => k.code !== lib.needs.code) ? 'The last extraction in this browser didn’t finish. It goes on where it stopped.'
     : 'This page has been updated, and some of the files in this browser have to be made again. The rest stay.');
+  const named = params.get('scenario');
+  if (named && !lib.needs.scenarios.some((s) => s.id === named && onMenu(s, true, null))) $('need-why').textContent += ` ${namedNotOffered(named)}`;
   $('need-intro').hidden = lib.kept.size > 0;
   $('need-pick').hidden = false;
   return new Promise((resolve) => {

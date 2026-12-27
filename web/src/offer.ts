@@ -1,0 +1,19 @@
+// What a built copy offers. Development keeps every fight. ship.mjs reads this too.
+
+// FluffySim Native scenarios of these duties; a later version adds names here.
+export const PUBLIC_DUTIES: readonly string[] = ['Futures Rewritten', 'Dancing Mad'];
+
+// A fight as the sim's catalogue and data/needs.json describe it.
+export interface Offerable { id: string; duty: string; native: boolean }
+
+export const inPublicVersion = (f: Offerable): boolean => f.native && PUBLIC_DUTIES.includes(f.duty);
+
+// The fights of a menu. In development a link may also name a scenario FluffySim has since remade.
+export const onMenu = (f: Offerable, built: boolean, named: string | null): boolean => (built ? inPublicVersion(f) : f.native || f.id === named);
+
+const duties = PUBLIC_DUTIES.join(' and ');
+
+export const namedNotOffered = (id: string): string => `This version of the page doesn’t have “${id}”. It has ${duties}.`;
+export const hostPickNotOffered = (id: string, left: boolean): string => left
+  ? `You left the session: the host started “${id}”, which this version of the page doesn’t have. Join again once they pick a ${PUBLIC_DUTIES.join(' or ')} mechanic.`
+  : `The host picked “${id}”, which this version of the page doesn’t have. Ask them for a ${PUBLIC_DUTIES.join(' or ')} mechanic, or you will leave the session when it starts.`;

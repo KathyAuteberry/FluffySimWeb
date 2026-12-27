@@ -4,6 +4,7 @@ import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rm
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { createHash } from 'node:crypto';
 import { homedir } from 'node:os';
+import { inPublicVersion } from './src/offer.ts';
 
 // Vite puts our own code here; "assets" is the address of the visitor's extracted files.
 export const CODE_DIR = "app";
@@ -20,8 +21,8 @@ const ALLOWED = [
 export function ship(publicDir, dist, notices) {
   cpSync(join(publicDir, "asset-sw.js"), join(dist, "asset-sw.js"));
   for (const runtime of ["_framework", "extract/_framework"]) copyRuntime(join(publicDir, runtime), join(dist, runtime));
-  copyDump(join(publicDir, "data/dump"), join(dist, "data/dump"));
-  copyNeeds(publicDir, dist);
+  const offered = copyNeeds(publicDir, dist);
+  copyDump(join(publicDir, "data/dump"), join(dist, "data/dump"), offered);
   writeFileSync(join(dist, "licenses.txt"), notices);
 }
 
@@ -43,14 +44,15 @@ function copyRuntime(from, to) {
   writeFileSync(join(to, "dotnet.js"), text.replace(/\n\/\/# sourceMappingURL=.*/g, ""));
 }
 
-// The simulator's notes on which ids each scenario uses. Copied field
+// The simulator's notes on which ids each offered scenario uses. Copied field
 // by field, so that text can only come along under a name that is ours.
-function copyDump(from, to) {
+function copyDump(from, to, offered) {
   mkdirSync(to, { recursive: true });
   const read = (file) => JSON.parse(readFileSync(join(from, file), "utf8")), write = (file, o) => writeFileSync(join(to, file), JSON.stringify(o));
   const index = read("index.json");
-  write("index.json", { scenarios: index.scenarios.map(({ id, file }) => ({ id, file })), party: index.party });
-  for (const { id, file } of index.scenarios) {
+  const scenarios = index.scenarios.filter((s) => offered.has(s.id));
+  write("index.json", { scenarios: scenarios.map(({ id, file }) => ({ id, file })), party: index.party });
+  for (const { id, file } of scenarios) {
     const { assets, runs } = read(file);
     write(file, { id, runs: [{ origin: runs[0].origin }], assets });
   }
@@ -58,7 +60,8 @@ function copyDump(from, to) {
 
 // What each fight needs from the visitor's game, and how the extractor makes it: names, sizes and
 // fingerprints (tools/Extract, Items.cs). A list written by other code than the extractor in the build
-// would ask visitors for the wrong files, so that is refused.
+// would ask visitors for the wrong files, so that is refused. Fights the page doesn't offer are left out,
+// with the items only they need; returns the ids of the rest.
 function copyNeeds(publicDir, dist) {
   const path = join(publicDir, "data/needs.json");
   if (!existsSync(path)) throw new Error("No list of the files each fight needs: run tools/extract.sh \"\" first.");
@@ -69,10 +72,16 @@ function copyNeeds(publicDir, dist) {
   const dumped = JSON.parse(readFileSync(join(publicDir, "data/dump/index.json"), "utf8")).scenarios.map((s) => s.id).join();
   if (scenarios.map((s) => s.id).join() !== dumped) throw new Error("data/needs.json and data/dump name different fights: run tools/extract.sh \"\" again.");
   const { actions, timelines, eObjs, bnpcs, arenas, party } = recipe;
+  const offered = scenarios.filter(inPublicVersion);
+  if (!offered.length) throw new Error("data/needs.json has none of the fights of src/offer.ts.");
+  const used = [...new Set([...common, ...offered.flatMap((s) => s.items)])].sort((a, b) => a - b), at = new Map(used.map((n, i) => [n, i]));
+  const renumber = (list) => list.map((n) => at.get(n));
+  mkdirSync(join(dist, "data"), { recursive: true });
   writeFileSync(join(dist, "data/needs.json"), JSON.stringify({
-    code, game, recipe: { actions, timelines, eObjs, bnpcs, arenas, party }, items, common,
-    scenarios: scenarios.map(({ id, duty, phase, name, native, items }) => ({ id, duty, phase, name, native, items })),
+    code, game, recipe: { actions, timelines, eObjs, bnpcs, arenas, party }, items: used.map((n) => items[n]), common: renumber(common),
+    scenarios: offered.map(({ id, duty, phase, name, native, items }) => ({ id, duty, phase, name, native, items: renumber(items) })),
   }));
+  return new Set(offered.map((s) => s.id));
 }
 
 // The same fingerprint as Source() in tools/Extract/Items.cs.
