@@ -1265,7 +1265,11 @@ export class Effect {
         o.quaternion.premultiply(q1.setFromAxisAngle(UP, Math.atan2(v8.x, v8.z)));
       }
       o.quaternion.multiply(q1.setFromEuler(e1.set(rot.x, rot.y, rot.z, def.order)));
-      if (def.base && !pt.emitter.lens) o.quaternion.multiply(def.base);
+      if (def.base && !pt.emitter.lens) {
+        o.quaternion.multiply(def.base);
+        // The scale's axes are the particle's, not the quad's: one lying flat is X wide and Z deep.
+        if (def.base === QUAD_BASE[0]) scale.set(scale.z, scale.y, scale.x); else if (def.base === QUAD_BASE[1]) scale.set(scale.x, scale.z, scale.y);
+      }
     }
     if (def.kind === Kind.DecalRing) {
       o.scale.set(scale.x, 1, scale.x);
