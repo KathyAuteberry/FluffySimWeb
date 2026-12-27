@@ -370,6 +370,7 @@ public static partial class SimHost
                 WriteEventObjects(w);
                 WriteVfx(w);
                 WriteTethers(w);
+                WriteMarks(w);
                 WriteActions(w);
                 WriteLearn(w);
             }
@@ -552,6 +553,17 @@ public static partial class SimHost
             w.WriteNumber("sz", s.Scale.Z);
             w.WriteNumber("age", age);
             w.WriteEndObject();
+        }
+        w.WriteEndArray();
+    }
+
+    private static void WriteMarks(Utf8JsonWriter w)
+    {
+        w.WriteStartArray("marks");
+        foreach (var character in AttachedVfx.Characters(game!.World))
+        foreach (var path in AttachedVfx.Loose(character, fake!.BattleCharas))
+        {
+            w.WriteStartArray(); w.WriteNumberValue(character.EntityId); w.WriteStringValue(path); w.WriteEndArray();
         }
         w.WriteEndArray();
     }

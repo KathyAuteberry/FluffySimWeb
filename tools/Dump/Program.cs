@@ -142,7 +142,7 @@ public static class Program
                 fake.Frame(Step, game.Tick);
                 Collect(recorder, game.World.Events.Elapsed, assets, packets);
                 foreach (var character in AttachedVfx.Characters(game.World))
-                foreach (var path in AttachedVfx.Of(character)) assets.Add("vfx", path);
+                foreach (var path in AttachedVfx.Of(character).Concat(AttachedVfx.Loose(character, fake.BattleCharas))) assets.Add("vfx", path);
             }
             foreach (var spawn in fake.Vfx.StaticSpawns) assets.Add("vfx", spawn.Path);
             for (var slot = -1; slot < 100; ++slot)

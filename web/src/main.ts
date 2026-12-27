@@ -372,6 +372,7 @@ function loop(now: number): void {
     if (last.actors) client.setParty(last.actors);
     if (last.packets) { client.apply(last.packets, last.clock); packetLog.push(...last.packets); if (packetLog.length > 2000) packetLog.splice(0, packetLog.length - 2000); }
     for (const [actor, action] of last.acted ?? []) client.act(actor, action);
+    for (const [actor, path] of last.marks ?? []) client.mark({ actor, path });
     client.turn(last.clock);
     if (last.territory && last.origin) {
       view.setArena(last.territory, new THREE.Vector3(...last.origin), 20);
@@ -417,6 +418,7 @@ setInterval(() => {
     last = sim.frame(step, 0, 0, NaN);
     learn.hear(last);
     if (last?.packets) client.apply(last.packets, last.clock);
+    for (const [actor, path] of last?.marks ?? []) client.mark({ actor, path });
     left -= step;
   }
 }, 250);
