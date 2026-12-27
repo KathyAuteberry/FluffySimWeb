@@ -41,6 +41,8 @@ public static partial class SimHost
     {
         var dir = Path.Combine(AppContext.BaseDirectory, "datamining");
         Directory.CreateDirectory(dir);
+        // A sheet of row ids alone (Weather) has no commas, and the reader finds a row's id by the comma after it.
+        if (!csv.AsSpan(0, Math.Max(0, csv.IndexOf('\n'))).Contains(',')) csv = csv.Replace("\r", "").Replace("\n", ",\n");
         File.WriteAllText(Path.Combine(dir, name + ".csv"), csv);
     }
 
@@ -110,6 +112,8 @@ public static partial class SimHost
             {
                 if (!multiplayer.IsHost) return "Only the host starts the fight.";
                 if (game.ActiveScenario is not null) game.Reset();
+                // In game the host walks out of the duty before another; its guests are told to follow.
+                if (game.Zone is { } zone && zone != chosen.Phase.Zone) game.Leave();
                 DebugBotControl.Enabled = botControlsPlayer;
                 multiplayer.SetDebugBotControlled(botControlsPlayer);
                 scenario = chosen;
@@ -163,7 +167,12 @@ public static partial class SimHost
     public static void SetPaused(bool paused) => game!.Paused = paused;
 
     [JSExport]
-    public static void SetBotControl(bool enabled) => DebugBotControl.Enabled = enabled;
+    public static void SetBotControl(bool enabled)
+    {
+        DebugBotControl.Enabled = enabled;
+        // A guest's bot is steered by the host, who has to know; from the next run on.
+        if (multiplayer is { IsHost: false }) multiplayer.SetDebugBotControlled(enabled);
+    }
 
     // moveX/moveZ: the wished world-space direction, its length the share of run speed (backpedalling
     // is slower); facing: radians, or NaN to face the way it moves (or keep, when still).
