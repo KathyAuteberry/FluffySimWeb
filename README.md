@@ -107,9 +107,13 @@ see FluffySim's own credits. What else a copy is made of, and under which licenc
 LTD. This project is not affiliated with Square Enix, and holds none of its files.
 
 The AGPL gives everyone who uses a served copy the right to its source, including that of the
-FluffySim commit compiled into it. Its address goes in `web/src/source.ts`; the page links to it as
-"Source code". While that repository is private the link leads nowhere, so `npm run build` refuses; once
-it is public, `FSW_SOURCE_IS_PUBLIC=1 npm run build`. `npm run build:local` builds a copy to test on this
+FluffySim commit compiled into it. The page links both under "Source code", each at the commit that was
+built: `tools/sync-sim.sh` and `tools/sync-extract.sh` record FluffySim's, the build takes this
+repository's own. The addresses are in `web/src/source.ts`.
+
+`npm run build` refuses while this repository is private (once it is public, say so with
+`FSW_SOURCE_IS_PUBLIC=1 npm run build`), while either checkout had uncommitted changes, and while a
+commit isn't on a branch or tag of its GitHub repository. `npm run build:local` builds a copy to test on this
 computer.
 
 The build is made for Cloudflare's free static hosting: it stays under 25 MiB a file and 20,000 files,

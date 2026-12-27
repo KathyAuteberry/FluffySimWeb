@@ -70,6 +70,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0d1020; col
 #menu .hint, #load-status { color: #99a; font-size: 12px; }
 .legal { display: flex; gap: 14px; margin-top: 12px; font-size: 12px; }
 #menu .legal { justify-content: flex-end; }
+.legal span { color: #99a3c0; }
 .legal a { color: #8fa6ff; text-decoration: none; }
 .legal a[href]:hover { color: #ffb86b; }
 #talk { position: absolute; top: 18%; left: 50%; transform: translateX(-50%); background: #0a0d1ccc; border: 1px solid #b89a5a; border-radius: 6px; padding: 8px 18px; font-size: 15px; }

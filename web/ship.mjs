@@ -5,7 +5,8 @@ import { dirname, join, relative, resolve, sep } from 'node:path';
 import { createHash } from 'node:crypto';
 import { homedir } from 'node:os';
 import { inPublicVersion } from './src/offer.ts';
-import { SOURCE_URL } from './src/source.ts';
+import { FLUFFYSIM_URL, SOURCE_URL } from './src/source.ts';
+import { published, state } from './origin.mjs';
 
 // Vite puts our own code here; "assets" is the address of the visitor's extracted files.
 export const CODE_DIR = "app";
@@ -29,7 +30,7 @@ export function ship(publicDir, dist, notices) {
   for (const runtime of ["_framework", "extract/_framework"]) copyRuntime(join(publicDir, runtime), join(dist, runtime));
   const offered = copyNeeds(publicDir, dist);
   copyDump(join(publicDir, "data/dump"), join(dist, "data/dump"), offered);
-  writeFileSync(join(dist, "licenses.txt"), `${notices}\nSource code of this copy of FluffySim Web: ${SOURCE_URL}\n`);
+  writeFileSync(join(dist, "licenses.txt"), `${notices}\nSource code of this copy:\n${sources(resolve(publicDir, "../..")).map((s) => `  ${s.name}: ${at(s)}`).join("\n")}\n`);
   // Without one, Cloudflare Pages answers a missing file with the page itself and a 200.
   writeFileSync(join(dist, "404.html"), NOT_FOUND);
 }
@@ -223,11 +224,35 @@ export function refuseWithoutSource(url, local, isPublic) {
   if (!isPublic) throw new Error(`This build links to its source at ${url}, and a link to a private repository leads nowhere. Once the repository is public, run \`FSW_SOURCE_IS_PUBLIC=1 npm run build\`. ${instead}`);
 }
 
+// What a build is made of: the page's own checkout, and the FluffySim commits that the sim and the extractor
+// recorded when they were built (tools/sync-sim.sh, tools/sync-extract.sh).
+export function sources(repository) {
+  const record = (file) => { const path = join(repository, "web/public", file); return existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : null; };
+  const sim = record("_framework/origin.json"), extractor = record("extract/_framework/origin.json");
+  const fluffysim = { name: "FluffySim", url: FLUFFYSIM_URL, record: sim };
+  return [{ name: "FluffySim Web", url: SOURCE_URL, dir: repository, record: state(repository) }, fluffysim,
+    ...(extractor && extractor.commit === sim?.commit && extractor.dirty === sim.dirty ? [] : [{ ...fluffysim, name: "FluffySim in the extractor", record: extractor }])];
+}
+
+const at = ({ url, record }) => (record ? `${url}/tree/${record.commit}` : url);
+
+// Why the source of a public build couldn't be had, or "" when it can. `dir` is a checkout that knows the commit.
+export function unavailable(list) {
+  for (const { name, url, dir, record } of list) {
+    if (!record) return `There is no record of the ${name} commit in this build: run tools/sync-sim.sh and tools/sync-extract.sh.`;
+    if (record.dirty) return `${name} was built from a checkout with uncommitted changes: commit them and build again.`;
+    if (!published(dir ?? record.dir, url, record.commit)) return `${name} commit ${record.commit.slice(0, 12)} is not on ${url}, or the repository isn't public: publish it (or fetch, if the remote has moved on) and build again.`;
+  }
+  return "";
+}
+
 // ---- The Vite plugin --------------------------------------------------------------------------
 
 export function shipPlugin(root) {
   const publicDir = resolve(root, "public");
   let dist = resolve(root, "dist");
+  const local = process.env.FSW_LOCAL_BUILD === "1";
+  let linked;
   return {
     name: "ship",
     config: (_, { command, isPreview }) => {
@@ -240,14 +265,20 @@ export function shipPlugin(root) {
       dist = resolve(config.root, config.build.outDir);
       // The development server hands out the extracted game files and the install itself.
       const { host } = config.server;
-      if (config.command === "build") refuseWithoutSource(SOURCE_URL, process.env.FSW_LOCAL_BUILD === "1", process.env.FSW_SOURCE_IS_PUBLIC === "1");
+      if (config.command === "build") {
+        refuseWithoutSource(SOURCE_URL, local, process.env.FSW_SOURCE_IS_PUBLIC === "1");
+        linked = sources(resolve(root, ".."));
+        const why = local ? "" : unavailable(linked);
+        if (why) throw new Error(`${why} For a test on this computer only, run \`npm run build:local\`.`);
+      }
       if (config.command === "serve" && !config.isPreview && host !== undefined && !["localhost", "127.0.0.1", "::1"].includes(String(host)))
         throw new Error("The development server serves game files, so it only listens on this computer. Use `npm run build` and `vite preview` for others.");
     },
     transformIndexHtml: {
       order: "pre",
       handler: (html, ctx) => {
-        html = html.replace(/class="source-link"/g, `class="source-link" href="${SOURCE_URL}"`);
+        const [page, sim] = linked ? linked.map(at) : [SOURCE_URL, FLUFFYSIM_URL];
+        html = html.replace(/class="source-page"/g, `class="source-page" href="${page}"`).replace(/class="source-sim"/g, `class="source-sim" href="${sim}"`);
         return ctx.server ? html : html.replace(/<a id="progress-link"[^]*?<\/a>/, `<a id="licenses-link" href="licenses.txt" target="_blank">Licences</a>`);
       },
     },
