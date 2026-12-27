@@ -203,7 +203,9 @@ export class SceneView {
     const sun = new THREE.DirectionalLight(0xffffff, 1.2);
     sun.position.set(30, 60, 20);
     this.scene.add(hemi, sun, this.cameraLight, this.cameraLight.target, this.tethers, this.waymarks, this.effects.vfx.group);
-    this.warmer = new Warmer(this.renderer, this.scene, this.camera, this.effects.vfx, models);
+    this.effects.models.shade = shadeAsGame;
+    this.arenaScene.add(this.effects.models.group);
+    this.warmer = new Warmer(this.renderer, this.scene, this.camera, this.effects.vfx, models, async (eobj) => this.warmer.object(await this.effects.models.file(eobj) ?? undefined, this.arenaScene));
     this.resize();
     window.addEventListener('resize', () => this.resize());
     canvas.addEventListener('webglcontextrestored', () => { this.parts?.forget(); this.applyLayerFilter(); });

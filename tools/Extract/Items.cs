@@ -51,6 +51,7 @@ static class Items
                 Bnpc.Run(game, opts.With(name)).ToList().ForEach(Uses);
                 break;
             case "humans": Human.Run(game, opts.With(name), recipe.Party.ToDictionary(p => (uint)p.ClassJob)); break;
+            case "eobj": EObjs.WriteModels(game, opts, uint.Parse(name)); break;
             case "bgm": Music.Run(game, opts, [uint.Parse(name)]); break;
             default:
                 if (item.EndsWith(".avfx")) Vfx.One(game, item, opts);
@@ -226,6 +227,7 @@ static class FromDump
             roots.UnionWith(Vfx.Resolve(game, Ids(assets, "tether"), Ids(assets, "lockon"), Ids(assets, "groundVfx"), Ids(assets, "status"), Ids(assets, "action")));
             roots.UnionWith(StatusLoops.Effects(game, Ids(assets, "statusLoop")));
             roots.UnionWith(EObjs.Effects(game, Ids(assets, "eobj")));
+            roots.UnionWith(Ids(assets, "eobj").Where(id => EObjs.HasModels(game, id)).Select(id => $"eobj/{id}"));
             roots.UnionWith(Tmb.Starts(game, Ids(assets, "action").Concat(Human.Buttons), Ids(assets, "actionTimeline"), skeletons));
             actions.UnionWith(Ids(assets, "action"));
             timelines.UnionWith(Ids(assets, "actionTimeline"));

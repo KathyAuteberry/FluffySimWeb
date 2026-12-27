@@ -3,6 +3,7 @@ import type { PacketClient } from './client';
 import type { Actor, Snapshot, Waymark } from './types';
 import { VfxSystem, type Anchor, type Effect, type Fade } from './vfx';
 import type { AnimFx } from './models';
+import { EventModels, type EventModel } from './eobjects';
 import { EffectGroups, played, type GroupPlays, type PlacedEffect } from './groups';
 
 const WAYMARK_FILES: Record<string, string> = { A: 'a', B: 'b', C: 'c', D: 'd', One: '1', Two: '2', Three: '3', Four: '4' };
@@ -14,7 +15,7 @@ const OMEN_EFFECTS = !new URLSearchParams(location.search).has('omenshapes');
 const GROUND_SECONDS = 8; // UNVERIFIED: how long a placed ground effect plays before it is let go.
 
 interface Live { path: string; effect: Effect | null; pending: boolean; seen: number; failed?: boolean }
-interface EventObjectEffects { effects: PlacedEffect[]; plays: GroupPlays }
+interface EventObjectEffects extends EventModel { effects: PlacedEffect[]; plays: GroupPlays }
 
 // Keeps the game's own effects in step with what the sim shows: tethers, effects attached to
 // characters (head markers, status loops, scenario effects), ground effects and waymarks. Anything
@@ -40,6 +41,7 @@ export class SceneEffects {
   private eobjEffects = new Map<number, EventObjectEffects>();
   readonly groups = new EffectGroups(this.vfx);
   private objects = new Set<number>();
+  readonly models = new EventModels();
   // StatusLoopVFX row → its effects.
   private loops: Record<string, string[]> = {};
 
@@ -75,7 +77,7 @@ export class SceneEffects {
 
   update(snap: Snapshot, client: PacketClient | undefined, dt: number, camera: THREE.Camera, waymarks: Waymark[]): void {
     // A run starting over shows everyone again.
-    if ((snap.t ?? 0) < this.runTime) { this.groups.clear('eobj:'); this.objects.clear(); this.fading.clear(); this.queued.length = this.ringing.length = 0; }
+    if ((snap.t ?? 0) < this.runTime) { this.groups.clear('eobj:'); this.models.clear(); this.objects.clear(); this.fading.clear(); this.queued.length = this.ringing.length = 0; }
     this.runTime = snap.t ?? 0;
     this.actors.clear();
     for (const a of snap.actors ?? []) this.actors.set(a.id, a);
@@ -99,6 +101,7 @@ export class SceneEffects {
     }
     this.eventObjects(snap, client);
     this.groups.update(dt);
+    this.models.update(dt);
     this.clock += dt;
     this.actionEffects(snap, client);
     if (WAYMARK_EFFECTS) for (const m of waymarks) {
@@ -130,19 +133,25 @@ export class SceneEffects {
       if (o.hidden || !known) continue;
       seen.add(o.id);
       const key = `eobj:${o.id}`;
+      const root = new THREE.Vector3(o.x, o.y, o.z);
       const place = (e: PlacedEffect): Anchor => {
         const turn = new THREE.Quaternion().setFromAxisAngle(UP, o.rot), at = new THREE.Vector3(...e.position as [number, number, number]).applyQuaternion(turn);
         const p = placed([at.x + o.x, at.y + o.y, at.z + o.z], e.rotation, e.scale);
-        return { ...p, orientation: turn.multiply(p.orientation!) };
+        // The torch in a statue's hand goes where the statue does.
+        const position = !known.pieces?.[e.sub >>> 24] ? p.position : (out: THREE.Vector3) => {
+          const by = this.models.carried(o.id, e.sub);
+          return by ? out.set(e.position[0], e.position[1], e.position[2]).applyMatrix4(by).applyQuaternion(turn).add(root) : p.position(out);
+        };
+        return { ...p, position, orientation: turn.clone().multiply(p.orientation!) };
       };
-      const play = (bits: string[]): void => this.groups.play(key, known.plays, bits, (sub) => { const e = known.effects.find((x) => x.sub === sub); return e ? { path: e.path, anchor: place(e) } : null; });
+      const play = (bits: string[]): void => { this.models.play(o, known, bits); this.groups.play(key, known.plays, bits, (sub) => { const e = known.effects.find((x) => x.sub === sub); return e ? { path: e.path, anchor: place(e) } : null; }); };
       const first = o.state ? played(known.plays, o.state, o.state) : known.plays['0'] ? ['0'] : [];
       const steered = first.length || o.state ? new Set(Object.values(known.plays).flatMap((p) => p.Do.map((s) => s[0]))) : new Set<number>();
-      known.effects.forEach((e, i) => { if (!steered.has(e.sub)) this.keep(`${key}:${i}`, e.path, place(e)); });
       if (!this.objects.has(o.id)) { this.objects.add(o.id); play(first); }
+      known.effects.forEach((e, i) => { if (!steered.has(e.sub) && this.models.carried(o.id, e.sub) !== null) this.keep(`${key}:${i}`, e.path, place(e)); });
       for (const beat of beats) if (beat.object === o.id) play(played(known.plays, beat.timeline, beat.state));
     }
-    for (const id of this.objects) if (!seen.has(id)) { this.objects.delete(id); this.groups.end(`eobj:${id}`); }
+    for (const id of this.objects) if (!seen.has(id)) { this.objects.delete(id); this.groups.end(`eobj:${id}`); this.models.end(id); }
   }
 
   // What the game's action timelines start: the cast effect for as long as the cast bar runs,
@@ -270,6 +279,7 @@ export class SceneEffects {
 
   clear(): void {
     this.groups.clear();
+    this.models.clear();
     this.objects.clear();
     this.queued.length = 0;
     this.casting.clear();
