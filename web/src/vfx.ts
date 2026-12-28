@@ -159,7 +159,7 @@ interface UvSet { scale: Vec3Curve; scroll: Vec3Curve; rot: Curve | null; turn: 
 interface Spread { pos: THREE.Vector3 | null; rot: THREE.Vector3 | null; scl: THREE.Vector3 | null; uv: { scale: THREE.Vector3 | null; scroll: THREE.Vector3 | null; turn: number }[] }
 
 // The particle's draw mode (RMT), VFXEditor's DrawMode.
-const enum DrawMode { Blend = 0, Multiply = 1, Add = 2, Subtract = 3, Screen = 4, Reverse = 5 }
+const enum DrawMode { Blend = 0, Multiply = 1, Add = 2, Subtract = 3, Screen = 4, Reverse = 5, Opacity = 8 }
 
 // Multiply and Screen blend premultiplied colour; three.js premultiplies in the shader.
 function setBlend(m: THREE.MeshBasicMaterial, mode: number): void {
@@ -450,7 +450,8 @@ class EffectDef {
         ring: num(p, 'PrVT') === Kind.DecalRing ? { width: Curve.of(get(data, 'WID')), fan: num(data, 'RF', 1) } : null,
         fresnel: num(p, 'PrVT') === Kind.Model && num(data, 'FrsT') !== 0 ? fresnelOf(data) : null,
         batches: [], additive: rmt !== 0,
-        drawMode: rmt,
+        // UNVERIFIED: 9 to 12 are 1 to 4 again, by what their effects look like.
+        drawMode: rmt > DrawMode.Opacity ? rmt - DrawMode.Opacity : rmt,
         // Rotation bases: 5 screen, 6 camera, 7 move-direction and 9 tree billboards face the
         // camera; 4 and 8 turn only about Y (see draw); the rest follow the world.
         // A windmill with none faces it too: a Maelstrom's darkening glow surrounds its hourglass from every side.
