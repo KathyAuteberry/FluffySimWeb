@@ -71,6 +71,7 @@ export async function loadArenaFile(url: string): Promise<{ scene: THREE.Group; 
       texture.flipY = false;
       texture.wrapS = WRAPS[wrap?.wrapS ?? 10497];
       texture.wrapT = WRAPS[wrap?.wrapT ?? 10497];
+      texture.userData.bytes = json.bufferViews[image.bufferView].byteLength;
       parts.addPicture(texture, span(image.bufferView), image.mimeType);
       return Promise.resolve(texture);
     },

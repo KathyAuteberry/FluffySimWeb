@@ -1193,6 +1193,9 @@ const LAYER_GLOW = 0.5;
 // layer (all three nebulae look the same, though their constants differ sixteenfold), and a scrolling one's gain.
 const NEBULA = 0.5, SCROLLED_SKY = 5;
 
+// The blank picture is 72 bytes; the smallest real one of both arenas is 387.
+const BLANK = 100;
+
 // A layered background material: two textures with a layout and colour each, blended by the
 // vertices. An arena floor's tiles stand diagonally in one and straight in the other.
 function drawLayers(material: THREE.MeshStandardMaterial, data: { diffuse?: number[]; multiDiffuse?: number[]; uvScale?: number[]; emissive?: number[]; multiEmissive?: number[] }): void {
@@ -1306,7 +1309,11 @@ function shadeAsGame(material: THREE.Material): THREE.Material {
   // bg.shpk's emissive colour glows only through its mask (the extractor writes it as the
   // emissive map): unmasked, the floors came out far brighter and greener than retail.
   if (data.shader === 'crystal.shpk' && material.aoMap && data.emissive) drawReflection(material, data.emissive);
-  if (data.layers && material.map) drawLayers(material, data);
+  // A blank second picture (4×4, white) stands for no layer: drawn, it made the edge of Dancing Mad's P1 floor a white
+  // ring, which the game doesn't show. Its nebulae have one too.
+  const layered = !!data.layers && !(material.aoMap && Number(material.aoMap.userData.bytes) < BLANK);
+  if (data.layers && !layered) material.aoMap = null;
+  if (layered && material.map) drawLayers(material, data);
   else if (data.diffuse) material.color.multiply(new THREE.Color(...rgb(data.diffuse)));
   if (material.emissiveMap && data.emissive) {
     material.emissiveMap.colorSpace = THREE.NoColorSpace;
@@ -1323,7 +1330,7 @@ function shadeAsGame(material: THREE.Material): THREE.Material {
       material.transparent = material.forceSinglePass = true;
       material.opacity = 0.7;
     }
-  } else if (glows && !data.layers && data.shader === 'bg.shpk') {
+  } else if (glows && !layered && data.shader === 'bg.shpk') {
     // No sparse mask: the whole piece glows, by its own picture (lanterns, crystals, Dancing Mad's floors).
     material.emissiveMap = material.map;
     material.emissive.setRGB(...rgb(data.emissive!));
