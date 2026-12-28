@@ -2,8 +2,8 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-const own = /^\/assets\/(bnpc\/\d+\.glb|humans\/job_\d+\.glb|bgm\/.+\.ogg|territory\/.+|sounds\/.+\.(wav|ogg)|(vfx|bg|bgcommon|chara)\/.+\.(json|png))$/;
-const shared = /^\/assets\/vfx\/(index|actions|tmb|played|sounds)\.json$/;
+const own = /^\/assets\/((bnpc|eobj)\/\d+\.glb|humans\/job_\d+\.glb|bgm\/.+\.ogg|territory\/.+|sounds\/.+\.(wav|ogg)|(vfx|bg|bgcommon|chara)\/.+\.(json|png))$/;
+const shared = /^\/assets\/vfx\/(index|actions|tmb|played|sounds|loops)\.json$/;
 
 // (scenario id) → (path) → the page asked for something the list leaves out.
 export function lists(web) {
@@ -16,7 +16,7 @@ export function lists(web) {
     if (item.endsWith('.scd')) return JSON.stringify(sounds[item] ?? '').match(/[^"]+\.(wav|ogg)/g)?.map((f) => `sounds/${f}`) ?? [];
     if (kind === 'bgm') return [`bgm/${music[name]?.File}`];
     if (kind === 'humans') return [`humans/job_${name}.glb`];
-    return [kind === 'bnpc' ? `${item}.glb` : `${item}/`];
+    return [kind === 'bnpc' || kind === 'eobj' ? `${item}.glb` : `${item}/`];
   };
   const common = needs.common.map((i) => needs.items[i][0]);
   return (id) => {

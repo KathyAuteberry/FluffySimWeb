@@ -9,6 +9,7 @@ import * as THREE from 'three';
 import { Sim } from './sim';
 import { SceneView } from './scene';
 import { Controls, type MovementType } from './input';
+import { Walk } from './walk';
 import { esc } from './escape';
 import { Hud } from './hud';
 import { Hotbar, type Button } from './hotbar';
@@ -17,9 +18,12 @@ import { Keys } from './keys';
 import { Learn } from './learn';
 import { Lobby, pageWords } from './lobby';
 import { loadGameData } from './gamedata';
+import { hostPickNotOffered, namedNotOffered, onMenu } from './offer';
 import { JOBS, JOBS_OF_ROLE, ROLES, ROLE_SHORT } from './roles';
 import type { CatalogEntry, Packet, Snapshot } from './types';
 import { PacketClient } from './client';
+import { Chat } from './chat';
+import './chat.css';
 import { ModelLibrary } from './models';
 import { PerfOverlay } from './perf';
 import { Music } from './audio';
@@ -96,17 +100,19 @@ async function boot(): Promise<void> {
     if (OWN_FILES_ONLY) { const lib = await Library.open(); if (typeof lib !== 'string') library = lib; }
     $('files').hidden = !library;
     const [loaded] = await Promise.all([Sim.load((t) => (status.textContent = t)), loadGameData(), models.load(), music.load(), sounds.load()]);
-    // The older scenarios FluffySim remade stay out of the menu; a link can still name one.
+    // The older scenarios FluffySim remade stay out of the menu.
     const wanted = params.get('scenario');
-    catalog = (await loaded.catalog()).filter((c) => c.native || c.id === wanted);
+    catalog = (await loaded.catalog()).filter((c) => onMenu(c, OWN_FILES_ONLY, wanted));
+    const notThere = wanted && !catalog.some((c) => c.id === wanted) ? namedNotOffered(wanted) : '';
     await rehearse(loaded);
     sim = loaded;
     sim.setTankMitigation(mitigation.checked);
     fillMenus();
-    status.textContent = LOADING;
+    status.textContent = notThere || LOADING;
+    if (notThere) hud.addLog(notThere);
     void view.prepared().then(() => { if (status.textContent === LOADING) status.textContent = 'Ready.'; });
     // ?autostart lets the page start straight into a run, for automated checks and bookmarks.
-    if (params.has('autostart') || early) void start();
+    if ((params.has('autostart') && !notThere) || early) void start();
   } catch (e) {
     console.error(e);
     status.textContent = `Failed to load: ${(e as Error).message}`;
@@ -210,7 +216,7 @@ async function rehearse(loaded: Sim): Promise<void> {
   let opening: Snapshot | undefined;
   const effects = await loaded.rehearse(id, 0, Number(params.get('role') ?? 4),
     (s) => { opening = s; if (s.territory && s.origin) view.setArena(s.territory, new THREE.Vector3(...s.origin), 20); },
-    (phase, layers, mapEffects, plays) => { view.expectArena(phase, layers, mapEffects); view.expectPlays(plays); },
+    (phase, weather, layers, mapEffects, plays) => { view.expectArena(phase, weather, layers, mapEffects); view.expectPlays(plays); },
     (seconds) => { status.textContent = `Rehearsing the fight… ${seconds.toFixed(0)} s${early ? SKIP : ''}`; return !hurry; }).catch((e) => { console.warn('rehearsal failed', e); return new Set<string>(); });
   view.warmEffects(effects);
   status.textContent = LOADING + (early ? SKIP : '');
@@ -225,13 +231,34 @@ const nextFrame = (): Promise<unknown> => new Promise((resolve) => { requestAnim
 let mpRefusal = '';
 let early = false, hurry = false, skip = (): void => {};
 const hurried = new Promise<void>((resolve) => { skip = resolve; });
+
+// Only the fight the page opens with is rehearsed. Another one waits for its arena and its pictures: started
+// without them, its markers came up late and unfinished. Asked again, it starts at once.
+const prepared = new Set<string>();
+let skipPreparing: (() => void) | null = null;
+// The next fight's arena is up already, so the fight still shown must not bring its own back.
+let arenaHeld: { from: string | undefined } | null = null;
+async function prepare(): Promise<void> {
+  if (hurry) { hurry = false; return; }
+  for (let id = scenarioSelect.value; !prepared.has(id) || last?.scenario !== id && arenaHeld?.from !== last?.scenario; id = scenarioSelect.value) {
+    status.textContent = LOADING + SKIP;
+    const skipped = new Promise<void>((resolve) => { skipPreparing = resolve; });
+    if (last?.scenario !== id) arenaHeld = { from: last?.scenario };
+    view.warm(id);
+    try { await Promise.race([view.openArena(id).then(() => view.prepared()), skipped]); } finally { skipPreparing = null; }
+    prepared.add(id);
+  }
+}
+
 async function start(watch = false): Promise<void> {
   if (!sim) {
     if (early) { hurry = true; skip(); }
     early = true;
     return;
   }
-  if (!sim || !await getFiles(scenarioSelect.value)) return;
+  if (skipPreparing) { skipPreparing(); return; }
+  if (!await getFiles(scenarioSelect.value)) return;
+  await prepare();
   status.textContent = 'Ready.';
   hud.clearLog();
   client.reset();
@@ -241,6 +268,7 @@ async function start(watch = false): Promise<void> {
   if (error) {
     hud.addLog(`Start failed: ${error}`);
     status.textContent = mpRefusal = error;
+    arenaHeld = null;
     menu.classList.remove('hidden');
     return;
   }
@@ -306,7 +334,9 @@ const hotbar = new Hotbar($('hotbar'), keys, (b) => void useAction(b));
 keys.onPress = (id) => { hotbar.pressKey(id); };
 keys.on('target.next', () => targeting.cycle());
 keys.on('pause', () => togglePause());
-keys.on('restart', () => void start());
+const chat = new Chat(keys, () => sim, { on: () => controls.cammy, set: (on) => { controls.cammy = on; }, say: (text) => hud.addLog(text) });
+keys.on('chat', () => chat.write());
+keys.on('restart', () => { if (!chat.writeAsGuest()) void start(); });
 const learn = new Learn(keys, hotbar, {
   resume: () => { if (paused) togglePause(); },
   again: () => void start(), play: () => void start(), watch: () => void start(true),
@@ -321,9 +351,11 @@ hud.onPick((id) => { targeting.id = id; });
 let waits = false, menuWas = false;
 const binder = new KeyBinder(keys, (id) => hotbar.nameOf(id), () => JOBS[Number(jobSelect.value)] ?? 'job’s', (open) => {
   $('tb-keys').classList.toggle('on', open);
+  hotbar.edit(open);
   if (open) { menuWas = !menu.classList.contains('hidden'); menu.classList.add('hidden'); } else menu.classList.toggle('hidden', !menuWas);
   if (open) { waits = last?.status === 'Running' && !paused; if (waits) togglePause(); } else if (waits && paused) togglePause();
-});
+}, () => hotbar.resetPlaces());
+hotbar.moved = (text) => binder.say(text);
 $('tb-keys').addEventListener('click', () => binder.toggle());
 keys.listen(showKeys);
 function showKeys(): void {
@@ -351,6 +383,11 @@ client.stateOf = (row) => view.modelState(row);
 const packetLog: Packet[] = [];
 (window as unknown as { __fsw: unknown }).__fsw = { perf, music, sounds, client, keys, hotbar, packetLog, view, controls, focus, get sim() { return sim; }, get last() { return last; } };
 
+const walk = new Walk();
+const FOLLOW = 0.05;
+const spot = new THREE.Vector3();
+// The camera comes after the player, the same at every frame rate.
+function follow(who: { x: number; y: number; z: number }, dt: number): void { focus.lerp(spot.set(who.x, who.y, who.z), 1 - Math.exp(-dt / FOLLOW)); }
 let previous = performance.now(), together = false;
 function loop(now: number): void {
   const dt = Math.min(0.1, (now - previous) / 1000);
@@ -361,6 +398,7 @@ function loop(now: number): void {
     const mine = last?.actors?.find((a) => a.player);
     const move = controls.movement(dt, mine && !botPlays() ? mine.rot : NaN);
     last = sim.frame(dt, move.x, move.z, move.facing);
+    if (leftUnoffered(last?.scenario)) last = null;
   }
   if (last) {
     // The host has started: out of the way at once, before anything is loaded.
@@ -370,21 +408,34 @@ function loop(now: number): void {
     if (paused !== !!last.paused) { paused = !!last.paused; $('tb-pause').classList.toggle('on', paused); }
     const t0 = performance.now();
     if (last.actors) client.setParty(last.actors);
+    // The client adds an action's extra time to its bar alone: the hit still lands at the cast's own end.
+    for (const { cast } of last.actors ?? []) if (cast) cast.bar = cast.total + (view.castExtra(cast.action) ?? 0) / 10;
     if (last.packets) { client.apply(last.packets, last.clock); packetLog.push(...last.packets); if (packetLog.length > 2000) packetLog.splice(0, packetLog.length - 2000); }
     for (const [actor, action] of last.acted ?? []) client.act(actor, action);
+    for (const [actor, path] of last.marks ?? []) client.mark({ actor, path });
     client.turn(last.clock);
-    if (last.territory && last.origin) {
+    if (arenaHeld && last.scenario !== arenaHeld.from) arenaHeld = null;
+    if (last.territory && last.origin && !arenaHeld) {
       view.setArena(last.territory, new THREE.Vector3(...last.origin), 20);
       // Between fights the sim holds no layers or map effects; the arena keeps its last look then.
       const idle = last.status === 'InZone' || last.status === 'Offline';
-      if (!idle || !view.arenaLook) view.setArenaState(last.phase, last.layers ?? [], client.mapEffects, client.mapVersion);
+      if (!idle || !view.arenaLook) view.setArenaState(last.phase, client.weather.id, last.layers ?? [], client.mapEffects, client.mapVersion);
     }
     view.setWaymarks(last.waymarks ?? []);
     if (last.origin) view.setBoundary(last.boundary, new THREE.Vector3(...last.origin));
     const me = last.actors?.find((a) => a.player);
+    // Only the picture: everything else goes by the sim's own place.
+    let shown = last;
+    if (me && sim && !botPlays()) {
+      const drawn = { ...me, ...walk.place(me, dt, sim.answered, sim.underway, last.speed ?? 1, !!last.paused) };
+      shown = { ...last, actors: last.actors!.map((a) => (a === me ? drawn : a)) };
+      if (!controls.pinnedFocus) follow(drawn, dt);
+    } else {
+      walk.reset();
+      if (me && !controls.pinnedFocus) follow(me, dt);
+    }
     if (controls.pinnedFocus) focus.copy(controls.pinnedFocus);
-    else if (me) focus.lerp(new THREE.Vector3(me.x, me.y, me.z), Math.min(1, dt * 20));
-    view.update(last, me?.id ?? null, client);
+    view.update(shown, me?.id ?? null, client);
     hud.target = targeting.id;
     hud.update(last, client);
     hotbar.update(last);
@@ -415,8 +466,10 @@ setInterval(() => {
   while (left > 0) {
     const step = Math.min(0.1, left);
     last = sim.frame(step, 0, 0, NaN);
+    if (leftUnoffered(last?.scenario)) { last = null; break; }
     learn.hear(last);
     if (last?.packets) client.apply(last.packets, last.clock);
+    for (const [actor, path] of last?.marks ?? []) client.mark({ actor, path });
     left -= step;
   }
 }, 250);
@@ -424,14 +477,33 @@ void boot();
 
 // ---- Play together -------------------------------------------------------------------------
 const SEAT_ANSWER_MS = 2000;
-let mpStarting = false, mpInSession = false, mpWaited = '', mpSeated = '', mpWasRunning = false, mpAsked = 0;
+let mpStarting = false, mpInSession = false, mpWaited = '', mpSeated = '', mpWasRunning = false, mpAsked = 0, mpLeft = '';
+
+// A guest follows the host's choice, and the host may be a plugin or a development copy with fights
+// this version doesn't offer. The guest leaves rather than join one. True once it has.
+function leftUnoffered(id: string | null | undefined): boolean {
+  if (!sim || !id || catalog.some((c) => c.id === id)) return false;
+  const s = sim.mpState();
+  if (!s.inSession || s.isHost) return false;
+  if (!mpLeft) {
+    mpLeft = hostPickNotOffered(id, true);
+    sim.mpLeave();
+    client.reset();
+    music.stop();
+    sounds.setPaused(true);
+    hud.addLog(mpLeft);
+    menu.classList.remove('hidden');
+    $<HTMLDetailsElement>('mp-box').open = true;
+  }
+  return true;
+}
 function mpResult(error: string): void {
   if (error) hud.addLog(`Multiplayer: ${error}`);
   renderMp();
 }
 const lobby = new Lobby(new URLSearchParams(location.search), {
-  host: async (relay, name) => { if (sim) mpResult(await sim.mpHost(relay, name)); },
-  join: async (relay, code, name) => { if (sim) mpResult(await sim.mpJoin(relay, code, name)); },
+  host: async (relay, name) => { mpLeft = ''; if (sim) mpResult(await sim.mpHost(relay, name)); },
+  join: async (relay, code, name) => { mpLeft = ''; if (sim) mpResult(await sim.mpJoin(relay, code, name)); },
   leave: () => { sim?.mpLeave(); renderMp(); },
   take: (seat) => { roleSelect.value = String(seat); fillJobs(); mpClaim(); },
   standUp: () => { sim?.mpRelease(); renderMp(); },
@@ -443,7 +515,9 @@ jobSelect.addEventListener('change', () => { if (sim?.mpState().myRole) mpClaim(
 function renderMp(): void {
   if (!sim) return;
   const s = sim.mpState(), fight = catalog.find((c) => c.id === (s.isHost ? scenarioSelect.value : s.scenario));
-  lobby.render(s, fight?.seats);
+  const refused = s.inSession && !s.isHost && s.scenario && !fight;
+  if (refused && s.started) leftUnoffered(s.scenario);
+  lobby.render(s, fight?.seats, mpLeft || (refused ? hostPickNotOffered(s.scenario!, false) : ''));
   // Why the last start failed stands until somebody moves.
   const seated = s.members.map((m) => m.role).join();
   if (seated !== mpSeated && mpRefusal && status.textContent === mpRefusal) { status.textContent = 'Ready.'; mpRefusal = ''; }

@@ -1,8 +1,10 @@
+import type { ChatNews, SendResult } from './chat';
 import { PacketClient } from './client';
 import { omenPath } from './effects';
 import { startRuntime, type HostExports, type SimReply, type SimRequest } from './sim-host';
 import type { Button } from './hotbar';
 import type { CatalogEntry, Snapshot } from './types';
+import type { Sent } from './walk';
 
 // The sheets DataminingGameData reads; tools/Extract writes them from the game install.
 const SHEETS = [
@@ -29,6 +31,9 @@ export abstract class Sim {
   // Takes the sim `dt` seconds on. From a worker the answer comes a frame later: this returns the
   // newest state there is, and never the same packets twice.
   abstract frame(dt: number, moveX: number, moveZ: number, facing: number): Snapshot | null;
+  // Of the player's walking, what the last frame()'s snapshot was the first to take in, and what it hasn't yet.
+  answered: Sent | null = null;
+  underway: Sent[] = [];
 
   abstract mpState(): MpState;
 
@@ -80,13 +85,17 @@ export abstract class Sim {
   mpLeave(): void { void this.call('MpLeave'); }
   mpRelease(): void { void this.call('MpRelease'); }
   mpClaim(role: number, job: number): void { void this.call('MpClaim', role, job); }
+  // Null when nothing has changed since `stamp`.
+  async chatNews(stamp: number, after: number, shown: boolean): Promise<ChatNews | null> { const json: string = await this.call('ChatNews', stamp, after, shown); return json ? JSON.parse(json) : null; }
+  chatSend(text: string): Soon<SendResult> { return this.call('ChatSend', text); }
+  chatMute(member: string, muted: boolean): void { void this.call('ChatMute', member, muted); }
 
   // Plays a scenario unseen from start to end. The runtime prepares each piece of code the first time
   // it runs, which in the middle of a fight held frames up by as much as 0.2 s. Returns the effects and
   // omens the run showed; `arena` hears of every state the arena takes; `progress` ends it early by
   // returning false. Only before the page's own frames begin: there is one sim.
   async rehearse(id: string, strat: number, role: number, began: (snapshot: Snapshot) => void,
-    arena: (phase: string | undefined, layers: [number, boolean][], mapEffects: Map<number, number>, plays: PacketClient['mapPlays']) => void, progress: (seconds: number) => boolean): Promise<Set<string>> {
+    arena: (phase: string | undefined, weather: number, layers: [number, boolean][], mapEffects: Map<number, number>, plays: PacketClient['mapPlays']) => void, progress: (seconds: number) => boolean): Promise<Set<string>> {
     const effects = new Set<string>(), client = new PacketClient();
     let layout = '';
     try {
@@ -96,12 +105,12 @@ export abstract class Sim {
         for (const [path] of json.matchAll(/\w[\w/]*\.avfx/g)) effects.add(path);
         for (const [, omen] of json.matchAll(/"omen":"([^"]+)"/g)) effects.add(omenPath(omen));
         const now = /"phase":"[^"]*"/.exec(json)?.[0] + ' ' + /"layers":\[(?:\[[^\]]*\],?)*\]/.exec(json)?.[0];
-        if (n === 0 || now !== layout || /"k":"map(?:Effect|Snapshot)"/.test(json)) {
+        if (n === 0 || now !== layout || /"k":"(?:map(?:Effect|Snapshot)|weather)"/.test(json)) {
           const snapshot = JSON.parse(json) as Snapshot;
           layout = now;
           client.apply(snapshot.packets ?? [], snapshot.clock);
           if (n === 0) began(snapshot);
-          if (snapshot.territory) arena(snapshot.phase, snapshot.layers ?? [], client.mapEffects, client.mapPlays.splice(0));
+          if (snapshot.territory) arena(snapshot.phase, client.weather.id, snapshot.layers ?? [], client.mapEffects, client.mapPlays.splice(0));
         }
         if (n > 10 && !json.includes('"status":"Running"')) break;
         if (n % 4 === 3) { if (!progress(n * REHEARSAL_STEP)) break; await new Promise((r) => { setTimeout(r); }); }
@@ -133,6 +142,7 @@ class PageSim extends Sim {
     this.cost.step = t1 - t0;
     this.cost.parse = performance.now() - t1;
     this.cost.bytes = json.length;
+    this.answered = { dt, x: moveX, z: moveZ, facing };
     return snapshot;
   }
 }
@@ -148,6 +158,7 @@ class WorkerSim extends Sim {
   // The frame asked for and not yet answered; time passing meanwhile goes with the next one.
   private asked = 0;
   private owed = 0;
+  private flight: Sent | null = null;
   private arrived: string[] = [];
   private latest: Snapshot | null = null;
   private session = NO_SESSION;
@@ -185,6 +196,7 @@ class WorkerSim extends Sim {
   async start(id: string, strat: number, seed: number, role: number, job: number, bot: boolean): Promise<string> {
     this.arrived = [];
     this.asked = this.owed = 0;
+    this.flight = null;
     this.latest = null;
     const error = await super.start(id, strat, seed, role, job, bot);
     // Whether it went through is read from here; what was known before is out of date.
@@ -202,11 +214,14 @@ class WorkerSim extends Sim {
 
   frame(dt: number, moveX: number, moveZ: number, facing: number): Snapshot | null {
     this.owed = Math.min(CATCH_UP, this.owed + dt);
+    this.answered = this.asked ? null : this.flight;
     if (!this.asked) {
       this.asked = this.nextId++;
+      this.flight = { dt: this.owed, x: moveX, z: moveZ, facing };
       this.send({ id: this.asked, frame: { dt: this.owed, moveX, moveZ, facing } });
       this.owed = 0;
     }
+    this.underway = [...(this.flight ? [this.flight] : []), ...(this.owed ? [{ dt: this.owed, x: moveX, z: moveZ, facing }] : [])];
     const began = performance.now(), snapshots = this.arrived.map((json) => JSON.parse(json) as Snapshot);
     this.cost.bytes = this.arrived.reduce((n, json) => n + json.length, 0);
     this.arrived = [];

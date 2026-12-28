@@ -1,5 +1,6 @@
 import type { MpState } from './sim';
 import { esc } from './escape';
+import { LONGEST_NAME, playerName } from './name.ts';
 import { JOBS, ROLES, ROLE_SHORT, roleColor } from './roles';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -25,7 +26,8 @@ export class Lobby {
 
   constructor(params: URLSearchParams, private readonly does: LobbyDoes) {
     this.relay.value = params.get('relay') || localStorage.getItem('mp-relay') || DEFAULT_RELAY;
-    this.name.value = localStorage.getItem('mp-name') || 'Web player';
+    this.name.maxLength = LONGEST_NAME;
+    this.name.value = playerName(localStorage.getItem('mp-name') ?? '');
     this.code.value = params.get('code') ?? '';
     if (this.code.value) $<HTMLDetailsElement>('mp-box').open = true;
     $('mp-host').addEventListener('click', () => { this.remember(); does.host(this.relay.value, this.name.value); });
@@ -51,13 +53,14 @@ export class Lobby {
 
   private remember(): void {
     this.relay.value = this.relay.value.trim() || DEFAULT_RELAY;
-    this.name.value = this.name.value.trim() || 'Web player';
+    this.name.value = playerName(this.name.value);
     localStorage.setItem('mp-relay', this.relay.value);
     localStorage.setItem('mp-name', this.name.value);
   }
 
   // `seats`: a smaller duty's names for its seats, null for those it doesn't have.
-  render(s: MpState, seats?: (string | null)[]): void {
+  // `note`: said instead of how the session stands.
+  render(s: MpState, seats?: (string | null)[], note = ''): void {
     const ready = s.inSession && s.connected && !!s.code && !s.waitingForHost && s.members.some((m) => m.me);
     $('mp-connect').hidden = s.inSession;
     $('mp-lobby').hidden = !s.inSession;
@@ -66,7 +69,7 @@ export class Lobby {
     const standing = s.members.filter((m) => !m.role), host = s.members.find((m) => m.host), me = s.members.find((m) => m.me);
     // Only the host is told apart: everyone's version has to match the host's.
     const otherVersion = !s.isHost && !!host?.otherVersion;
-    $('mp-status').textContent = !s.inSession ? s.error ?? ''
+    $('mp-status').textContent = note ? note : !s.inSession ? s.error ?? ''
       : s.reconnecting ? 'The connection dropped. Reconnecting…'
       : !s.connected || !s.code ? 'Connecting…'
       : s.waitingForHost || !me ? 'Waiting for the host to answer…'

@@ -4,7 +4,7 @@ import type { VfxSystem } from './vfx';
 
 interface Assets {
   action?: number[]; actionTimeline?: number[]; bnpcBase?: number[]; transformation?: number[]; classJob?: number[]; eobj?: number[]; groundVfx?: number[]; lockon?: number[];
-  status?: number[]; tether?: number[]; vfx?: string[];
+  status?: number[]; statusLoop?: number[]; tether?: number[]; territory?: number[]; vfx?: string[];
 }
 
 const DUMP = `${import.meta.env.BASE_URL}data/dump/`;
@@ -12,6 +12,10 @@ const WAYMARKS = ['a', 'b', 'c', 'd', '1', '2', '3', '4'].map((f) => `vfx/common
 
 // Loads what a scenario will show and compiles its shaders before the scenario needs them: met for
 // the first time in the middle of a fight, each held up the frame it appeared in.
+async function eobjects(): Promise<Record<string, { effects: { path: string }[]; pieces?: object }>> {
+  return await (await fetch(`${import.meta.env.BASE_URL}assets/eobj.json`)).json().catch(() => ({}));
+}
+
 export class Warmer {
   private readonly done = new Set<string>();
   // The scene is drawn to an HDR target, for which three.js compiles its shaders differently than
@@ -19,13 +23,18 @@ export class Warmer {
   private readonly hdr = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
 
   constructor(private readonly renderer: THREE.WebGLRenderer, private readonly scene: THREE.Scene, private readonly camera: THREE.Camera,
-    private readonly vfx: VfxSystem, private readonly models: ModelLibrary) {}
+    private readonly vfx: VfxSystem, private readonly models: ModelLibrary,
+    private readonly prop: (eobj: number) => Promise<void>) {}
 
   async scenario(id: string): Promise<void> {
     const assets = await this.assetsOf(id);
     if (!assets) return;
     for (const job of assets.classJob ?? []) await this.once(`job:${job}`, async () => this.object((await this.models.human(job))?.object));
     for (const base of this.bodies(assets)) await this.once(`bnpc:${base}`, async () => this.object((await this.models.instance(base))?.object));
+    if (assets.eobj?.length) {
+      const known = await eobjects();
+      for (const id of assets.eobj) if (known[id]?.pieces) await this.once(`eobj:${id}`, () => this.prop(id));
+    }
     for (const path of await this.effects(assets)) await this.once(path, () => this.effect(path));
   }
 
@@ -34,11 +43,19 @@ export class Warmer {
     for (const path of paths) await this.once(path, () => this.effect(path));
   }
 
-  private async assetsOf(id: string): Promise<Assets | null> {
+  // The arena a scenario begins in, and its middle.
+  async place(id: string): Promise<{ territory: number; origin: [number, number, number] } | null> {
+    const known = await this.known(id), territory = known?.assets.territory?.[0], origin = known?.runs?.[0]?.origin;
+    return territory && origin ? { territory, origin } : null;
+  }
+
+  private async assetsOf(id: string): Promise<Assets | null> { return (await this.known(id))?.assets ?? null; }
+
+  private async known(id: string): Promise<{ assets: Assets; runs?: { origin?: [number, number, number] }[] } | null> {
     try {
       const index = await (await fetch(`${DUMP}index.json`)).json() as { scenarios: { id: string; file: string }[] };
       const file = index.scenarios.find((s) => s.id === id)?.file;
-      return file ? (await (await fetch(DUMP + encodeURIComponent(file))).json()).assets : null;
+      return file ? await (await fetch(DUMP + encodeURIComponent(file))).json() : null;
     } catch { return null; }
   }
 
@@ -56,10 +73,14 @@ export class Warmer {
     for (const id of assets.groundVfx ?? []) add(this.vfx.groundPath(id));
     for (const base of bases) add(this.models.vfx(base));
     if (assets.eobj?.length) {
-      const placed = await (await fetch(`${import.meta.env.BASE_URL}assets/eobj.json`)).json().catch(() => ({})) as Record<string, { effects: { path: string }[] }>;
+      const placed = await eobjects();
       for (const id of assets.eobj) for (const e of placed[id]?.effects ?? []) add(e.path);
     }
     for (const id of assets.status ?? []) this.vfx.statusLoopPaths(id).forEach(add);
+    if (assets.statusLoop?.length) {
+      const loops = await (await fetch(`${import.meta.env.BASE_URL}assets/vfx/loops.json`)).json().catch(() => ({})) as Record<string, string[]>;
+      for (const row of assets.statusLoop) loops[row]?.forEach(add);
+    }
     for (const id of assets.actionTimeline ?? [])
       for (const skeleton of skeletons) for (const e of this.vfx.timeline(this.vfx.playedKey(id), skeleton)) add(e.path);
     for (const id of assets.action ?? []) {

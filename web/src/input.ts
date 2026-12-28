@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { Keys } from './keys';
+import { turned } from './walk';
 
 // FFXIV's two movement types (Character Configuration › Control Settings › Movement Settings):
 //  - standard: character-based. W runs where the character faces, S backpedals at reduced speed
@@ -16,6 +17,8 @@ const TURN_RATE = Math.PI; // radians per second
 // How fast the camera keys turn it; the game's own rate is UNVERIFIED.
 const CAMERA_RATE = 2.2;
 
+const GIVEN = 30;
+
 export interface MoveInput {
   // World-space XZ direction (+X east, +Z south); length is the share of run speed.
   x: number;
@@ -26,14 +29,22 @@ export interface MoveInput {
 
 const STORAGE_KEY = 'fsw.movement';
 
+// How high above the player's feet the camera looks, in metres, and how fast its keys move that. The game's
+// own limits are UNVERIFIED: these go from the feet to well over the head.
+const HEIGHT = 1.4, LOWEST = 0, HIGHEST = 4, HEIGHT_RATE = 1.5;
+const HEIGHT_KEY = 'fsw.camera.height';
+
 // The game's own camera stops at 20 m. Further out, effects built to be seen from inside the arena
 // show their backs: the Oracle's dark sphere under the floor, for one.
 const MAX_DISTANCE = 20;
+// With /cammy, for whoever wants it anyway: the whole arena and some night around it, short of where the fog begins.
+const CAMMY_DISTANCE = 60;
 
 export class Controls {
   yaw = Math.PI;      // camera sits south of the player, looking north
   pitch = 0.75;
   distance = MAX_DISTANCE;
+  height = HEIGHT;
   // ?cam=yawDeg,pitchDeg,distM pins the camera so two recordings (game and web) share one angle.
   readonly pinned: boolean;
   // ?pose=px,py,pz,lx,ly,lz parks the camera at that world position looking at that world point
@@ -44,10 +55,13 @@ export class Controls {
   // up direction: from the arena's side that rolls the picture.
   private readonly up: THREE.Vector3 | null = null;
   movementType: MovementType;
+  private farthest = MAX_DISTANCE;
   private buttons = 0;
   private lastX = 0;
   private lastY = 0;
   private facing = NaN;
+  // The facings the sim was given lately: it reports them back a few frames late.
+  private readonly given: number[] = [];
 
   constructor(private readonly element: HTMLElement, private readonly keys: Keys) {
     const params = new URLSearchParams(location.search);
@@ -57,6 +71,9 @@ export class Controls {
     const pose = params.get('pose');
     this.pinned = cam !== null || pose !== null;
     this.pinnedFocus = null;
+    const height = Number.parseFloat(localStorage.getItem(HEIGHT_KEY) ?? '');
+    // A pinned camera frames what the game's does.
+    if (!this.pinned && Number.isFinite(height)) this.height = THREE.MathUtils.clamp(height, LOWEST, HIGHEST);
     if (cam) {
       const [yaw, pitch, dist] = cam.split(',').map(Number);
       if (Number.isFinite(yaw)) this.yaw = (yaw * Math.PI) / 180;
@@ -102,7 +119,7 @@ export class Controls {
     element.addEventListener('wheel', (e) => {
       e.preventDefault();
       if (this.pinned) return;
-      this.distance = THREE.MathUtils.clamp(this.distance * Math.exp(e.deltaY * 0.001), 3, MAX_DISTANCE);
+      this.distance = THREE.MathUtils.clamp(this.distance * Math.exp(e.deltaY * 0.001), 3, this.farthest);
     }, { passive: false });
     window.addEventListener('blur', () => { this.buttons = 0; });
   }
@@ -116,8 +133,10 @@ export class Controls {
     if (this.pinned) return;
     const axis = (less: string, more: string): number => (this.keys.held(more) ? 1 : 0) - (this.keys.held(less) ? 1 : 0);
     this.yaw += axis('camera.right', 'camera.left') * CAMERA_RATE * dt;
-    this.pitch = THREE.MathUtils.clamp(this.pitch + axis('camera.down', 'camera.up') * CAMERA_RATE * 0.5 * dt, -0.2, 1.45);
-    this.distance = THREE.MathUtils.clamp(this.distance * Math.exp(axis('camera.in', 'camera.out') * 1.5 * dt), 3, MAX_DISTANCE);
+    this.pitch = THREE.MathUtils.clamp(this.pitch + axis('camera.up', 'camera.down') * CAMERA_RATE * 0.5 * dt, -0.2, 1.45);
+    const raise = axis('camera.lower', 'camera.raise');
+    if (raise) this.raise(raise * HEIGHT_RATE * dt);
+    this.distance = THREE.MathUtils.clamp(this.distance * Math.exp(axis('camera.in', 'camera.out') * 1.5 * dt), 3, this.farthest);
   }
 
   // Called once per frame with the character's current facing from the sim (NaN when there is
@@ -145,7 +164,9 @@ export class Controls {
 
   private standard(dt: number, current: number, forward: boolean, back: boolean, left: boolean, right: boolean,
     strafeLeft: boolean, strafeRight: boolean): MoveInput {
-    if (!Number.isNaN(current) && (Number.isNaN(this.facing) || Math.abs(angleDelta(this.facing, current)) > 0.05)) this.facing = current;
+    // Taken over only when the sim turned the character itself. Its answer to an earlier turn undid the newer
+    // one, and a turn by key went back and forth.
+    if (!Number.isNaN(current) && (Number.isNaN(this.facing) || ![this.facing, ...this.given].some((f) => Math.abs(turned(f, current)) < 0.01))) this.facing = current;
     if (Number.isNaN(this.facing)) this.facing = this.yaw;
     // Right mouse button (alone or with the left) points the character where the camera looks.
     if (this.buttons & 2) this.facing = this.yaw;
@@ -154,6 +175,8 @@ export class Controls {
       this.facing += turn;
       this.yaw += turn;
     }
+    this.given.unshift(this.facing);
+    this.given.length = Math.min(this.given.length, GIVEN);
     const fwd = (forward ? 1 : 0) - (back && !forward ? 1 : 0);
     const side = (strafeRight ? 1 : 0) - (strafeLeft ? 1 : 0);
     if (fwd === 0 && side === 0) return { x: 0, z: 0, facing: this.facing };
@@ -163,9 +186,22 @@ export class Controls {
     return { x: dir.x, z: dir.y, facing: this.facing };
   }
 
+  get cammy(): boolean { return this.farthest > MAX_DISTANCE; }
+  set cammy(on: boolean) {
+    this.farthest = on ? CAMMY_DISTANCE : MAX_DISTANCE;
+    if (!this.pinned) this.distance = Math.min(this.distance, this.farthest);
+  }
+
+  private raise(by: number): void {
+    const height = THREE.MathUtils.clamp(this.height + by, LOWEST, HIGHEST);
+    if (height === this.height) return;
+    this.height = height;
+    localStorage.setItem(HEIGHT_KEY, height.toFixed(2));
+  }
+
   apply(camera: THREE.PerspectiveCamera, target: THREE.Vector3): void {
     const back = new THREE.Vector3(-Math.sin(this.yaw) * Math.cos(this.pitch), Math.sin(this.pitch), -Math.cos(this.yaw) * Math.cos(this.pitch));
-    const eye = target.clone().add(new THREE.Vector3(0, 1.4, 0));
+    const eye = target.clone().add(new THREE.Vector3(0, this.height, 0));
     camera.position.copy(eye).addScaledVector(back, this.distance);
     if (this.up) camera.up.copy(this.up);
     camera.lookAt(eye);
@@ -178,8 +214,4 @@ function along(heading: number, fwd: number, side: number): THREE.Vector2 {
   const f = new THREE.Vector2(Math.sin(heading), Math.cos(heading));
   const r = new THREE.Vector2(-f.y, f.x);
   return f.multiplyScalar(fwd).add(r.multiplyScalar(side));
-}
-
-function angleDelta(a: number, b: number): number {
-  return Math.atan2(Math.sin(b - a), Math.cos(b - a));
 }

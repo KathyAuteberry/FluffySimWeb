@@ -1,6 +1,7 @@
 // Client-side reads of the same sheets the sim uses, for what only the HUD needs (status icons,
 // descriptions). Icons come from public/assets/icons when tools/extract has produced them.
 import { assetUrl } from './assets';
+import { clean, plain } from './plain';
 
 interface StatusInfo { name: string; description: string; icon: number; visible: boolean; maxStacks: number; }
 
@@ -17,7 +18,7 @@ export async function loadGameData(): Promise<void> {
     const id = Number(row[0]);
     if (!Number.isFinite(id)) continue;
     statuses.set(id, {
-      name: row[iName] ?? '', description: row[iDesc] ?? '', icon: Number(row[iIcon] ?? 0),
+      name: clean(row[iName] ?? ''), description: plain(row[iDesc] ?? ''), icon: Number(row[iIcon] ?? 0),
       maxStacks: Number(row[iStack] ?? 0), visible: !!row[iName],
     });
     void iHide;

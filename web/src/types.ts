@@ -4,6 +4,8 @@ export interface Cast {
   name: string;
   current: number;
   total: number;
+  bar?: number; // How long its bar runs, where that is longer than the cast.
+  omenDelay?: number; // Seconds into the cast before its telegraph shows.
   rot: number;
   x: number; y: number; z: number;
   castType?: number;
@@ -20,6 +22,7 @@ export interface Status {
   param: number;
   remaining: number;
   source: number;
+  loop?: number; // The StatusLoopVFX row its parameter picks.
 }
 
 export interface Actor {
@@ -97,6 +100,8 @@ export interface Snapshot {
   eobjs?: EventObject[];
   vfx?: Vfx[];
   tethers?: Tether[];
+  // Effects attached to actors since the last snapshot, to play out by themselves.
+  marks?: [actor: number, path: string][];
   territory?: number;
   phase?: string;
   waymarks?: Waymark[];

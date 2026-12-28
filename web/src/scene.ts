@@ -9,7 +9,9 @@ import type { ModelLibrary } from './models';
 import { iconUrl, markerIconUrl } from './gamedata';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { type ArenaParts, loadArenaFile } from './arenafile';
-import { activeLayerSets, hiddenWithoutSet, otherPhase, NEVER_SHOWN } from './arenas';
+import { otherPhase, phaseWeathers, NEVER_SHOWN } from './arenas';
+import { poseLikeHavok } from './bones';
+import { Sky, type WeatherLook } from './sky';
 import { SceneEffects, tethers } from './effects';
 import { ScreenPipeline } from './screenfx';
 import { softDepth } from './vfx';
@@ -45,6 +47,7 @@ class ActorAnimation {
   private action: THREE.AnimationAction | null = null;
 
   constructor(object: THREE.Object3D, private readonly clips: THREE.AnimationClip[]) {
+    poseLikeHavok(object, clips);
     this.mixer = new THREE.AnimationMixer(object);
     this.mixer.addEventListener('finished', () => {
       if (this.current === '_ded') return;
@@ -90,7 +93,7 @@ class ActorAnimation {
     this.current = null;
   }
 
-  update(dead: boolean, moving: boolean, dt: number, cast: string | null, state = 0): void {
+  update(dead: boolean, moving: boolean, dt: number, cast: string | null, state = 0, seen = true): void {
     const [start, loop] = cast ? this.castClips(cast) : [null, null];
     this.looped = !!loop;
     if (!cast) this.castStage = null;
@@ -113,7 +116,8 @@ class ActorAnimation {
           action.reset().play();
           // UNVERIFIED: the game blends one animation into the next over about a fifth of a second;
           // cut over at once, bots snapped between running and standing.
-          if (this.action) this.action.crossFadeTo(action, BLEND, false);
+          // Unseen it cuts: a charge starts metres from its actor's spot, and blended, its body slid there.
+          if (this.action) { if (seen) this.action.crossFadeTo(action, BLEND, false); else this.action.stop(); }
           this.action = action;
         }
       }
@@ -125,23 +129,32 @@ class ActorAnimation {
 // Metres a second: a sprint is under 8.
 const THROWN = [10, 90];
 
-// The light an arena has besides its spotlights. UNVERIFIED: the game takes it from the weather's
-// environment set, which is not read. Futures Rewritten's P4 is read off one recording; P2's only
-// keeps the ice outside its one spotlight from being black.
+// The light an arena has besides its spotlights, where its weather's is not known. Futures Rewritten's P4 is read
+// off one recording.
 interface Fill { sky: number; ground: number; strength: number }
 const FILL: Fill = { sky: 0xbfd4ff, ground: 0x202030, strength: 0.16 };
 // For an arena whose layout has no spotlight on the floor.
 const UNLIT_FILL: Fill = { sky: 0xffffff, ground: 0x606070, strength: 1.2 };
 const FILLS: Record<string, Fill> = {
-  '1238 P2': { sky: 0xbfd4ff, ground: 0x202030, strength: 1 },
   '1238 P4': { sky: 0x1878d8, ground: 0x1878d8, strength: 1.6 },
 };
 
+const PLAIN_SUN = 0.18, NIGHT = 0x0d1020;
+// UNVERIFIED: how strong a weather's sun and ambient light are here, how much of the sky's upper colour, in linear
+// light, each step of its mist takes, and how far away that begins and is full. Matched to pictures of Futures Rewritten and Dancing Mad.
+const SUN = 1.9, AMBIENT = 0.8, MIST_SKY = 0.35, MIST = [40, 500];
+// A colour written past the shaders' encoding, given as the display value it should show as.
+const shownAs = (hex: number): THREE.Color => new THREE.Color().setHex(hex, THREE.LinearSRGBColorSpace);
+
 type MapPlay = PacketClient['mapPlays'][number];
 interface Judged { key: string; pieces: { o: THREE.Object3D; switched: boolean; shown: boolean }[] }
-interface ArenaState { phase: string | undefined; layers: Map<number, boolean>; mapEffects: Map<number, number> | 'any'; }
+interface ArenaState { phase: string | undefined; weather: number; layers: Map<number, boolean>; mapEffects: Map<number, number> | 'any'; }
 
 interface KeyedView { key: string; group: THREE.Group; }
+
+// What tools/Extract/Env.cs reads: the weathers a territory knows, those that show each object some weather hides,
+// and how each lights the arena.
+interface ArenaWeather { weathers: number[]; shown: Record<string, number[]>; looks: Record<string, WeatherLook> }
 
 // Draws a Snapshot. Everything here is a view: no sim state lives in the scene.
 export class SceneView {
@@ -151,6 +164,9 @@ export class SceneView {
   // lights reach every object and FFXIV lights characters apart from the background.
   private readonly arenaScene = new THREE.Scene();
   // UNVERIFIED: a faint fill so the arena outside its spotlights is not black.
+  private readonly arenaSun = new THREE.DirectionalLight(0xffffff, PLAIN_SUN);
+  private readonly haze = new THREE.Fog(0, 60, 160);
+  private readonly sky = new Sky();
   private readonly arenaFill = new THREE.HemisphereLight(0xbfd4ff, 0x202030, 0.16);
   private readonly cameraLight = new THREE.DirectionalLight(0xffffff, 1.5);
   readonly camera = new THREE.PerspectiveCamera(50, 1, 0.1, 2000);
@@ -169,9 +185,9 @@ export class SceneView {
   }, (id) => {
     const b = this.lastActors.get(id)?.bnpcBase;
     return b ? this.models.scale(b) : 1;
-  }, (id, point, out) => this.bindPoint(id, point, out), (id) => {
+  }, (id, point, out) => this.bindPoint(id, point, out), (id, state) => {
     const b = this.lastActors.get(id)?.bnpcBase;
-    return b ? this.models.vfx(b) : null;
+    return b ? this.models.vfx(b, state) : null;
   });
   private marks: Waymark[] = [];
   private arena: THREE.Object3D | null = null;
@@ -187,13 +203,12 @@ export class SceneView {
     this.renderer = new THREE.WebGLRenderer({ canvas });
     this.renderer.setPixelRatio(window.devicePixelRatio);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    // Written past the shaders' encoding, so given as the display value it should show as.
-    const night = new THREE.Color().setHex(0x0d1020, THREE.LinearSRGBColorSpace);
+    const night = shownAs(NIGHT);
     this.arenaScene.background = night;
-    this.scene.fog = this.arenaScene.fog = new THREE.Fog(night, 60, 160);
-    const arenaSun = new THREE.DirectionalLight(0xffffff, 0.18);
-    arenaSun.position.set(30, 60, 20);
-    this.arenaScene.add(this.arenaFill, arenaSun);
+    this.scene.fog = this.arenaScene.fog = this.haze;
+    this.arenaSun.position.set(30, 60, 20);
+    this.sky.mesh.visible = false;
+    this.arenaScene.add(this.arenaFill, this.arenaSun, this.sky.mesh);
     // Nothing in the arena moves: its thousands of nodes are placed once, when it loads.
     this.arenaScene.matrixWorldAutoUpdate = false;
     this.arenaScene.updateMatrixWorld(true);
@@ -203,7 +218,9 @@ export class SceneView {
     const sun = new THREE.DirectionalLight(0xffffff, 1.2);
     sun.position.set(30, 60, 20);
     this.scene.add(hemi, sun, this.cameraLight, this.cameraLight.target, this.tethers, this.waymarks, this.effects.vfx.group);
-    this.warmer = new Warmer(this.renderer, this.scene, this.camera, this.effects.vfx, models);
+    this.effects.models.shade = shadeAsGame;
+    this.arenaScene.add(this.effects.models.group);
+    this.warmer = new Warmer(this.renderer, this.scene, this.camera, this.effects.vfx, models, async (eobj) => this.warmer.object(await this.effects.models.file(eobj) ?? undefined, this.arenaScene));
     this.resize();
     window.addEventListener('resize', () => this.resize());
     canvas.addEventListener('webglcontextrestored', () => { this.parts?.forget(); this.applyLayerFilter(); });
@@ -213,6 +230,10 @@ export class SceneView {
   // Settles once everything asked for so far is prepared.
   warmed: Promise<unknown> = Promise.resolve();
   warm(scenario: string): void { this.also(this.warmer.scenario(scenario)); }
+  async openArena(scenario: string): Promise<void> {
+    const place = await this.warmer.place(scenario);
+    if (place) this.setArena(place.territory, new THREE.Vector3(...place.origin), 20);
+  }
   warmEffects(paths: Iterable<string>): void { this.also(this.warmer.paths(paths)); }
   private also(work: Promise<unknown>): void { this.warmed = Promise.all([this.warmed, work]); }
   // Settles when nothing is left to prepare, counting what the preparing itself asked for.
@@ -248,6 +269,7 @@ export class SceneView {
     const group = new THREE.Group();
     this.arena = group;
     this.scenery = [];
+    this.movers = [];
     this.groupEffects.clear();
     this.groupPlays = {};
     this.arenaScene.add(group);
@@ -265,11 +287,11 @@ export class SceneView {
         });
         group.add(gltf.scene);
         this.arenaTerritory = territory;
+        this.weather = null;
         try {
-          const r = await fetch(`${import.meta.env.BASE_URL}assets/territory/${territory}/layersets.json`);
-          if (r.ok && (r.headers.get('content-type') ?? '').includes('json'))
-            this.layerSets = new Map(Object.entries(await r.json() as Record<string, number[]>).map(([k, v]) => [Number(k), v]));
-        } catch { this.layerSets.clear(); }
+          const r = await fetch(`${import.meta.env.BASE_URL}assets/territory/${territory}/weather.json`);
+          if (r.ok && (r.headers.get('content-type') ?? '').includes('json')) this.weather = await r.json();
+        } catch { /* The arena shows as its layers' names say. */ }
         try {
           const r = await fetch(`${import.meta.env.BASE_URL}assets/territory/${territory}/effects.json`);
           if (r.ok && (r.headers.get('content-type') ?? '').includes('json'))
@@ -332,7 +354,7 @@ export class SceneView {
         for (const state of this.expected.values()) this.prepareParts(state);
         const opening = [...this.expected.values()][0];
         if (this.arenaState || !opening) this.applyLayerFilter();
-        else this.setArenaState(opening.phase, [...opening.layers], opening.mapEffects, 0);
+        else this.setArenaState(opening.phase, opening.weather, [...opening.layers], opening.mapEffects, 0);
         return;
       }
     } catch { /* fall back */ }
@@ -369,8 +391,8 @@ export class SceneView {
   private mapEffectGroups = new Map<number, number>();
   private arenaState = '';
   get arenaLook(): string { return this.arenaState; }
-  private shownState: ArenaState = { phase: undefined, layers: new Map(), mapEffects: new Map() };
-  private layerSets = new Map<number, number[]>();
+  private shownState: ArenaState = { phase: undefined, weather: 0, layers: new Map(), mapEffects: new Map() };
+  private weather: ArenaWeather | null = null;
   // Shared group → slot state → the pieces shown in it (tools/Extract/MapStates.cs).
   private mapStates = new Map<number, Map<number, Set<number>>>();
   private arenaTerritory = 0;
@@ -397,6 +419,9 @@ export class SceneView {
   // The ModelState a BNpcState row sets.
   modelState(row: number): number { return this.effects.vfx.modelState(row); }
 
+  // Tenths of a second the client adds to an action's cast bar.
+  castExtra(action: number): number | undefined { return (this.effects.vfx.action(action) as { extra?: number } | null)?.extra; }
+
   // How long a map effect's timeline takes to fade from one look to the next.
   fadeSeconds(slot: number, timeline: number): number {
     return Math.max(0, ...Object.entries(this.groupPlays[String(this.mapEffectGroups.get(slot))] ?? {}).filter(([bit]) => timeline & Number(bit)).map(([, p]) => p.Faded)) / 30;
@@ -410,11 +435,11 @@ export class SceneView {
 
   // What retail decides per frame: layers a phase holds on or off, and shared groups the
   // content director's map effects switch piece by piece.
-  setArenaState(phase: string | undefined, layers: [number, boolean][], mapEffects: ArenaState['mapEffects'], version: number): void {
-    const key = `${phase}|${JSON.stringify(layers)}|${version}`;
+  setArenaState(phase: string | undefined, weather: number, layers: [number, boolean][], mapEffects: ArenaState['mapEffects'], version: number): void {
+    const key = `${phase}|${weather}|${JSON.stringify(layers)}|${version}`;
     if (key === this.arenaState) return;
     this.arenaState = key;
-    this.shownState = { phase, layers: new Map(layers), mapEffects };
+    this.shownState = { phase, weather, layers: new Map(layers), mapEffects };
     this.applyLayerFilter();
   }
 
@@ -423,17 +448,17 @@ export class SceneView {
   private readonly expected = new Map<string, ArenaState>();
   private parts: ArenaParts | null = null;
 
-  expectArena(phase: string | undefined, layers: [number, boolean][], mapEffects: Map<number, number>): void {
-    const key = JSON.stringify([phase, layers, [...mapEffects]]);
+  expectArena(phase: string | undefined, weather: number, layers: [number, boolean][], mapEffects: Map<number, number>): void {
+    const key = JSON.stringify([phase, weather, layers, [...mapEffects]]);
     if (this.expected.has(key)) return;
-    const state = { phase, layers: new Map(layers), mapEffects: new Map(mapEffects) };
+    const state = { phase, weather, layers: new Map(layers), mapEffects: new Map(mapEffects) };
     this.expected.set(key, state);
     this.prepareParts(state);
   }
 
   // For a fight that was not rehearsed: everything its phase could show, whatever the map effects.
   expectPhase(phase: string | undefined): void {
-    if (activeLayerSets(this.arenaTerritory, phase)) this.prepareParts({ phase, layers: new Map(), mapEffects: 'any' });
+    for (const weather of phaseWeathers(this.arenaTerritory, phase)) this.prepareParts({ phase, weather, layers: new Map(), mapEffects: 'any' });
   }
 
   private prepareParts(state: ArenaState): void {
@@ -554,6 +579,7 @@ export class SceneView {
   }
 
   private runTime = 0;
+  private pulsingSince: number | null = null; // In scenario time.
   private movedAt = -1;
   private moveArena(all = false): void {
     if (!this.movers.length || (!all && this.runTime === this.movedAt)) return;
@@ -582,16 +608,37 @@ export class SceneView {
   private slotsOfGroups(): Map<number, number> { return new Map([...this.mapEffectGroups].map(([slot, group]) => [group, slot])); }
 
   private filterLayers(): void {
-    const slots = this.slotsOfGroups(), state = this.shownState, key = JSON.stringify([state.phase, [...state.layers]]);
+    const slots = this.slotsOfGroups(), state = this.shownState, key = JSON.stringify([state.phase, state.weather, [...state.layers]]);
     if (this.judged?.key !== key) {
       const pieces: Judged['pieces'] = [];
       this.arena?.traverse((o) => { pieces.push({ o, switched: slots.has(Number(o.name.split('|')[2])), shown: this.showsPiece(o, state, slots) ?? true }); });
       this.judged = { key, pieces };
       for (const { o, shown } of pieces) o.visible = shown;
     } else for (const { o, switched, shown } of this.judged.pieces) o.visible = switched ? this.showsPiece(o, state, slots) ?? true : shown;
-    const { phase } = this.shownState, lit = !!activeLayerSets(this.arenaTerritory, phase) || this.dimLights() >= FLOOR_LIGHT / 4;
-    const fill = FILLS[`${this.arenaTerritory} ${phase}`] ?? (lit ? FILL : UNLIT_FILL);
+    this.lightArena();
+  }
+
+  private lightArena(): void {
+    const { phase, weather } = this.shownState, look = this.weather?.looks[weather], own = FILLS[`${this.arenaTerritory} ${phase}`];
+    const lit = !!look || this.dimLights() >= FLOOR_LIGHT / 4, fill = own ?? (lit ? FILL : UNLIT_FILL);
     this.arenaFill.color.setHex(fill.sky); this.arenaFill.groundColor.setHex(fill.ground); this.arenaFill.intensity = fill.strength;
+    this.arenaSun.color.setHex(0xffffff); this.arenaSun.intensity = PLAIN_SUN;
+    this.sky.mesh.visible = !!look;
+    if (!look) { this.haze.color.copy(shownAs(NIGHT)); this.haze.near = 60; this.haze.far = 160; return; }
+    if (!own) {
+      const [above, , below] = look.ambient;
+      this.arenaFill.color.setRGB(above[0] / 255, above[1] / 255, above[2] / 255, THREE.SRGBColorSpace);
+      this.arenaFill.groundColor.setRGB(below[0] / 255, below[1] / 255, below[2] / 255, THREE.SRGBColorSpace);
+      this.arenaFill.intensity = AMBIENT * above[3];
+      this.arenaSun.color.setRGB(look.sun[0] / 255, look.sun[1] / 255, look.sun[2] / 255, THREE.SRGBColorSpace);
+      this.arenaSun.intensity = SUN * look.sun[3];
+    }
+    const mist = look.mist * MIST_SKY, high = new THREE.Color().setRGB(...look.skyHigh.slice(0, 3).map((c) => c / 255) as [number, number, number], THREE.SRGBColorSpace).toArray();
+    this.haze.color.setRGB(...[0, 1, 2].map((i) => Math.min(1, look.fog[i] / 255 + mist * high[i])) as [number, number, number], THREE.LinearSRGBColorSpace);
+    this.haze.near = look.fogNear;
+    this.haze.far = look.fogNear + (look.fogFar - look.fogNear) / Math.max(0.001, look.fogMost);
+    if (mist) { this.haze.near = MIST[0]; this.haze.far = MIST[1]; }
+    this.sky.show(look.sky ? `${import.meta.env.BASE_URL}assets/territory/${this.arenaTerritory}/sky-${look.sky}.png` : null, this.haze.color, new THREE.Color().setRGB(mist * high[0], mist * high[1], mist * high[2], THREE.LinearSRGBColorSpace), look.fogOnSky * Math.min(1, look.fogMost), mist ? 1 : 0);
   }
 
   // Where nobody knows which layers belong to a phase, the lights of every phase shine at once (46 in
@@ -620,6 +667,9 @@ export class SceneView {
     if (parts.length < 3) return undefined;
     if (NEVER_SHOWN[this.arenaTerritory]?.test(o.name)) return false;
     // GLTFLoader drops the ':' of "<lgb>:<layerId>:<layerName>".
+    const placed = this.weather?.shown[parts[2] === '0' ? parts[3] : parts[2]];
+    const follows = !!placed && this.weather!.weathers.includes(state.weather);
+    if (follows && !placed.includes(state.weather)) return false;
     const layerId = Number(/^(?:bg|planmap|planevent|planlive|vfx)(\d+)/.exec(parts[0])?.[1] ?? NaN);
     const group = Number(parts[2]);
     const slot = slots.get(group);
@@ -638,10 +688,7 @@ export class SceneView {
     if (!Number.isFinite(layerId)) return true;
     const held = state.layers.get(layerId & 0xFFFF);
     if (held !== undefined) return held;
-    if (otherPhase(this.arenaTerritory, state.phase, parts[0])) return false;
-    const active = activeLayerSets(this.arenaTerritory, state.phase), sets = this.layerSets.get(layerId);
-    if (sets) return !active || sets.some((s) => active.has(s));
-    return !hiddenWithoutSet(this.arenaTerritory, state.phase, o.name);
+    return follows || !otherPhase(this.arenaTerritory, state.phase, parts[0]);
   }
 
   private boundary: THREE.Object3D | null = null;
@@ -691,7 +738,10 @@ export class SceneView {
     const played = Math.max(0, snap.clock - this.simClock);
     this.simClock = snap.clock;
     scrollMasks(dt);
-    tintSkies(client?.weather.id === PULSING_WEATHER ? client.clock - client.weather.since : null);
+    this.sky.update(this.camera.position, dt);
+    // Not by the packets' own clock: that stands still between packets.
+    if (client?.weather.id !== PULSING_WEATHER) this.pulsingSince = null; else this.pulsingSince = Math.min(this.pulsingSince ?? Infinity, this.runTime);
+    tintSkies(this.pulsingSince, this.runTime);
     this.party = (snap.actors ?? []).filter((a) => a.role || a.player);
     for (const a of snap.actors ?? []) {
       a.bnpcBase = this.models.shape(a.bnpcBase, a.form);
@@ -701,9 +751,9 @@ export class SceneView {
       // The player's job and seat are set when a run starts, after the actor first shows up.
       if (view && view.key !== actorKey(a)) { this.removeActor(a.id, view); view = undefined; }
       if (!view) { view = this.createActor(a); this.actors.set(a.id, view); }
-      view.root.visible = !a.hidden && this.effects.visibility(a.id) > 0.5 && (a.targetable || !this.models.nameless(a.bnpcBase));
+      view.root.visible = !this.effects.hides(a) && this.effects.visibility(a.id) > 0.5 && (a.targetable || !this.models.nameless(a.bnpcBase));
       const moved = Math.hypot(a.x - view.root.position.x, a.z - view.root.position.z);
-      view.speed = played > 0 ? view.speed * 0.7 + (moved / played) * 0.3 : view.speed;
+      view.speed = a.pace ?? (played > 0 ? view.speed * 0.7 + (moved / played) * 0.3 : view.speed);
       // Faster than anyone runs but no teleport, for more than a moment: something pushes them.
       const pace = a.pace ?? (played > 0 ? moved / played : 0), thrown = pace > THROWN[0] && pace < THROWN[1];
       // UNVERIFIED: on ice a character slides as it stands.
@@ -714,12 +764,13 @@ export class SceneView {
       view.root.rotation.y = a.rot;
       (view.body.material as THREE.MeshStandardMaterial).opacity = a.hp > 0 || !a.role ? 1 : 0.35;
       for (const clip of client?.takeClips(a.id) ?? []) view.anim?.play(clip);
-      view.anim?.update(a.hp <= 0 && a.maxHp > 0, view.speed > 1.5 && !sliding, dt, a.cast && a.bnpcBase ? this.models.castLoop(a.bnpcBase, a.cast.action) : null, client?.modelStates.get(a.id));
+      view.anim?.update(a.hp <= 0 && a.maxHp > 0, view.speed > 1.5 && !sliding, dt, a.cast && a.bnpcBase ? this.models.castLoop(a.bnpcBase, a.cast.action) : null, client?.modelStates.get(a.id), view.root.visible);
       this.updateCastOmen(a);
     }
     for (const [id, view] of this.actors) if (!live.has(id)) this.removeActor(id, view);
     for (const [id, omen] of this.castOmens) {
-      if (live.has(id) && snap.actors?.find((a) => a.id === id)?.cast) continue;
+      const cast = live.has(id) ? snap.actors?.find((a) => a.id === id)?.cast : undefined;
+      if (cast && cast.current >= (cast.omenDelay ?? 0)) continue;
       this.scene.remove(omen.group); disposeGroup(omen.group); this.castOmens.delete(id);
     }
     this.updateVfx(snap);
@@ -788,6 +839,7 @@ export class SceneView {
 
   // Drawn over the finished picture.
   guide: THREE.Scene | null = null;
+  private halo: THREE.Object3D | null = null;
 
   render(): void {
     this.cameraLight.position.copy(this.camera.position).y += 2;
@@ -800,6 +852,8 @@ export class SceneView {
     this.renderer.autoClear = true;
     this.renderer.render(this.arenaScene, this.camera);
     this.renderer.autoClear = false;
+    // On its spot in Learn Mode the player has that ring around them.
+    if (this.halo) this.halo.visible = !this.guide?.userData.standing;
     this.renderer.render(this.scene, this.camera);
     this.warmer.compiled();
     this.screen.end(this.renderer, vfx.radialBlur(this.camera), this.camera);
@@ -879,6 +933,7 @@ export class SceneView {
       const halo = new THREE.Mesh(new THREE.RingGeometry(0.5, 0.6, 32), new THREE.MeshBasicMaterial({ color: 0xfff27a, side: THREE.DoubleSide }));
       halo.rotation.x = -Math.PI / 2; halo.position.y = 0.04;
       root.add(halo);
+      this.halo = halo;
     }
     if (!isParty && a.bnpcBase && this.models.empty(a.bnpcBase)) { body.visible = false; nose.visible = false; }
     if (!isParty && a.bnpcBase && this.models.has(a.bnpcBase)) {
@@ -910,7 +965,7 @@ export class SceneView {
 
   private updateCastOmen(a: Actor): void {
     const cast = a.cast;
-    if (!cast || cast.castType === undefined || cast.castType === 1) return;
+    if (!cast || cast.castType === undefined || cast.castType === 1 || cast.current < (cast.omenDelay ?? 0)) return;
     const key = `${cast.action}:${cast.x.toFixed(2)}:${cast.z.toFixed(2)}:${cast.rot.toFixed(3)}`;
     const existing = this.castOmens.get(a.id);
     const played = !!cast.omen && this.effects.castOmen(`${a.id}:${key}`, cast.omen, cast.castType, cast.range ?? 0, cast.width ?? 0, a.radius, cast.x, cast.y, cast.z, cast.rot);
@@ -988,8 +1043,9 @@ export class SceneView {
       if (v.z > 1) { view.label.style.display = 'none'; continue; }
       view.label.style.display = '';
       view.label.style.transform = `translate(-50%, -100%) translate(${((v.x + 1) / 2) * w}px, ${((1 - v.y) / 2) * h}px)`;
-      const lockon = client?.lockons.get(a.id);
-      const text = (isParty ? (a.role ? shortRole(a.role) : 'You') : (a.displayName || a.name)) + (lockon ? ` ◎${lockon.id}` : '');
+      // Only for a marker without an effect to show.
+      const lockons = [...client?.lockons ?? []].filter(([key, l]) => l.actor === a.id && l.id !== undefined && !this.effects.has(key));
+      const text = (isParty ? (a.role ? shortRole(a.role) : 'You') : (a.displayName || a.name)) + lockons.map(([, l]) => ` ◎${l.id}`).join('');
       let sign = -1;
       for (const [s, target] of client?.signs ?? []) if (target === a.id) sign = s;
       const key = `${text}|${sign}`;
@@ -1154,13 +1210,13 @@ function scrollMasks(dt: number): void {
 
 // The space dome (n4gw_…_spa) of Futures Rewritten: its grey clouds pulse every two seconds through six
 // hues while the weather is 106, in Ultimate Relativity and Crystallize Time, and rest dark blue
-// otherwise. UNVERIFIED: read off a recording of Crystallize Time against the sim's clock; what drives
-// it in the game (the weather's environment set, most likely) is not extracted.
+// otherwise. UNVERIFIED: read off one recording of each. The pulses keep time with the scenario, not the weather:
+// Crystallize Time starts with the first hue and Ultimate Relativity, whose weather comes 2 s later, with the second.
 const PULSING_WEATHER = 106;
 const skies: THREE.MeshBasicMaterial[] = [];
 const SKY_HUES = [127, 200, 240, 288, 348, 47];
-function tintSkies(since: number | null): void {
-  const t = (since ?? 0) - 0.83, k = Math.floor(t / 2), resting = since === null || k < 0;
+function tintSkies(since: number | null, clock: number): void {
+  const t = clock - 1.73, k = Math.floor(t / 2), resting = since === null || k < 0 || 1.73 + 2 * k < since;
   const hue = resting ? 236 : SKY_HUES[k % SKY_HUES.length];
   const fade = resting ? 0.12 : 0.4 * Math.exp(-0.9 * (t - 2 * k));
   for (const sky of skies) sky.color.setHSL(hue / 360, 1, 0.5).multiplyScalar(fade);
@@ -1169,25 +1225,34 @@ function tintSkies(since: number | null): void {
 // UNVERIFIED: a layered material glows with its own picture, by its emissive colour. The strength is
 // fitted, with the spotlights', to the floor in game footage of one arena.
 const LAYER_GLOW = 0.5;
+// UNVERIFIED, fitted to pictures of Dancing Mad: how bright a dome is whose light stands only in its blank second
+// layer (all three nebulae look the same, though their constants differ sixteenfold), and a scrolling one's gain.
+const NEBULA = 0.5, SCROLLED_SKY = 5;
+
+// The blank picture is 72 bytes; the smallest real one of both arenas is 387.
+const BLANK = 100;
 
 // A layered background material: two textures with a layout and colour each, blended by the
 // vertices. An arena floor's tiles stand diagonally in one and straight in the other.
-function drawLayers(material: THREE.MeshStandardMaterial, data: { diffuse?: number[]; multiDiffuse?: number[]; uvScale?: number[]; emissive?: number[] }): void {
+function drawLayers(material: THREE.MeshStandardMaterial, data: { diffuse?: number[]; multiDiffuse?: number[]; uvScale?: number[]; emissive?: number[]; multiEmissive?: number[] }): void {
   const second = material.aoMap ?? material.map!, scale = data.uvScale ?? [1, 1, 1, 1];
   if (material.aoMap) { second.colorSpace = THREE.SRGBColorSpace; second.anisotropy = 8; material.aoMap = null; }
   const tint = [new THREE.Color(...rgb(data.diffuse ?? [1])), new THREE.Color(...rgb(data.multiDiffuse ?? data.diffuse ?? [1]))];
-  const glow = new THREE.Vector3(...rgb(data.emissive ?? [0])).multiplyScalar(LAYER_GLOW);
+  // UNVERIFIED: black in the second layer means "as the first". Taken as no glow, it left the floor of Crystallize Time
+  // a third less green than the recording.
+  const own = Math.max(...data.multiEmissive ?? [0]) > 0 ? data.multiEmissive : data.emissive;
+  const glow = [data.emissive ?? [0], own ?? [0]].map((g) => new THREE.Vector3(...rgb(g)).multiplyScalar(LAYER_GLOW));
   const uniforms = { second: { value: second }, layerGlow: { value: glow }, layerScale: { value: new THREE.Vector4(...scale) }, layerTint: { value: tint } };
   material.userData.layerUniforms = uniforms;
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = `attribute vec2 uv1;\nattribute float _blend;\nvarying vec3 vSecond;\n${shader.vertexShader}`
       .replace('#include <uv_vertex>', '#include <uv_vertex>\nvSecond = vec3(uv1, _blend);');
-    shader.fragmentShader = `uniform sampler2D second;\nuniform vec4 layerScale;\nuniform vec3 layerTint[2], layerGlow;\nvarying vec3 vSecond;\n${shader.fragmentShader}`
+    shader.fragmentShader = `uniform sampler2D second;\nuniform vec4 layerScale;\nuniform vec3 layerTint[2], layerGlow[2];\nvarying vec3 vSecond;\n${shader.fragmentShader}`
       .replace('#include <map_fragment>', `vec4 layer0 = texture2D(map, vMapUv * layerScale.xy), layer1 = texture2D(second, vSecond.xy * layerScale.zw);
 layer0.rgb *= layerTint[0]; layer1.rgb *= layerTint[1];
 diffuseColor *= mix(layer0, layer1, vSecond.z);`)
-      .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\ntotalEmissiveRadiance += layerGlow * diffuseColor.rgb;');
+      .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\ntotalEmissiveRadiance += mix(layerGlow[0], layerGlow[1], vSecond.z) * diffuseColor.rgb;');
   };
   material.customProgramCacheKey = () => 'layers';
 }
@@ -1222,7 +1287,7 @@ function shadeAsGame(material: THREE.Material): THREE.Material {
   // Seen at a slant, the floor's fine lines blur into bands without it.
   if (material instanceof THREE.MeshStandardMaterial)
     for (const t of [material.map, material.emissiveMap, material.normalMap]) if (t) t.anisotropy = 8;
-  const data = material.userData as { shader?: string; diffuse?: number[]; emissive?: number[]; color?: number[]; scroll?: number[]; scroll1?: number[]; layers?: number[]; multiDiffuse?: number[]; uvScale?: number[] };
+  const data = material.userData as { shader?: string; diffuse?: number[]; emissive?: number[]; color?: number[]; scroll?: number[]; scroll1?: number[]; layers?: number[]; multiDiffuse?: number[]; multiEmissive?: number[]; uvScale?: number[] };
   if (!(material instanceof THREE.MeshStandardMaterial) || !data.shader) return material;
   if (data.shader === 'lightshaft.shpk') {
     // Unlit: a lit material would add the arena lights' highlights on top of the glow.
@@ -1258,8 +1323,10 @@ function shadeAsGame(material: THREE.Material): THREE.Material {
   // A piece with no diffuse colour but an emissive one shows its texture as light: the space
   // dome around the arena is drawn this way, and lit it came out black.
   const dark = data.diffuse && Math.max(...data.diffuse) === 0;
-  if (dark && data.emissive && Math.max(...data.emissive) > 0 && material.map && !material.emissiveMap) {
-    const glow = new THREE.Color(...rgb(data.emissive));
+  const glows = data.emissive && Math.max(...data.emissive) > 0;
+  if (dark && (glows || Math.max(...data.multiEmissive ?? [0]) > 0) && material.map && !material.emissiveMap) {
+    const glow = glows ? new THREE.Color(...rgb(data.emissive!)) : new THREE.Color(NEBULA, NEBULA, NEBULA);
+    if (data.shader === 'bguvscroll.shpk') glow.multiplyScalar(SCROLLED_SKY);
     const sky = new THREE.MeshBasicMaterial({ name: material.name, map: material.map, side: material.side, fog: false, color: glow.multiplyScalar(1 / Math.max(1, glow.r, glow.g, glow.b)) });
     sky.userData = material.userData;
     const [u, v] = data.uvScale ?? [1, 1];
@@ -1278,7 +1345,11 @@ function shadeAsGame(material: THREE.Material): THREE.Material {
   // bg.shpk's emissive colour glows only through its mask (the extractor writes it as the
   // emissive map): unmasked, the floors came out far brighter and greener than retail.
   if (data.shader === 'crystal.shpk' && material.aoMap && data.emissive) drawReflection(material, data.emissive);
-  if (data.layers && material.map) drawLayers(material, data);
+  // A blank second picture (4×4, white) stands for no layer: drawn, it made the edge of Dancing Mad's P1 floor a white
+  // ring, which the game doesn't show. Its nebulae have one too.
+  const layered = !!data.layers && !(material.aoMap && Number(material.aoMap.userData.bytes) < BLANK);
+  if (data.layers && !layered) material.aoMap = null;
+  if (layered && material.map) drawLayers(material, data);
   else if (data.diffuse) material.color.multiply(new THREE.Color(...rgb(data.diffuse)));
   if (material.emissiveMap && data.emissive) {
     material.emissiveMap.colorSpace = THREE.NoColorSpace;
@@ -1295,6 +1366,10 @@ function shadeAsGame(material: THREE.Material): THREE.Material {
       material.transparent = material.forceSinglePass = true;
       material.opacity = 0.7;
     }
+  } else if (glows && !layered && data.shader === 'bg.shpk') {
+    // No sparse mask: the whole piece glows, by its own picture (lanterns, crystals, Dancing Mad's floors).
+    material.emissiveMap = material.map;
+    material.emissive.setRGB(...rgb(data.emissive!));
   } else material.emissive.setRGB(0, 0, 0);
   return material;
 }

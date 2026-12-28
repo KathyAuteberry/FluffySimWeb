@@ -375,6 +375,7 @@ public static partial class SimHost
                 WriteEventObjects(w);
                 WriteVfx(w);
                 WriteTethers(w);
+                WriteMarks(w);
                 WriteActions(w);
                 WriteLearn(w);
             }
@@ -466,6 +467,7 @@ public static partial class SimHost
                 w.WriteString("name", row?.Name ?? "");
                 w.WriteNumber("current", a.CurrentCastTime);
                 w.WriteNumber("total", a.TotalCastTime);
+                if (cast.OmenDelay > 0) w.WriteNumber("omenDelay", cast.OmenDelay);
                 w.WriteNumber("rot", cast.Rotation);
                 w.WriteNumber("x", cast.Position.X);
                 w.WriteNumber("y", cast.Position.Y);
@@ -506,6 +508,7 @@ public static partial class SimHost
                 w.WriteNumber("param", s.Param);
                 w.WriteNumber("remaining", s.RemainingTime <= 0 ? 0 : Math.Max(0, entry.Remaining - (clock - entry.SeenAt)));
                 w.WriteNumber("source", key.Source);
+                if (row is { ParamEffect: AttachedVfx.LoopByParam } && s.Param != 0) w.WriteNumber("loop", s.Param);
                 w.WriteEndObject();
             }
             w.WriteEndArray();
@@ -557,6 +560,17 @@ public static partial class SimHost
             w.WriteNumber("sz", s.Scale.Z);
             w.WriteNumber("age", age);
             w.WriteEndObject();
+        }
+        w.WriteEndArray();
+    }
+
+    private static void WriteMarks(Utf8JsonWriter w)
+    {
+        w.WriteStartArray("marks");
+        foreach (var character in AttachedVfx.Characters(game!.World))
+        foreach (var path in AttachedVfx.Loose(character, fake!.BattleCharas))
+        {
+            w.WriteStartArray(); w.WriteNumberValue(character.EntityId); w.WriteStringValue(path); w.WriteEndArray();
         }
         w.WriteEndArray();
     }

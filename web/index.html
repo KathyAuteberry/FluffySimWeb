@@ -40,14 +40,15 @@
       <div id="need-get"></div>
       <button id="need-more" type="button" class="quiet">Choose several fights…</button>
     </div>
-    <a id="need-licenses" href="licenses.txt" target="_blank">Licences</a>
+    <div class="legal"><a id="need-licenses" href="licenses.txt" target="_blank">Licences</a> <span>Source code: <a class="source-page" target="_blank" rel="noopener">page</a> · <a class="source-sim" target="_blank" rel="noopener">FluffySim</a></span></div>
   </div>
+  <div id="status-tip" role="tooltip" hidden></div>
   <div id="masochist" hidden>Huh. Masochist detected. 🙀<br><small>Standard movement is on.</small></div>
   <div id="toolbar">
     <button id="tb-menu" title="Settings and scenario (Esc)">☰ Menu<kbd>Esc</kbd></button>
     <button id="tb-pause" data-bind="pause">⏸ Pause<kbd></kbd></button>
     <button id="tb-restart" data-bind="restart" title="Restart with the same settings">↻ Restart<kbd></kbd></button>
-    <button id="tb-keys" title="Choose the key for every button, for moving and for the camera">⌨ Keys</button>
+    <button id="tb-keys" title="Choose the key for every button, for moving and for the camera, and where each button stands on your bar">⌨ Keys</button>
   </div>
   <div id="learn" hidden></div>
   <div id="hotbar"></div>
@@ -75,7 +76,7 @@
       <div id="mp-connect">
         <p class="hint">With other browsers or with players in game. The host runs the fight and everyone else sees
           the host’s. Host a session and pass its code on, or type in the code you were given.</p>
-        <label>Your name <input id="mp-name" maxlength="32" /></label>
+        <label>Your name <input id="mp-name" maxlength="21" /></label>
         <label title="The server that passes everything between you. For one on this computer: ws://localhost:7890">Relay <input id="mp-relay" spellcheck="false" /></label>
         <div class="buttons"><button id="mp-host">Host</button><span>or</span><input id="mp-code" placeholder="code" maxlength="6" size="7" /><button id="mp-join">Join</button></div>
       </div>
@@ -86,7 +87,7 @@
       <p id="mp-status" role="status"></p>
     </details>
     <button id="files" type="button" class="quiet" hidden title="Extract more fights from your game, or delete some">Fights in this browser…</button>
-    <a id="progress-link" href="progress/index.html" target="_blank">Development progress →</a>
+    <div class="legal"><a id="progress-link" href="progress/index.html" target="_blank">Development progress →</a> <span>Source code: <a class="source-page" target="_blank" rel="noopener">page</a> · <a class="source-sim" target="_blank" rel="noopener">FluffySim</a></span></div>
   </div>
   <script type="module" src="/src/start.ts"></script>
 </body>

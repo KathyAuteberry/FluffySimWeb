@@ -157,10 +157,10 @@ All 141 scenarios were played in the page (27 December 2026).
 ## Causes shared by several fights
 
 - **Arena layers of other phases.** A territory keeps the scenery and lights of all its phases. The
-  game's own packets name the active ones only where a capture exists (FRU P4), so
-  `web/src/arenas.ts` picks by the layers' names for Unending Coil, Weapon's Refrain, Alexander and
-  Omega (UNVERIFIED). Dragonsong and Dancing Mad number their stages differently, so several phases'
-  pieces still stand together there, and only their lights are held back.
+  weather decides which are up: `weather.json` holds the table, which agrees with the captures of Futures
+  Rewritten and Dancing Mad on every object. A territory extracted before it has none; there `web/src/arenas.ts`
+  picks by the layers' names for Unending Coil, Weapon's Refrain, Alexander and Omega (UNVERIFIED), and in
+  Dragonsong several phases' pieces stand together, with only their lights held back.
 - **Forms.** A status that turns its holder into something else (Transfiguration) names a
   Transformation row; the sim reports it as the actor's `form` and the page swaps the model.
 - **Casts without an animation.** Some bosses stand still through a cast because the game's row names none (Perfect
@@ -170,7 +170,7 @@ All 141 scenarios were played in the page (27 December 2026).
 - **Demihumans** (Thordan's knights) wear what their NpcEquip row names, each piece with a variant of
   its own.
 - **The first floor of Futures Rewritten** stood under the older scenarios in every phase: only FluffySim's own
-  scenarios hold its layers off. `arenas.ts` now names them.
+  scenarios hold its layers off. The weather now does.
 - **Dancing Mad P5's Kefka** (19511, m1005) was a stand-in. His model and four of its five textures are in the
   install without their first 64 bytes, which the server sends on entering the duty. `Locked.cs` holds those
   five starts and joins them with the visitor's own files in memory. When one doesn't fit any more, after a

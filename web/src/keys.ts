@@ -13,13 +13,16 @@ export const GENERAL: General[] = [
   { id: 'strafe.right', label: 'Strafe right', group: 'Movement', keys: ['KeyE'] },
   { id: 'camera.left', label: 'Turn left', group: 'Camera', keys: ['ArrowLeft'] },
   { id: 'camera.right', label: 'Turn right', group: 'Camera', keys: ['ArrowRight'] },
-  { id: 'camera.up', label: 'Look from higher', group: 'Camera', keys: ['ArrowUp'] },
-  { id: 'camera.down', label: 'Look from lower', group: 'Camera', keys: ['ArrowDown'] },
+  { id: 'camera.up', label: 'Look up', group: 'Camera', keys: ['ArrowUp'] },
+  { id: 'camera.down', label: 'Look down', group: 'Camera', keys: ['ArrowDown'] },
+  { id: 'camera.raise', label: 'Raise the view', group: 'Camera', keys: ['Ctrl+ArrowUp'] },
+  { id: 'camera.lower', label: 'Lower the view', group: 'Camera', keys: ['Ctrl+ArrowDown'] },
   { id: 'camera.in', label: 'Zoom in', group: 'Camera', keys: ['PageUp'] },
   { id: 'camera.out', label: 'Zoom out', group: 'Camera', keys: ['PageDown'] },
   { id: 'target.next', label: 'Next enemy', group: 'Game', keys: ['Tab'] },
   { id: 'pause', label: 'Pause', group: 'Game', keys: ['Space'] },
-  { id: 'restart', label: 'Restart', group: 'Game', keys: ['Enter'] },
+  { id: 'restart', label: 'Restart', group: 'Game', keys: ['Shift+KeyR'] },
+  { id: 'chat', label: 'Write in the chat', group: 'Game', keys: ['Enter'] },
 ];
 
 // What each place on the bar has until the player says otherwise.
@@ -65,7 +68,7 @@ export class Keys {
     window.addEventListener('keydown', (e) => {
       const key = chord(e);
       if (this.capture) { e.preventDefault(); e.stopImmediatePropagation(); this.capture(key, e); return; }
-      if (typing(e.target) || /^(Space|Enter|Tab|Arrow\w+|Page\w+)$/.test(e.code) && (e.target as HTMLElement).closest?.('#menu, dialog')) return;
+      if (typing(e.target) || /^(Space|Enter|Tab|Arrow\w+|Page\w+)$/.test(e.code) && (e.target as HTMLElement).closest?.('#menu, #chat, dialog')) return;
       const id = key && this.find(key, e);
       if (!id) return;
       e.preventDefault();
@@ -85,6 +88,8 @@ export class Keys {
     // The side buttons would leave the page.
     for (const type of ['mousedown', 'mouseup', 'auxclick'] as const) window.addEventListener(type, (e) => { if (e.button > 0 && e.button !== 2) e.preventDefault(); }, true);
     window.addEventListener('blur', () => this.letGo());
+    // Ctrl+W closes the tab, and no page can take it: whoever raises the view while running is asked first.
+    window.addEventListener('beforeunload', (e) => { if ([...this.down].some((id) => /^(move|strafe|camera)\./.test(id))) e.preventDefault(); });
   }
 
   private press(code: string, id: string): void {
@@ -105,9 +110,11 @@ export class Keys {
   held(id: string): boolean { return this.down.has(id); }
 
   // A key nobody uses with Shift or Alt held does what it does alone, so that one can walk while
-  // reaching for Shift+3. With Ctrl it is the browser's.
+  // reaching for Shift+3. With Ctrl it is the browser's, unless Ctrl is down for a key of ours: one can
+  // begin to walk while raising the view.
   private find(key: string, e: KeyboardEvent): string | undefined {
-    return this.byKey.get(key) ?? (e.ctrlKey || e.metaKey ? undefined : this.byKey.get(e.code));
+    const ours = !e.ctrlKey || [...this.down].some((id) => this.keyOf(id)?.includes('Ctrl+'));
+    return this.byKey.get(key) ?? (e.metaKey || !ours ? undefined : this.byKey.get(e.code));
   }
 
   on(id: string, does: () => void): void { this.pressed.set(id, does); }

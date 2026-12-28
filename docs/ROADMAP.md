@@ -10,7 +10,7 @@ The other fights: [FIGHTS.md](FIGHTS.md).
 | Player | Any seat, drawn with that seat's job model; Standard or Legacy movement at 6 y/s; autopilot, pause, restart, seeds from an on-screen bar; anti-knockback (Arm's Length/Surecast), Rampart and the tank 40% cooldown on 1–3, resolved as FluffySim's UserActions does |
 | Frame rate | Crystallize Time's heaviest 33 s at 2580×1080 on the dev machine: 8.3 ms a frame typically, 1% above 15.1 ms (34 and 55 ms before the December 2026 work); with FFXIV running too, 9.2 and 15.4 ms, 0.5% of frames over the 16.6 ms that 60 fps allows. The fight is prepared while the page loads (about 15 s, 1.3 GB of memory); the first play then has 16 of 990 frames over that, the longest 29 ms. About 350 draw calls; the graphics card needs 3 ms. `tools/bench` measures it |
 | Asset dump | `tools/Dump` runs all 141 catalog scenarios headless (every strat clears) and lists the assets each one uses |
-| Arena | Real FRU geometry and textures from the territory's LGB/SGB layout. Shared groups follow the content director's map-effect slots (`ContentDirectorManagedSG` maps slot → layout instance), and each slot state shows the pieces a retail capture recorded for it (the P4 floor variant, one model per hourglass state); layers follow the sim's layer holds and their layer sets; a stand-in edge glow at the sim's boundary |
+| Arena | Real FRU geometry and textures from the territory's LGB/SGB layout. Shared groups follow the content director's map-effect slots (`ContentDirectorManagedSG` maps slot → layout instance), and each slot state shows the pieces a retail capture recorded for it (the P4 floor variant, one model per hourglass state); layers and single objects follow the sim's layer holds and the weather (each layer's `.obsb` names the weathers that show its objects); a stand-in edge glow at the sim's boundary |
 | Bosses and NPCs | Usurper, Oracle, Gaia, drachen and the rest as skinned models with idle/death animations, the cast loop each cast bar names and each action's release animation |
 | Party | Female Miqo'te (c0801, with tail) per job in the job's top-level gear, weapon in hand; idle, run, knockback, jump and death animations, and the buttons' own actions |
 | Telegraphs | Omens from the Action sheet's cast type and omen path (circle, cone, rect, donut, cross, charge) |
@@ -34,8 +34,9 @@ The other fights: [FIGHTS.md](FIGHTS.md).
   vertices' opacity; bg.shpk's emissive colour is drawn only through a mask (without one the CT
   floor came out teal). P4 has a teal fill instead. Tuned by eye against retail
   screenshots: the CT floor's colour between the lines now measures within a few levels of
-  retail. Point lights aren't used, and the per-weather environment (`genv_n4gw.envb`, partly
-  decoded) isn't read. The rings, clock faces and debris that shared groups
+  retail. Point lights aren't used. The per-weather environment (`genv_*.envb`, `tools/Extract/Env.cs`)
+  gives sun, ambient light, fog and the sky's picture (`weather.json`, `web/src/sky.ts`); its clouds,
+  bloom and particles aren't read, and the strengths are matched by eye to pictures of FRU and DMU. The rings, clock faces and debris that shared groups
   keep turning or floating do so (`motions.json`). Scenery reaches 130 m
   from the arena centre. Layout effects are exported and play while their layer or map-effect
   group shows; the ones CT's layer holds are short bursts, likely started by the layout's own
@@ -59,8 +60,6 @@ The other fights: [FIGHTS.md](FIGHTS.md).
 - **Donut inner radius** comes from the omen path and is UNVERIFIED.
 - **Map-effect pieces** come from the shared groups' own timelines. 154 of 156 states agree with a retail
   capture (`tools/mapstates.py` reads one, for checking).
-- **Active layer sets** per phase (`web/src/arenas.ts`) match a retail capture for P4 only; the
-  other phases' sets and the flower field rule stay UNVERIFIED.
 - **Materials.** Base colour only: no normal maps, specular, emissive or dye. Skin, hair and eyes
   take the character creator's swatch colour from `human.cmp` (skin and iris textures multiplied,
   hair by its mask's strand shading, opacity from the normal map's alpha), not what the shaders

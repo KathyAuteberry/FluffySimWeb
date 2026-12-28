@@ -4,12 +4,20 @@ import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rm
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { createHash } from 'node:crypto';
 import { homedir } from 'node:os';
+import { inPublicVersion } from './src/offer.ts';
+import { FLUFFYSIM_URL, SOURCE_URL } from './src/source.ts';
+import { published, state } from './origin.mjs';
 
 // Vite puts our own code here; "assets" is the address of the visitor's extracted files.
 export const CODE_DIR = "app";
 
+const NOT_FOUND = `<!doctype html><html lang="en"><meta charset="UTF-8"><title>Not found</title><p>Nothing here. <a href="/">FluffySim Web</a></p></html>\n`;
+
+// Cloudflare's free static hosting takes no more.
+const MAX_FILE = 25 * 1024 * 1024, MAX_FILES = 20000;
+
 const ALLOWED = [
-  /^index\.html$/, /^asset-sw\.js$/, /^licenses\.txt$/,
+  /^index\.html$/, /^404\.html$/, /^asset-sw\.js$/, /^licenses\.txt$/,
   new RegExp(`^${CODE_DIR}/[\\w.-]+\\.(js|css|wasm)$`),
   /^(extract\/)?_framework\/[\w.-]+\.(js|wasm)$/,
   /^data\/dump\/[\p{L}\p{N}_.-]+\.json$/u, /^data\/needs\.json$/,
@@ -20,9 +28,11 @@ const ALLOWED = [
 export function ship(publicDir, dist, notices) {
   cpSync(join(publicDir, "asset-sw.js"), join(dist, "asset-sw.js"));
   for (const runtime of ["_framework", "extract/_framework"]) copyRuntime(join(publicDir, runtime), join(dist, runtime));
-  copyDump(join(publicDir, "data/dump"), join(dist, "data/dump"));
-  copyNeeds(publicDir, dist);
-  writeFileSync(join(dist, "licenses.txt"), notices);
+  const offered = copyNeeds(publicDir, dist);
+  copyDump(join(publicDir, "data/dump"), join(dist, "data/dump"), offered);
+  writeFileSync(join(dist, "licenses.txt"), `${notices}\nSource code of this copy:\n${sources(resolve(publicDir, "../..")).map((s) => `  ${s.name}: ${at(s)}`).join("\n")}\n`);
+  // Without one, Cloudflare Pages answers a missing file with the page itself and a 200.
+  writeFileSync(join(dist, "404.html"), NOT_FOUND);
 }
 
 const START = "/*json-start*/", END = "/*json-end*/";
@@ -43,14 +53,15 @@ function copyRuntime(from, to) {
   writeFileSync(join(to, "dotnet.js"), text.replace(/\n\/\/# sourceMappingURL=.*/g, ""));
 }
 
-// The simulator's notes on which ids each scenario uses. Copied field
+// The simulator's notes on which ids each offered scenario uses. Copied field
 // by field, so that text can only come along under a name that is ours.
-function copyDump(from, to) {
+function copyDump(from, to, offered) {
   mkdirSync(to, { recursive: true });
   const read = (file) => JSON.parse(readFileSync(join(from, file), "utf8")), write = (file, o) => writeFileSync(join(to, file), JSON.stringify(o));
   const index = read("index.json");
-  write("index.json", { scenarios: index.scenarios.map(({ id, file }) => ({ id, file })), party: index.party });
-  for (const { id, file } of index.scenarios) {
+  const scenarios = index.scenarios.filter((s) => offered.has(s.id));
+  write("index.json", { scenarios: scenarios.map(({ id, file }) => ({ id, file })), party: index.party });
+  for (const { id, file } of scenarios) {
     const { assets, runs } = read(file);
     write(file, { id, runs: [{ origin: runs[0].origin }], assets });
   }
@@ -58,7 +69,8 @@ function copyDump(from, to) {
 
 // What each fight needs from the visitor's game, and how the extractor makes it: names, sizes and
 // fingerprints (tools/Extract, Items.cs). A list written by other code than the extractor in the build
-// would ask visitors for the wrong files, so that is refused.
+// would ask visitors for the wrong files, so that is refused. Fights the page doesn't offer are left out,
+// with the items only they need; returns the ids of the rest.
 function copyNeeds(publicDir, dist) {
   const path = join(publicDir, "data/needs.json");
   if (!existsSync(path)) throw new Error("No list of the files each fight needs: run tools/extract.sh \"\" first.");
@@ -69,10 +81,16 @@ function copyNeeds(publicDir, dist) {
   const dumped = JSON.parse(readFileSync(join(publicDir, "data/dump/index.json"), "utf8")).scenarios.map((s) => s.id).join();
   if (scenarios.map((s) => s.id).join() !== dumped) throw new Error("data/needs.json and data/dump name different fights: run tools/extract.sh \"\" again.");
   const { actions, timelines, eObjs, bnpcs, arenas, party } = recipe;
+  const offered = scenarios.filter(inPublicVersion);
+  if (!offered.length) throw new Error("data/needs.json has none of the fights of src/offer.ts.");
+  const used = [...new Set([...common, ...offered.flatMap((s) => s.items)])].sort((a, b) => a - b), at = new Map(used.map((n, i) => [n, i]));
+  const renumber = (list) => list.map((n) => at.get(n));
+  mkdirSync(join(dist, "data"), { recursive: true });
   writeFileSync(join(dist, "data/needs.json"), JSON.stringify({
-    code, game, recipe: { actions, timelines, eObjs, bnpcs, arenas, party }, items, common,
-    scenarios: scenarios.map(({ id, duty, phase, name, native, items }) => ({ id, duty, phase, name, native, items })),
+    code, game, recipe: { actions, timelines, eObjs, bnpcs, arenas, party }, items: used.map((n) => items[n]), common: renumber(common),
+    scenarios: offered.map(({ id, duty, phase, name, native, items }) => ({ id, duty, phase, name, native, items: renumber(items) })),
   }));
+  return new Set(offered.map((s) => s.id));
 }
 
 // The same fingerprint as Source() in tools/Extract/Items.cs.
@@ -106,10 +124,12 @@ export function check(dist, publicDir) {
       if (stat.isDirectory()) { walk(path); continue; }
       if (!stat.isFile()) { problems.push(`${at}: a link`); continue; }
       if (!ALLOWED.some((a) => a.test(at))) { problems.push(`${at}: not on the list of files a build may have`); continue; }
+      if (stat.size > MAX_FILE) problems.push(`${at}: larger than the 25 MiB a file may have on the host`);
       files.push({ at, bytes: readFileSync(path) });
     }
   };
   walk(dist);
+  if (files.length > MAX_FILES) problems.push(`${files.length} files: the host takes ${MAX_FILES}`);
   const local = fingerprints(publicDir);
   for (const { at, bytes } of files) for (const p of [...contents(at, bytes), ...local(at.startsWith("data/") ? unnamed(bytes) : bytes)]) problems.push(`${at}: ${p}`);
   if (problems.length) throw new Error(`This build must not be served:\n  ${problems.slice(0, 40).join("\n  ")}${problems.length > 40 ? `\n  and ${problems.length - 40} more` : ""}`);
@@ -156,7 +176,7 @@ function* dump(at, text) {
 }
 
 const listed = (path, value) => /^\.scenarios\.(id|duty|phase|name)$/.test(path) || (path === ".code" && /^[0-9a-f]{8}$/.test(value)) || (path === ".game" && /^[\d.]+$/.test(value))
-  || (path === ".items" && /^([0-9a-f]{8}|sheets|icons|tables|(territory|bnpc|humans|bgm)\/\d+|[\w/.-]+\.(avfx|atex|tex|scd))$/.test(value));
+  || (path === ".items" && /^([0-9a-f]{8}|sheets|icons|tables|(territory|bnpc|humans|bgm|eobj)\/\d+|[\w/.-]+\.(avfx|atex|tex|scd))$/.test(value));
 
 // Pieces of whatever game data this computer has extracted, to look for in the build: a few from
 // every file, and the longer texts of the sheets in the two encodings a program would hold them in.
@@ -196,11 +216,43 @@ function fingerprints(publicDir) {
   return search;
 }
 
+// The AGPL: whoever is served a copy can get its source. A build for this computer is asked for by name.
+export function refuseWithoutSource(url, local, isPublic) {
+  if (local) return;
+  const instead = "For a test on this computer only, run `npm run build:local`.";
+  if (!url) throw new Error(`This build has no address for its source code, which the AGPL owes its visitors: set SOURCE_URL in web/src/source.ts to the public repository. ${instead}`);
+  if (!isPublic) throw new Error(`This build links to its source at ${url}, and a link to a private repository leads nowhere. Once the repository is public, run \`FSW_SOURCE_IS_PUBLIC=1 npm run build\`. ${instead}`);
+}
+
+// What a build is made of: the page's own checkout, and the FluffySim commits that the sim and the extractor
+// recorded when they were built (tools/sync-sim.sh, tools/sync-extract.sh).
+export function sources(repository) {
+  const record = (file) => { const path = join(repository, "web/public", file); return existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : null; };
+  const sim = record("_framework/origin.json"), extractor = record("extract/_framework/origin.json");
+  const fluffysim = { name: "FluffySim", url: FLUFFYSIM_URL, record: sim };
+  return [{ name: "FluffySim Web", url: SOURCE_URL, dir: repository, record: state(repository) }, fluffysim,
+    ...(extractor && extractor.commit === sim?.commit && extractor.dirty === sim.dirty ? [] : [{ ...fluffysim, name: "FluffySim in the extractor", record: extractor }])];
+}
+
+const at = ({ url, record }) => (record ? `${url}/tree/${record.commit}` : url);
+
+// Why the source of a public build couldn't be had, or "" when it can. `dir` is a checkout that knows the commit.
+export function unavailable(list) {
+  for (const { name, url, dir, record } of list) {
+    if (!record) return `There is no record of the ${name} commit in this build: run tools/sync-sim.sh and tools/sync-extract.sh.`;
+    if (record.dirty) return `${name} was built from a checkout with uncommitted changes: commit them and build again.`;
+    if (!published(dir ?? record.dir, url, record.commit)) return `${name} commit ${record.commit.slice(0, 12)} is not on ${url}, or the repository isn't public: publish it (or fetch, if the remote has moved on) and build again.`;
+  }
+  return "";
+}
+
 // ---- The Vite plugin --------------------------------------------------------------------------
 
 export function shipPlugin(root) {
   const publicDir = resolve(root, "public");
   let dist = resolve(root, "dist");
+  const local = process.env.FSW_LOCAL_BUILD === "1";
+  let linked;
   return {
     name: "ship",
     config: (_, { command, isPreview }) => {
@@ -213,10 +265,23 @@ export function shipPlugin(root) {
       dist = resolve(config.root, config.build.outDir);
       // The development server hands out the extracted game files and the install itself.
       const { host } = config.server;
+      if (config.command === "build") {
+        refuseWithoutSource(SOURCE_URL, local, process.env.FSW_SOURCE_IS_PUBLIC === "1");
+        linked = sources(resolve(root, ".."));
+        const why = local ? "" : unavailable(linked);
+        if (why) throw new Error(`${why} For a test on this computer only, run \`npm run build:local\`.`);
+      }
       if (config.command === "serve" && !config.isPreview && host !== undefined && !["localhost", "127.0.0.1", "::1"].includes(String(host)))
         throw new Error("The development server serves game files, so it only listens on this computer. Use `npm run build` and `vite preview` for others.");
     },
-    transformIndexHtml: { order: "pre", handler: (html, ctx) => ctx.server ? html : html.replace(/<a id="progress-link"[^]*?<\/a>/, `<a id="licenses-link" href="licenses.txt" target="_blank">Licences</a>`) },
+    transformIndexHtml: {
+      order: "pre",
+      handler: (html, ctx) => {
+        const [page, sim] = linked ? linked.map(at) : [SOURCE_URL, FLUFFYSIM_URL];
+        html = html.replace(/class="source-page"/g, `class="source-page" href="${page}"`).replace(/class="source-sim"/g, `class="source-sim" href="${sim}"`);
+        return ctx.server ? html : html.replace(/<a id="progress-link"[^]*?<\/a>/, `<a id="licenses-link" href="licenses.txt" target="_blank">Licences</a>`);
+      },
+    },
     closeBundle: {
       order: "post",
       handler(error) {

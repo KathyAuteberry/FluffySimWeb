@@ -97,8 +97,8 @@ export class Targeting {
     if (t) {
       const pct = t.maxHp > 0 ? (100 * t.hp) / t.maxHp : 0;
       const name = t.role ? `${ROLE_SHORT[t.role] ?? t.role} · ${t.name}` : t.displayName || t.name;
-      const cast = t.cast?.name ? `<div class="cast"><div class="bar"><div style="width:${(100 * t.cast.current) / Math.max(0.01, t.cast.total)}%"></div></div>
-        <span>${esc(t.cast.name)}</span><span>${Math.max(0, t.cast.total - t.cast.current).toFixed(1)}</span></div>` : '';
+      const cast = t.cast?.name ? `<div class="cast"><div class="bar"><div style="width:${(100 * t.cast.current) / Math.max(0.01, t.cast.bar ?? t.cast.total)}%"></div></div>
+        <span>${esc(t.cast.name)}</span><span>${Math.max(0, (t.cast.bar ?? t.cast.total) - t.cast.current).toFixed(1)}</span></div>` : '';
       html = `<div class="name ${t.hostile ? 'hostile' : ''}">${esc(name)}</div>
         <div class="hp"><div style="width:${pct}%"></div><span>${pct.toFixed(1)}%</span></div>${cast}`;
     }
@@ -110,7 +110,7 @@ export class Targeting {
     const html = Targeting.enemies(this.actors).map((a) => {
       const pct = a.maxHp > 0 ? (100 * a.hp) / a.maxHp : 0;
       const cast = a.cast?.name ? `<div class="cast"><span>${esc(a.cast.name)}</span>
-        <div class="bar"><div style="width:${(100 * a.cast.current) / Math.max(0.01, a.cast.total)}%"></div></div></div>` : '';
+        <div class="bar"><div style="width:${(100 * a.cast.current) / Math.max(0.01, a.cast.bar ?? a.cast.total)}%"></div></div></div>` : '';
       return `<div class="enemy ${a.id === this.id ? 'targeted' : ''}" data-id="${a.id}">
         <span>${esc(a.displayName || a.name)}</span><div class="hp"><div style="width:${pct}%"></div></div>${cast}</div>`;
     }).join('');

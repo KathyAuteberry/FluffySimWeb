@@ -1,31 +1,12 @@
-// Which layout layer sets each phase has active. The client gets these from the server, not from
-// game files, so they are inferred from which sets each phase's own layers name.
-// They only decide layers outside map-effect groups. P4 matches a retail capture; the other
-// phases are UNVERIFIED.
-const ACTIVE_LAYER_SETS: Record<number, Record<string, number[]>> = {
-  1238: { P1: [0], P2: [2], P3: [1, 9, 15, 18], P4: [1, 11], P5: [6] },
-};
-
-// Layers that name no layer set are always active in the layout, yet some belong to another
-// phase's look (the flower field under Futures Rewritten's last phase). UNVERIFIED, as above.
-const HIDDEN_OUTSIDE: Record<number, { layer: string; phases: string[] }[]> = {
-  1238: [{ layer: '_a8_', phases: ['P5'] }, { layer: 'bg_08', phases: ['P5'] },
-    // White rays across the whole sky, absent from a recording of P4.
-    { layer: 'n4gw02lit1', phases: ['', 'I1', 'P1', 'P2', 'P3', 'P5'] }],
-};
-
 // Pieces no phase shows. UNVERIFIED: Unending Coil's red blade, as wide as Nael, stands in the middle of the floor
 // where the party and the boss fight. Its shared group likely brings it down at a cutscene; no packet names it.
 export const NEVER_SHOWN: Record<number, RegExp> = { 733: /f1b4_q2_swod1/ };
 
 // Layers named after a boss belong to its phase alone; without this every phase's floor, sky and lights
 // show at once. Read from the names, UNVERIFIED against the game. Layers of the cutscenes never show.
-// Dragonsong's names count stages rather than phases, and Dancing Mad's phases are numbered unlike the
-// fight's own, so both stay as they are.
+// Dragonsong's names count stages rather than phases, so it stays as it is. Where the extracted weather table
+// names a piece, that decides instead.
 const PHASE_LAYERS: Record<number, { layer: RegExp; phases: RegExp }[]> = {
-  1238: [ // Futures Rewritten: the first floor, by the layers FluffySim's own scenarios hold (FruZone.cs) and the older ones don't
-    { layer: /^[a-z]+2866(?:0\d|1[0-2]|23)/, phases: /^$|I1|P1/ },
-  ],
   733: [ // Unending Coil
     { layer: /Boss1/, phases: /Twintania/ }, { layer: /Boss2/, phases: /Nael/ }, { layer: /Boss3/, phases: /I1|P3|P4|P5/ },
   ],
@@ -48,11 +29,12 @@ export function otherPhase(territory: number, phase: string | undefined, layerNa
   return !!rule && !rule.phases.test(phase ?? '');
 }
 
-export function activeLayerSets(territory: number, phase: string | undefined): Set<number> | null {
-  const sets = ACTIVE_LAYER_SETS[territory]?.[phase ?? ''];
-  return sets ? new Set(sets) : null;
-}
+// The weathers a phase goes through, to read its pieces ahead of a fight nobody rehearsed.
+const PHASE_WEATHERS: Record<number, Record<string, number[]>> = {
+  1238: { P1: [2], P2: [35], P3: [105, 106], P4: [105, 106], P5: [108] },
+  1363: { P1: [78], P2: [79, 89], P3: [174], P4: [174], P5: [175] },
+};
 
-export function hiddenWithoutSet(territory: number, phase: string | undefined, layerName: string): boolean {
-  return (HIDDEN_OUTSIDE[territory] ?? []).some((h) => layerName.includes(h.layer) && !h.phases.includes(phase ?? ''));
+export function phaseWeathers(territory: number, phase: string | undefined): number[] {
+  return PHASE_WEATHERS[territory]?.[phase ?? ''] ?? [];
 }

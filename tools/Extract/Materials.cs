@@ -16,6 +16,7 @@ static class Materials
         [0x2C2A34DD] = "diffuse", // g_DiffuseColor
         [0x38A64362] = "emissive", // g_EmissiveColor
         [0x3F8AC211] = "multiDiffuse", // g_MultiDiffuseColor
+        [0xAA676D0F] = "multiEmissive", // g_MultiEmissiveColor
         [0xA5D02C52] = "uvScale", // g_ColorUVScale: the first layer's, then the second's
         [0x9A696A17] = "scroll", // bguvscroll.shpk: UNVERIFIED, read as each layer's scroll in texture widths a second
         [0xD27C58B9] = "color", // lightshaft.shpk's tint
@@ -97,7 +98,7 @@ static class Materials
                     found[name] = m.ShaderValues.Skip(c.ValueOffset / 4).Take(c.ValueSize / 4).ToArray();
             // GetValues = GetMultiValues: two layers, each with its own texture layout and colour.
             if (m.ShaderKeys.Any(k => k.Category == 0xB616DC5A && k.Value == 0x1DF2985C)) found["layers"] = [2];
-            else { found.Remove("multiDiffuse"); }
+            else { found.Remove("multiDiffuse"); found.Remove("multiEmissive"); }
             if (found.TryGetValue("uvScale", out var scale) && scale.All(v => v == 1)) found.Remove("uvScale");
             return found.Count > 0 ? found : null;
         }

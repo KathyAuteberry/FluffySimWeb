@@ -40,6 +40,7 @@ static class Items
             case "tables":
                 Vfx.WriteIndex(game, opts, recipe.Absent);
                 EObjs.Run(game, opts, recipe.EObjs);
+                StatusLoops.Run(game, opts);
                 Tmb.Run(game, opts, recipe.Actions, recipe.Timelines, recipe.Bnpcs.Keys.Select(b => Bnpc.SkeletonOf(game, b)).OfType<string>().Distinct());
                 uses.Clear();
                 break;
@@ -50,6 +51,7 @@ static class Items
                 Bnpc.Run(game, opts.With(name)).ToList().ForEach(Uses);
                 break;
             case "humans": Human.Run(game, opts.With(name), recipe.Party.ToDictionary(p => (uint)p.ClassJob)); break;
+            case "eobj": EObjs.WriteModels(game, opts, uint.Parse(name)); break;
             case "bgm": Music.Run(game, opts, [uint.Parse(name)]); break;
             default:
                 if (item.EndsWith(".avfx")) Vfx.One(game, item, opts);
@@ -223,7 +225,9 @@ static class FromDump
             foreach (var id in Ids(assets, "bgm")) roots.Add($"bgm/{id}");
             if (assets.TryGetProperty("vfx", out var paths)) roots.UnionWith(paths.EnumerateArray().Select(p => Vfx.Named(game, p.GetString()!)));
             roots.UnionWith(Vfx.Resolve(game, Ids(assets, "tether"), Ids(assets, "lockon"), Ids(assets, "groundVfx"), Ids(assets, "status"), Ids(assets, "action")));
+            roots.UnionWith(StatusLoops.Effects(game, Ids(assets, "statusLoop")));
             roots.UnionWith(EObjs.Effects(game, Ids(assets, "eobj")));
+            roots.UnionWith(Ids(assets, "eobj").Where(id => EObjs.HasModels(game, id)).Select(id => $"eobj/{id}"));
             roots.UnionWith(Tmb.Starts(game, Ids(assets, "action").Concat(Human.Buttons), Ids(assets, "actionTimeline"), skeletons));
             actions.UnionWith(Ids(assets, "action"));
             timelines.UnionWith(Ids(assets, "actionTimeline"));

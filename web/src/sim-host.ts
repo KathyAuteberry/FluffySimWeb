@@ -20,6 +20,9 @@ export interface HostExports {
   MpLeave(): void;
   MpClaim(role: number, job: number): void;
   MpState(): string;
+  ChatNews(stamp: number, after: number, shown: boolean): string;
+  ChatSend(text: string): string;
+  ChatMute(member: string, muted: boolean): void;
   SetVerbose(verbose: boolean): void;
 }
 
