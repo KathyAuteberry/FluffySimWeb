@@ -188,15 +188,9 @@ combine flags `TCCT`/`TCAT`, `Data`) reads `web/public/assets/vfx/**/<name>.json
     (`d1049sp08c0k1` particle 0) may be too weak (its distance is not the cause); the closing white-out comes
     about 0.3 s early
 - Unread or guessed fields, each marked UNVERIFIED in `vfx.ts`:
-  - texture combine types: a plain model's colour texture with `TCCT` 1 adds (the Quicken
-    clock's white hands); on quads and light models it still multiplies, since adding there lit
-    whole squares and washed the arena rim white. A mask with `TCAT` 3 leaves alpha alone and
-    tints the colour instead (the Spell-in-Waiting marker's rings had vanished under it). Other
-    combine types multiply; a "max" reading turns the status clocks into squares
   - a figure's bind points (`bindpoints.json`) give a bone, an offset and a turn; the turn is not used
   - distortion textures (`TD`): the Crystallize Time release ring (`d1049sp08c0k1` particle
     20) is a broad faint band where the game shows a thin white line
-  - fresnel `FrC` read as an exponent
   - a powder's simple-animation sprites ignore the particle scale, which spreads their area
   - binder carry-over (`COF`)
 - Quicken/Slow clocks: faces and hands match; the tether through them is a faint line where the game draws a
@@ -238,11 +232,7 @@ combine flags `TCCT`/`TCAT`, `Data`) reads `web/public/assets/vfx/**/<name>.json
   Its ground glow (particle 4, 25 m) took its emitter's scale of 4; an emitter item's influence
   type (`PICd`, VFXEditor's ParentInfluenceCoordOptions) says it should not, so items of type 0
   or 6, or 1/7 without `ICbS`, now keep only their owner's scale (`vfx.ts`). Its burst (particle 7) is cut by a TC3 mask that
-  scrolls off at frame 43; TC3/TC4 are now read, but only as plain multiplies (TCCT 0, TCAT 0):
-  read with TCCT 1 the Quicken clocks and the arena rim vanished. Its dark core (particles 8–10,
-  colour 0.024 with TCCT 1, VFXEditor's Add) came out grey from the added texture; a model's
-  TCCT 1 is now drawn as colour × (1 + texture), which keeps the Quicken clock hands overbright
-  and the core black (UNVERIFIED beyond those two). The burst, core and flash (emitter 1, count 0 at frame 0, 1 at 30, 0 at 40 of its own age,
+  scrolls off at frame 43; TC3/TC4 are now read (their joins: see the shaders below). The burst, core and flash (emitter 1, count 0 at frame 0, 1 at 30, 0 at 40 of its own age,
   started at frame 30) came 1 s after the game's, which bursts with its radial blur at t≈24.05
   and flashes at t≈25.35; the Maelstrom at 28.5 likewise bursts at 29.5. A create count now
   reads a segment's type from its later key (VFXEditor's rule) and a step key's value from just
@@ -262,10 +252,8 @@ combine flags `TCCT`/`TCAT`, `Data`) reads `web/public/assets/vfx/**/<name>.json
   meeting at its centre, the quarter-glow texture's bright corner on the pivot, so it shows as
   the game's soft dark ball (UNVERIFIED layout). The white one was the dragon head catch
   (`n4gw_b_g15_c0v`): camera-facing glows up to 66 m wide, centred 1.7 m under the floor, cut by
-  it in a straight line. Particles with `DsSp` (VFXEditor's Soft Particle) now fade over 2 m in
-  front of the arena behind them (UNVERIFIED range; `DpOf`, the depth offset, is unread), from a
-  depth pass of the arena drawn only while one is live. Ground-lying planes are left out, since
-  they would fade away entirely. The pop's Screen glow (particle 0, 29 × the timeline's 2.5)
+  it in a straight line. Particles with `DsSp` (VFXEditor's Soft Particle) now fade in
+  front of the arena behind them, from a depth pass of the arena drawn only while one is live. The pop's Screen glow (particle 0, 29 × the timeline's 2.5)
   now adds less than the game's own flash at t≈25.45, so its size stays. The game's Rewind drop
   shows vertical light shafts ours lacks, and at t≈45 ours draws a white band across the arena
   where the game shows a yellow wall at its north edge.
@@ -281,8 +269,28 @@ combine flags `TCCT`/`TCAT`, `Data`) reads `web/public/assets/vfx/**/<name>.json
 - Joyless Dragonsong has no extracted effect.
 - The dragon heads' variant names an effect (`m0253` `vm0002`) that draws a dark bubble round each head; the
   recording shows none, so `models.ts` leaves it out (UNVERIFIED why the game does).
-- `TCCT` 1 read as "add to the colour" for models raised the error against the recording from 27.8 to 29.7 over
-  five moments; it stays a plain multiplication.
+
+**What the game's own shaders do** (read from the disassembled `apricot_*.shpk`, or from the files where it says so):
+- The first texture: `TCCT` 0 leaves its colour white and `TCAT` 0 its opacity whole; 1 uses them. The next ones join it
+  in order, before facing and before the particle's own colour: colour 0 multiplies, 1 adds, 2 subtracts, 3 takes the
+  larger and 4 the smaller, 5 leaves it; opacity multiplies, takes the larger or smaller, or is left. Until December
+  2026 the page added such textures after three.js had made the colour, so none of them was ever drawn.
+- Facing: `max(|n·v|, 1e-5)^FrC` runs from `ColB` at the rim to `ColE` in the middle.
+- Draw modes 9 to 12 are modes 1 to 4 with 8 added (files).
+- A soft particle's opacity is `(distance to the scene / SPFR)²`, for flat ones too, and its place includes `DpOf`, which
+  adds `DpOf / w` to clip z. The page squares the fade but still reads `DpOf` as metres and leaves flat particles whole: the
+  flat rule with an offset of ten times `DpOf` metres (a near plane of 0.1 m, UNVERIFIED) covered FRU's Mirror, Mirror at
+  30 s in smoke, and with metres the holy cones lost their rays.
+- Rotation base 9 (tree) turns only about the particle's own Y axis: the blue glow and lightning round the Graven Image
+  cannons' white core. As a full billboard they were not seen at all.
+- A decal ring is a band `WID` either side of half its radius, open by its fan (`RF`).
+- `RvR/G/B` colours the whole effect (116 files); every spread ring of FRU has 2.
+- `TLst` can list several pictures: `TxN` turns through them, `TxNR` picks one by chance (38 particles, the torches among them).
+- An emitter item that overrides a particle's life (`bOvr`, `OvrV`) stretches its curves with it. Of the closing curves in
+  the files 3,137 end on the particle's own life and 36 on the override, and the Graven Image cannon beams last as in the game.
+- A quad's scale is along the particle's axes, so one lying flat (`RBDT` 1) is X wide and Z deep.
+- `ModelSkin` and `Dissolve` particles recolour a character or the floor; the page leaves them out.
+- Not read: the palette texture (`TP`, 96 particles).
 
 **Rules:**
 - Debug only; jj with Conventional Commits; never push.

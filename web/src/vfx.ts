@@ -1306,13 +1306,15 @@ export class Effect {
     const sd = pt.def.simple!, sprites = pt.sprites!, mesh = pt.spriteMesh!;
     pt.object.visible = false;
     const step = this.lastStep;
+    // An emitter's scale spreads where its sprites are born; their size and speed are their own.
+    const own = pt.emitter.lens ? v6 : v7.copy(this.ownerScale).multiplyScalar(pt.placed ? pt.emitter.size : 1);
     while (!this.stopped && pt.age / pt.pace >= pt.nextSprite) {
       for (let i = 0; i < sd.perInterval && sprites.length < sd.count && (sd.endless || pt.released < sd.count); i++) {
         pt.released++;
         const pos = new THREE.Vector3((Math.random() * 2 - 1) * sd.area.x, (Math.random() * 2 - 1) * sd.area.y, (Math.random() * 2 - 1) * sd.area.z)
           .multiply(scale).multiply(v6).applyQuaternion(q2).add(world);
         const dir = sd.scatter ? new THREE.Vector3().randomDirection() : new THREE.Vector3(0, 1, 0).applyQuaternion(q2);
-        const vel = dir.multiplyScalar((sd.vmin + Math.random() * (sd.vmax - sd.vmin)) * v6.y);
+        const vel = dir.multiplyScalar((sd.vmin + Math.random() * (sd.vmax - sd.vmin)) * own.y);
         const [low, high] = sd.scaleRandom;
         sprites.push({
           pos, vel, age: 0, size: low + Math.random() * (high - low),
@@ -1333,7 +1335,7 @@ export class Effect {
       const sp = sprites[i];
       sp.age += step;
       if (sd.life >= 0 && sp.age > sd.life) continue;
-      sp.vel.addScaledVector(sd.gravity, step * v6.y);
+      sp.vel.addScaledVector(sd.gravity, step * own.y);
       sp.vel.set(sp.vel.x * sd.drag.x ** step, sp.vel.y * sd.drag.y ** step, sp.vel.z * sd.drag.z ** step);
       sp.roll += sp.turn * step;
       sp.pos.addScaledVector(sp.vel, step);
@@ -1342,8 +1344,8 @@ export class Effect {
       // A unit sprite spans 1 m, as a powder particle's quad does. UNVERIFIED: the particle's own
       // scale spreads the sprites' create area instead of sizing them; multiplied in, the fragment
       // of fate's 8→44 scale made its smoke sprites hundreds of metres wide.
-      const sx = (sd.scaleStart[0] + (sd.scaleEnd[0] - sd.scaleStart[0]) * t) * v6.x * sp.size;
-      const sy = (sd.scaleStart[1] + (sd.scaleEnd[1] - sd.scaleStart[1]) * t) * v6.y * sp.size;
+      const sx = (sd.scaleStart[0] + (sd.scaleEnd[0] - sd.scaleStart[0]) * t) * own.x * sp.size;
+      const sy = (sd.scaleStart[1] + (sd.scaleEnd[1] - sd.scaleStart[1]) * t) * own.y * sp.size;
       v9.set(sx, pt.def.flat ? 1 : sy, pt.def.flat ? sy : 1);
       q3.copy(facing).multiply(q1.setFromAxisAngle(pt.def.flat ? UP : FORWARD, sp.roll));
       v10.set(sd.pivot[0] * sx, pt.def.flat ? 0 : sd.pivot[1] * sy, pt.def.flat ? -sd.pivot[1] * sy : 0).applyQuaternion(q3).add(sp.pos);
