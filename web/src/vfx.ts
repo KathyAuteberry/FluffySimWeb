@@ -1503,11 +1503,13 @@ function withSoftFade(material: THREE.MeshBasicMaterial, on: { value: number }, 
   material.onBeforeCompile = (shader, renderer) => {
     before(shader, renderer);
     Object.assign(shader.uniforms, { softTex: softDepth.texture, softSize: softDepth.size, softNear: softDepth.near, softFar: softDepth.far, softReady: softDepth.ready, softOn: on, softRange: { value: range } });
-    shader.fragmentShader = `uniform sampler2D softTex;\nuniform vec2 softSize;\nuniform float softNear, softFar, softReady, softOn, softRange;\n${shader.fragmentShader}`
+    shader.vertexShader = `varying vec3 vSoftView;\n${shader.vertexShader}`.replace('#include <project_vertex>', '#include <project_vertex>\nvSoftView = mvPosition.xyz;');
+    shader.fragmentShader = `varying vec3 vSoftView;\nuniform sampler2D softTex;\nuniform vec2 softSize;\nuniform float softNear, softFar, softReady, softOn, softRange;\n${shader.fragmentShader}`
       .replace('#include <alphatest_fragment>', `if (softReady * softOn > 0.5) {
   float sceneZ = softNear * softFar / ((softFar - softNear) * texture2D(softTex, gl_FragCoord.xy / softSize).x - softFar);
   float fragZ = softNear * softFar / ((softFar - softNear) * gl_FragCoord.z - softFar);
-  diffuseColor.a *= clamp((fragZ - sceneZ) / softRange, 0.0, 1.0);
+  float softNearness = clamp((fragZ - sceneZ) * length(vSoftView) / (-vSoftView.z * softRange), 0.0, 1.0);
+  diffuseColor.a *= softNearness * softNearness;
 }
 #include <alphatest_fragment>`);
   };
