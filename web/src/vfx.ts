@@ -1460,7 +1460,7 @@ function withFresnel(material: THREE.MeshBasicMaterial, f: FresnelDef): void {
     shader.vertexShader = `varying vec3 vFrNormal;\nvarying vec3 vFrView;\n${shader.vertexShader}`
       .replace('#include <project_vertex>', '#include <project_vertex>\nvFrNormal = normalize(normalMatrix * normal);\nvFrView = -mvPosition.xyz;');
     shader.fragmentShader = `uniform float frPower;\nuniform vec4 frBegin;\nuniform vec4 frEnd;\nvarying vec3 vFrNormal;\nvarying vec3 vFrView;\n${shader.fragmentShader}`
-      .replace('#include <alphatest_fragment>', 'float facing = abs(dot(normalize(vFrNormal), normalize(vFrView)));\ndiffuseColor *= mix(frBegin, frEnd, pow(1.0 - facing, frPower));\n#include <alphatest_fragment>');
+      .replace('#include <alphatest_fragment>', 'float facing = abs(dot(normalize(vFrNormal), normalize(vFrView)));\ndiffuseColor *= mix(frBegin, frEnd, pow(max(facing, 1e-5), frPower));\n#include <alphatest_fragment>');
   };
   material.customProgramCacheKey = () => `${key()}|fresnel`;
 }
