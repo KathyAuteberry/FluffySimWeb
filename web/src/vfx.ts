@@ -232,6 +232,7 @@ interface ParticleDef {
   drawMode: number;
   billboard: boolean;
   axisY: boolean;
+  tree: boolean; // Turns about its own Y axis to show its front, however it is laid.
   base: THREE.Quaternion | null;
   order: THREE.EulerOrder;
   life: number; lifeRandom: number;
@@ -452,11 +453,12 @@ class EffectDef {
         batches: [], additive: rmt !== 0,
         // UNVERIFIED: 9 to 12 are 1 to 4 again, by what their effects look like.
         drawMode: rmt > DrawMode.Opacity ? rmt - DrawMode.Opacity : rmt,
-        // Rotation bases: 5 screen, 6 camera, 7 move-direction and 9 tree billboards face the
-        // camera; 4 and 8 turn only about Y (see draw); the rest follow the world.
+        // Rotation bases: 5 screen, 6 camera, and 7 move-direction billboards face the
+        // camera; 4 and 8 turn only about Y, and 9 about its own axis (see draw); the rest follow the world.
         // A windmill with none faces it too: a Maelstrom's darkening glow surrounds its hourglass from every side.
-        billboard: [5, 6, 7, 9].includes(rbdt) || (rbdt === 10 && num(p, 'PrVT') === Kind.Windmill),
+        billboard: [5, 6, 7].includes(rbdt) || (rbdt === 10 && num(p, 'PrVT') === Kind.Windmill),
         axisY: rbdt === 4 || rbdt === 8,
+        tree: rbdt === 9,
         base: num(p, 'PrVT') === Kind.Quad ? QUAD_BASE[rbdt] ?? null : null,
         order: eulerOrder(num(p, 'RoOT', 2)),
         life: num(life, 'Val', -1), lifeRandom: num(life, 'ValR'),
@@ -1280,6 +1282,10 @@ export class Effect {
         o.quaternion.premultiply(q1.setFromAxisAngle(UP, Math.atan2(v8.x, v8.z)));
       }
       o.quaternion.multiply(q1.setFromEuler(e1.set(rot.x, rot.y, rot.z, def.order)));
+      if (def.tree) {
+        camera.getWorldPosition(v8).sub(world).applyQuaternion(q1.copy(o.quaternion).invert());
+        o.quaternion.multiply(q1.setFromAxisAngle(UP, Math.atan2(v8.x, v8.z)));
+      }
       if (def.base && !pt.emitter.lens) {
         o.quaternion.multiply(def.base);
         // The scale's axes are the particle's, not the quad's: one lying flat is X wide and Z deep.
