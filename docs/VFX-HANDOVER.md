@@ -291,6 +291,11 @@ combine flags `TCCT`/`TCAT`, `Data`) reads `web/public/assets/vfx/**/<name>.json
   the files 3,137 end on the particle's own life and 36 on the override, and the Graven Image cannon beams last as in the game.
 - A quad's scale is along the particle's axes, so one lying flat (`RBDT` 1) is X wide and Z deep.
 - `ModelSkin` and `Dissolve` particles recolour a character or the floor; the page leaves them out.
+- Creation counts (`CrTm` 1, `CrCn`): an emitter left at the default interval of 30 creates the whole number at once, on a
+  model one for each next point (529 items ask for exactly as many as the model has points). With an interval of its own,
+  one lot at a time (UNVERIFIED).
+- `Math.random` is a fixed sequence in the bench, so one particle more moves every ribbon after it: Crystallize Time at
+  12.3 s scores 59 to 85 by that alone. Repeat a comparison with shifted rolls before blaming a change.
 - An emitter's scale may fall to 0 (288 emitters in 196 files). three.js cannot take such a matrix apart and answers with
   full size, so the page keeps a scale of at least 0.0001; without it the slashes beside Pandora flashed up black.
 - An emitter item's `PICo` says whether its particle takes the emitter's colour (2) or not (0): 72% of the 2s but 4% of the

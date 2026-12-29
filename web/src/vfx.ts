@@ -16,6 +16,7 @@ export const debug: { only: Set<number> | null } = { only: null };
 const MAX_PARTICLES = 160;
 const MAX_RUNS = 64;
 const MIN_SCALE = 1e-4;
+const DEFAULT_INTERVAL = 30;
 
 function get<T = unknown>(t: Tree | undefined, name: string): T | undefined {
   if (!t) return undefined;
@@ -284,7 +285,8 @@ interface SimpleSprite { pos: THREE.Vector3; vel: THREE.Vector3; age: number; si
 
 // limit: how many it creates in all, where its create time (CrTm) is 1; at 0 it goes on creating
 // every interval. UNVERIFIED, but no endless particle in the data has 0, and a burst otherwise
-// repeats on its emitter's default 30-frame interval.
+// repeats on its emitter's default 30-frame interval. An emitter left at that interval creates the
+// whole number at once: made one by one, a cannon's second glow whitened its closing beam a second late.
 interface EmitterItem { enabled: boolean; target: number; probability: number; limit: number; delay: number; scaled: boolean; turned: boolean; placed: boolean; life: number; lifeRandom: number }
 
 // Whether an item's particle or child emitter takes its emitters' own scale, by its influence type (PICd,
@@ -1036,9 +1038,10 @@ export class Effect {
     // 40) came 1 s after the game's; read on the timeline's frame, the Oracle's cast lost its
     // white burst (counts at 5–13 on an emitter started at 17).
     const count = Math.max(0, Math.round(run.def.count?.count(frame) ?? 1));
+    const steady = run.def.interval?.keys.length === 1 && run.def.interval.value(0) === DEFAULT_INTERVAL && run.def.count?.keys.length === 1;
     if (count === 0) return;
     const allowed = (item: EmitterItem) => {
-      const made = run.created.get(item) ?? 0, n = Math.min(count, item.limit - made);
+      const made = run.created.get(item) ?? 0, n = Math.min(steady && item.limit !== Infinity ? item.limit : count, item.limit - made);
       run.created.set(item, made + n);
       return n;
     };
@@ -1055,7 +1058,7 @@ export class Effect {
         // UNVERIFIED: a model emitter sends each particle from its next emit point: the arena's change
         // makes 2 rings a frame for 12 frames on a model with 24 points. One whose particles are numbered
         // (as many as it has points, on a count of 1) sends them from every point at once.
-        if (points && item.limit === Infinity) {
+        if (points && (item.limit === Infinity || (steady && item.limit > 1))) {
           const next = run.created.get(item)! - n;
           run.pending.push({ def, at: run.age + item.delay, point: next % points, item });
         } else if (points) for (let i = 0; i < points; i++) run.pending.push({ def, at: run.age + item.delay, point: i, item });
