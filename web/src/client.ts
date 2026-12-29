@@ -77,13 +77,16 @@ export class PacketClient {
 
   clock = 0;
 
-  reset(): void { this.tethers.clear(); this.slides.clear(); this.lockons.clear(); this.signs.clear(); this.mapEffects.clear(); this.mapPlays.length = this.beats.length = 0; this.turning.clear(); this.clips.clear(); this.modelStates.clear(); this.fired.length = 0; this.played.length = this.leaving.length = 0; this.ground.length = 0; this.mapVersion++; this.talk = null; this.weather = { id: 0, since: 0 }; }
+  reset(): void { this.tethers.clear(); this.slides.clear(); this.lockons.clear(); this.signs.clear(); this.mapEffects.clear(); this.mapPlays.length = this.beats.length = 0; this.turning.clear(); this.clips.clear(); this.modelStates.clear(); this.fired.length = 0; this.played.length = this.leaving.length = 0; this.ground.length = 0; this.mapVersion++; this.talk = null; this.weather = { id: 0, since: 0 }; this.turns.clear(); }
 
   // FluffySim's PacketActor: 1-8 are party seats in PartyRole order, 9 the receiving player,
   // anything above a spawned object's own id.
   private readonly seatIds = new Map<number, number>();
 
+  private readonly turns = new Turns();
+
   setParty(actors: Actor[]): void {
+    this.turns.actors = actors;
     this.seatIds.clear();
     for (const a of actors) {
       if (a.role) this.seatIds.set(1 + ROLES.indexOf(a.role as never), a.id);
@@ -123,19 +126,26 @@ export class PacketClient {
         case 'mapEffect':
           this.mapPlays.push({ slot: p.Index as number, timeline: (p.PacketFlags as number) >>> 16, state: (p.PacketFlags as number) & 0xFFFF });
           this.turning.set(p.Index as number, { state: (p.PacketFlags as number) & 0xFFFF, at: clock + this.fadeSeconds(p.Index as number, (p.PacketFlags as number) >>> 16) / 2 });
-          this.turn(clock);
+          this.turnArena(clock);
           break;
         case 'weather': if (this.weather.id !== p.WeatherId) this.weather = { id: p.WeatherId as number, since: clock }; break;
         case 'battleTalk': this.talk = { text: `Battle talk #${p.TextId}`, until: clock + (p.DurationMs as number) / 1000 }; break;
         case 'npcYell': this.talk = { text: `Yell #${p.YellId}`, until: clock + 4 }; break;
       }
     }
+    for (const p of packets) if (p.k === 'setPos' || p.k === 'npc') this.turns.placed.add(p.Actor as number);
     this.unmark((l) => l.until < clock);
     if (this.talk && this.talk.until < clock) this.talk = null;
   }
 
-  // Gives each piece of the arena its new state once its time has come.
+  // Once a frame, after what the frame's packets said.
   turn(clock: number): void {
+    this.turns.step(clock);
+    this.turnArena(clock);
+  }
+
+  // Gives each piece of the arena its new state once its time has come.
+  private turnArena(clock: number): void {
     for (const [slot, t] of this.turning) {
       if (t.at > clock) continue;
       this.turning.delete(slot);
@@ -165,6 +175,39 @@ export class PacketClient {
     }
   }
 }
+
+// FluffySim sends a boss that walks or turns a new facing at most every so many seconds (ModelSync.SendInterval),
+// and its stand-in for the client takes each at once.
+const TURN_SECONDS = 0.2;
+
+// Turns the bosses evenly from one facing they are sent to the next, the short way round. A teleport still
+// shows its new facing at once. Changes the snapshot's own actors: telegraphs have a rotation of their own.
+class Turns {
+  actors: Actor[] = [];
+  // Who was put somewhere since the last step.
+  readonly placed = new Set<number>();
+  // `told` is the sim's facing, `shown` the one last written over it.
+  private readonly known = new Map<number, { told: number; shown: number; from: number; by: number; at: number }>();
+
+  clear(): void { this.known.clear(); this.placed.clear(); }
+
+  step(clock: number): void {
+    const live = new Set<number>();
+    for (const a of this.actors) {
+      if (!a.bnpcBase) continue;
+      live.add(a.id);
+      const t = this.known.get(a.id);
+      if (!t || this.placed.has(a.id)) { this.known.set(a.id, { told: a.rot, shown: a.rot, from: a.rot, by: 0, at: clock }); continue; }
+      // A snapshot met again holds what was written into it.
+      if (a.rot !== t.shown && a.rot !== t.told) { t.told = a.rot; t.from = t.shown; t.by = shortWay(a.rot - t.shown); t.at = clock; }
+      a.rot = t.shown = t.from + t.by * Math.min(1, Math.max(0, clock - t.at) / TURN_SECONDS);
+    }
+    this.placed.clear();
+    for (const id of this.known.keys()) if (!live.has(id)) this.known.delete(id);
+  }
+}
+
+function shortWay(by: number): number { return by - 2 * Math.PI * Math.round(by / (2 * Math.PI)); }
 
 // FluffySim's MathUtil.QuantizePosition, undone.
 function dequantize(v: number | undefined): number { return (v ?? 0) / (100 * 0.32767) - 1000; }
