@@ -252,6 +252,7 @@ export class SceneView {
     const group = new THREE.Group();
     this.arena = group;
     this.scenery = [];
+    this.movers = [];
     this.groupEffects.clear();
     this.groupPlays = {};
     this.arenaScene.add(group);
