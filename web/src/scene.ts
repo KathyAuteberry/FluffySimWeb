@@ -213,6 +213,10 @@ export class SceneView {
   // Settles once everything asked for so far is prepared.
   warmed: Promise<unknown> = Promise.resolve();
   warm(scenario: string): void { this.also(this.warmer.scenario(scenario)); }
+  async openArena(scenario: string): Promise<void> {
+    const place = await this.warmer.place(scenario);
+    if (place) this.setArena(place.territory, new THREE.Vector3(...place.origin), 20);
+  }
   warmEffects(paths: Iterable<string>): void { this.also(this.warmer.paths(paths)); }
   private also(work: Promise<unknown>): void { this.warmed = Promise.all([this.warmed, work]); }
   // Settles when nothing is left to prepare, counting what the preparing itself asked for.

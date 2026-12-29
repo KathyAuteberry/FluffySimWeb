@@ -4,7 +4,7 @@ import type { VfxSystem } from './vfx';
 
 interface Assets {
   action?: number[]; actionTimeline?: number[]; bnpcBase?: number[]; transformation?: number[]; classJob?: number[]; eobj?: number[]; groundVfx?: number[]; lockon?: number[];
-  status?: number[]; tether?: number[]; vfx?: string[];
+  status?: number[]; tether?: number[]; territory?: number[]; vfx?: string[];
 }
 
 const DUMP = `${import.meta.env.BASE_URL}data/dump/`;
@@ -34,11 +34,19 @@ export class Warmer {
     for (const path of paths) await this.once(path, () => this.effect(path));
   }
 
-  private async assetsOf(id: string): Promise<Assets | null> {
+  // The arena a scenario begins in, and its middle.
+  async place(id: string): Promise<{ territory: number; origin: [number, number, number] } | null> {
+    const known = await this.known(id), territory = known?.assets.territory?.[0], origin = known?.runs?.[0]?.origin;
+    return territory && origin ? { territory, origin } : null;
+  }
+
+  private async assetsOf(id: string): Promise<Assets | null> { return (await this.known(id))?.assets ?? null; }
+
+  private async known(id: string): Promise<{ assets: Assets; runs?: { origin?: [number, number, number] }[] } | null> {
     try {
       const index = await (await fetch(`${DUMP}index.json`)).json() as { scenarios: { id: string; file: string }[] };
       const file = index.scenarios.find((s) => s.id === id)?.file;
-      return file ? (await (await fetch(DUMP + encodeURIComponent(file))).json()).assets : null;
+      return file ? await (await fetch(DUMP + encodeURIComponent(file))).json() : null;
     } catch { return null; }
   }
 

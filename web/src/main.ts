@@ -231,13 +231,34 @@ const nextFrame = (): Promise<unknown> => new Promise((resolve) => { requestAnim
 let mpRefusal = '';
 let early = false, hurry = false, skip = (): void => {};
 const hurried = new Promise<void>((resolve) => { skip = resolve; });
+
+// Only the fight the page opens with is rehearsed. Another one waits for its arena and its pictures: started
+// without them, its markers came up late and unfinished. Asked again, it starts at once.
+const prepared = new Set<string>();
+let skipPreparing: (() => void) | null = null;
+// The next fight's arena is up already, so the fight still shown must not bring its own back.
+let arenaHeld: { from: string | undefined } | null = null;
+async function prepare(): Promise<void> {
+  if (hurry) { hurry = false; return; }
+  for (let id = scenarioSelect.value; !prepared.has(id) || last?.scenario !== id && arenaHeld?.from !== last?.scenario; id = scenarioSelect.value) {
+    status.textContent = LOADING + SKIP;
+    const skipped = new Promise<void>((resolve) => { skipPreparing = resolve; });
+    if (last?.scenario !== id) arenaHeld = { from: last?.scenario };
+    view.warm(id);
+    try { await Promise.race([view.openArena(id).then(() => view.prepared()), skipped]); } finally { skipPreparing = null; }
+    prepared.add(id);
+  }
+}
+
 async function start(watch = false): Promise<void> {
   if (!sim) {
     if (early) { hurry = true; skip(); }
     early = true;
     return;
   }
-  if (!sim || !await getFiles(scenarioSelect.value)) return;
+  if (skipPreparing) { skipPreparing(); return; }
+  if (!await getFiles(scenarioSelect.value)) return;
+  await prepare();
   status.textContent = 'Ready.';
   hud.clearLog();
   client.reset();
@@ -247,6 +268,7 @@ async function start(watch = false): Promise<void> {
   if (error) {
     hud.addLog(`Start failed: ${error}`);
     status.textContent = mpRefusal = error;
+    arenaHeld = null;
     menu.classList.remove('hidden');
     return;
   }
@@ -389,7 +411,8 @@ function loop(now: number): void {
     if (last.packets) { client.apply(last.packets, last.clock); packetLog.push(...last.packets); if (packetLog.length > 2000) packetLog.splice(0, packetLog.length - 2000); }
     for (const [actor, action] of last.acted ?? []) client.act(actor, action);
     client.turn(last.clock);
-    if (last.territory && last.origin) {
+    if (arenaHeld && last.scenario !== arenaHeld.from) arenaHeld = null;
+    if (last.territory && last.origin && !arenaHeld) {
       view.setArena(last.territory, new THREE.Vector3(...last.origin), 20);
       // Between fights the sim holds no layers or map effects; the arena keeps its last look then.
       const idle = last.status === 'InZone' || last.status === 'Offline';
