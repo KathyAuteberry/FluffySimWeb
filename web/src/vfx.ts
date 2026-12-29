@@ -780,8 +780,9 @@ const windmill = (() => {
 const flat = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
 
 // A decal ring on the ground: a band from 0.5 − width to 0.5 + width, open to a fan about +Z that keeps
-// what cos(angle) ≥ 1 − 2·fan. Its texture runs outward along U (1 at the rim) and around along V, as
-// their gradient masks are drawn. Read out of the game's own shader, apricot_decal_ring.shpk.
+// what cos(angle) ≥ 1 − 2·fan. Its texture runs along U from the rim (0) to the middle and around along V.
+// The band and fan are read from the game's shader (apricot_decal_ring.shpk), the direction from how Kefka's
+// tank buster cone opens.
 const ringCache = new Map<string, THREE.BufferGeometry>();
 function ringGeometry(width: number, fan: number): THREE.BufferGeometry {
   const key = `${width.toFixed(3)},${fan}`, cached = ringCache.get(key);
@@ -791,7 +792,7 @@ function ringGeometry(width: number, fan: number): THREE.BufferGeometry {
   const pos: number[] = [], uv: number[] = [], index: number[] = [];
   for (let s = 0; s <= segments; s++) {
     const a = half * (2 * s / segments - 1);
-    for (const d of [inner, outer]) { pos.push(Math.sin(a) * d, 0, Math.cos(a) * d); uv.push(width > 0 ? (d - low) / (2 * width) : 1, 0.5 + a / (Math.PI * 2)); }
+    for (const d of [inner, outer]) { pos.push(Math.sin(a) * d, 0, Math.cos(a) * d); uv.push(width > 0 ? (outer - d) / (2 * width) : 0, 0.5 + a / (Math.PI * 2)); }
     if (s > 0) { const i = s * 2 - 2; index.push(i, i + 1, i + 2, i + 2, i + 1, i + 3); }
   }
   const g = new THREE.BufferGeometry();

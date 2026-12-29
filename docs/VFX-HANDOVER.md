@@ -283,13 +283,18 @@ combine flags `TCCT`/`TCAT`, `Data`) reads `web/public/assets/vfx/**/<name>.json
   30 s in smoke, and with metres the holy cones lost their rays.
 - Rotation base 9 (tree) turns only about the particle's own Y axis: the blue glow and lightning round the Graven Image
   cannons' white core. As a full billboard they were not seen at all.
-- A decal ring is a band `WID` either side of half its radius, open by its fan (`RF`).
+- A decal ring is a band `WID` either side of half its radius, open by its fan (`RF`), and its texture runs from the rim
+  (0) to the middle (1): Kefka's tank buster cone opens outward and Light Rampant's orange circles have a bright rim.
 - `RvR/G/B` colours the whole effect (116 files); every spread ring of FRU has 2.
 - `TLst` can list several pictures: `TxN` turns through them, `TxNR` picks one by chance (38 particles, the torches among them).
 - An emitter item that overrides a particle's life (`bOvr`, `OvrV`) stretches its curves with it. Of the closing curves in
   the files 3,137 end on the particle's own life and 36 on the override, and the Graven Image cannon beams last as in the game.
 - A quad's scale is along the particle's axes, so one lying flat (`RBDT` 1) is X wide and Z deep.
 - `ModelSkin` and `Dissolve` particles recolour a character or the floor; the page leaves them out.
+- An emitter's scale may fall to 0 (288 emitters in 196 files). three.js cannot take such a matrix apart and answers with
+  full size, so the page keeps a scale of at least 0.0001; without it the slashes beside Pandora flashed up black.
+- An emitter item's `PICo` says whether its particle takes the emitter's colour (2) or not (0): 72% of the 2s but 4% of the
+  0s sit on an emitter whose opacity changes. Not read yet: with it the clouds behind the Graven Image stay, but olive.
 - Not read: the palette texture (`TP`, 96 particles).
 
 **Rules:**
