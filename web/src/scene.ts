@@ -565,6 +565,7 @@ export class SceneView {
   }
 
   private runTime = 0;
+  private pulsingSince: number | null = null; // In scenario time.
   private movedAt = -1;
   private moveArena(all = false): void {
     if (!this.movers.length || (!all && this.runTime === this.movedAt)) return;
@@ -720,7 +721,9 @@ export class SceneView {
     const dt = Math.min(this.clock.getDelta(), 0.1) * (snap.paused ? 0 : snap.speed ?? 1);
     scrollMasks(dt);
     this.sky.update(this.camera.position, dt);
-    tintSkies(client?.weather.id === PULSING_WEATHER ? client.clock - client.weather.since : null);
+    // Not by the packets' own clock: that stands still between packets.
+    if (client?.weather.id !== PULSING_WEATHER) this.pulsingSince = null; else this.pulsingSince = Math.min(this.pulsingSince ?? Infinity, this.runTime);
+    tintSkies(this.pulsingSince, this.runTime);
     this.party = (snap.actors ?? []).filter((a) => a.role || a.player);
     for (const a of snap.actors ?? []) {
       a.bnpcBase = this.models.shape(a.bnpcBase, a.form);
@@ -1175,13 +1178,13 @@ function scrollMasks(dt: number): void {
 
 // The space dome (n4gw_…_spa) of Futures Rewritten: its grey clouds pulse every two seconds through six
 // hues while the weather is 106, in Ultimate Relativity and Crystallize Time, and rest dark blue
-// otherwise. UNVERIFIED: read off a recording of Crystallize Time against the sim's clock; what drives
-// it in the game (the weather's environment set, most likely) is not extracted.
+// otherwise. UNVERIFIED: read off one recording of each. The pulses keep time with the scenario, not the weather:
+// Crystallize Time starts with the first hue and Ultimate Relativity, whose weather comes 2 s later, with the second.
 const PULSING_WEATHER = 106;
 const skies: THREE.MeshBasicMaterial[] = [];
 const SKY_HUES = [127, 200, 240, 288, 348, 47];
-function tintSkies(since: number | null): void {
-  const t = (since ?? 0) - 0.83, k = Math.floor(t / 2), resting = since === null || k < 0;
+function tintSkies(since: number | null, clock: number): void {
+  const t = clock - 1.73, k = Math.floor(t / 2), resting = since === null || k < 0 || 1.73 + 2 * k < since;
   const hue = resting ? 236 : SKY_HUES[k % SKY_HUES.length];
   const fade = resting ? 0.12 : 0.4 * Math.exp(-0.9 * (t - 2 * k));
   for (const sky of skies) sky.color.setHSL(hue / 360, 1, 0.5).multiplyScalar(fade);
