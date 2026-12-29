@@ -312,7 +312,7 @@ const hotbar = new Hotbar($('hotbar'), keys, (b) => void useAction(b));
 keys.onPress = (id) => { hotbar.pressKey(id); };
 keys.on('target.next', () => targeting.cycle());
 keys.on('pause', () => togglePause());
-const chat = new Chat(keys, () => sim);
+const chat = new Chat(keys, () => sim, { on: () => controls.cammy, set: (on) => { controls.cammy = on; }, say: (text) => hud.addLog(text) });
 keys.on('chat', () => chat.write());
 keys.on('restart', () => { if (!chat.writeAsGuest()) void start(); });
 const learn = new Learn(keys, hotbar, {

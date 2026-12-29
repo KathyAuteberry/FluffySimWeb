@@ -37,6 +37,8 @@ const HEIGHT_KEY = 'fsw.camera.height';
 // The game's own camera stops at 20 m. Further out, effects built to be seen from inside the arena
 // show their backs: the Oracle's dark sphere under the floor, for one.
 const MAX_DISTANCE = 20;
+// With /cammy, for whoever wants it anyway: the whole arena and some night around it, short of where the fog begins.
+const CAMMY_DISTANCE = 60;
 
 export class Controls {
   yaw = Math.PI;      // camera sits south of the player, looking north
@@ -53,6 +55,7 @@ export class Controls {
   // up direction: from the arena's side that rolls the picture.
   private readonly up: THREE.Vector3 | null = null;
   movementType: MovementType;
+  private farthest = MAX_DISTANCE;
   private buttons = 0;
   private lastX = 0;
   private lastY = 0;
@@ -116,7 +119,7 @@ export class Controls {
     element.addEventListener('wheel', (e) => {
       e.preventDefault();
       if (this.pinned) return;
-      this.distance = THREE.MathUtils.clamp(this.distance * Math.exp(e.deltaY * 0.001), 3, MAX_DISTANCE);
+      this.distance = THREE.MathUtils.clamp(this.distance * Math.exp(e.deltaY * 0.001), 3, this.farthest);
     }, { passive: false });
     window.addEventListener('blur', () => { this.buttons = 0; });
   }
@@ -133,7 +136,7 @@ export class Controls {
     this.pitch = THREE.MathUtils.clamp(this.pitch + axis('camera.down', 'camera.up') * CAMERA_RATE * 0.5 * dt, -0.2, 1.45);
     const raise = axis('camera.lower', 'camera.raise');
     if (raise) this.raise(raise * HEIGHT_RATE * dt);
-    this.distance = THREE.MathUtils.clamp(this.distance * Math.exp(axis('camera.in', 'camera.out') * 1.5 * dt), 3, MAX_DISTANCE);
+    this.distance = THREE.MathUtils.clamp(this.distance * Math.exp(axis('camera.in', 'camera.out') * 1.5 * dt), 3, this.farthest);
   }
 
   // Called once per frame with the character's current facing from the sim (NaN when there is
@@ -181,6 +184,12 @@ export class Controls {
     // Backpedalling, straight or diagonal, is slow; strafing alone is a full-speed run.
     if (fwd < 0) dir.multiplyScalar(BACKPEDAL_SCALE);
     return { x: dir.x, z: dir.y, facing: this.facing };
+  }
+
+  get cammy(): boolean { return this.farthest > MAX_DISTANCE; }
+  set cammy(on: boolean) {
+    this.farthest = on ? CAMMY_DISTANCE : MAX_DISTANCE;
+    if (!this.pinned) this.distance = Math.min(this.distance, this.farthest);
   }
 
   private raise(by: number): void {

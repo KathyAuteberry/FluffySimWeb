@@ -1,5 +1,6 @@
 // The session's chat. FluffySim holds the lines and all rules about them (sim Host/SimHost.Chat.cs); this draws
 // them. What others write goes on the page as plain text only, and nothing of it is stored or logged.
+import { bust, command } from './commands.ts';
 import type { Keys } from './keys';
 import type { Sim } from './sim';
 
@@ -15,6 +16,11 @@ export interface ChatState {
 // `lines`: those after the newest the page had, or `all` of them.
 export interface ChatNews { stamp: number; all: boolean; state: ChatState; lines: ChatLine[] }
 export type SendResult = 'Sent' | 'Empty' | 'TooLong' | 'TooFast' | 'Unavailable';
+// The page's own reasons besides the sim's.
+export type Refusal = SendResult | 'NoCommand' | 'Alone';
+
+// The camera's longer leash.
+export interface Cammy { on(): boolean; set(on: boolean): void; say(text: string): void }
 
 // What the page knows of the chat, kept up from the news.
 export class ChatLog {
@@ -41,7 +47,9 @@ export const called = (who: { name: string; seat: string | null }): string => (w
 
 const COUNT_FROM_END = 40;
 // The line under the box: what stands in the way of sending, or how much room is left.
-export function hint(state: ChatState, length: number, refused: SendResult | null): { text: string; warn: boolean } {
+export function hint(state: Pick<ChatState, 'status' | 'max'>, length: number, refused: Refusal | null): { text: string; warn: boolean } {
+  if (refused === 'NoCommand') return { text: 'There is no such command.', warn: true };
+  if (refused === 'Alone') return { text: 'Nobody else is here. Use “Play together” in the menu to chat.', warn: true };
   if (state.status === 'HostWithoutChat') return { text: 'The host’s FluffySim has no chat yet.', warn: true };
   if (state.status === 'Disconnected') return { text: 'Not connected to the server.', warn: true };
   if (refused === 'TooLong') return { text: `Too long: ${length}/${state.max}`, warn: true };
@@ -54,6 +62,7 @@ export function hint(state: ChatState, length: number, refused: SendResult | nul
 export const sends = (e: Pick<KeyboardEvent, 'key' | 'isComposing' | 'keyCode' | 'repeat'>): boolean =>
   e.key === 'Enter' && !e.repeat && !e.isComposing && e.keyCode !== 229;
 
+const NOBODY = { status: 'NoSession', max: 200 } as const;
 const ASK_EVERY_MS = 150;
 
 function make<K extends keyof HTMLElementTagNameMap>(tag: K, into: HTMLElement, className = '', text = ''): HTMLElementTagNameMap[K] {
@@ -75,6 +84,7 @@ export class Chat {
   private readonly log = new ChatLog();
   private readonly keys: Keys;
   private readonly sim: () => Sim | null;
+  private readonly cammy: Cammy;
   private readonly tab: HTMLButtonElement;
   private readonly badge: HTMLElement;
   private readonly tabKey: HTMLElement;
@@ -89,11 +99,14 @@ export class Chat {
   private open = false;
   private asking = false;
   private pending = false;
-  private refused: SendResult | null = null;
+  // Open without a session: only the box, until the cursor leaves it.
+  private alone = false;
+  private refused: Refusal | null = null;
   private shownMembers = '';
 
-  constructor(keys: Keys, sim: () => Sim | null) {
+  constructor(keys: Keys, sim: () => Sim | null, cammy: Cammy) {
     this.keys = keys;
+    this.cammy = cammy;
     this.sim = sim;
     const root = make('div', document.body);
     root.id = 'chat';
@@ -125,6 +138,7 @@ export class Chat {
     // Not focused by a click: Space and Enter would press the button again, and the box keeps the keyboard.
     root.addEventListener('mousedown', (e) => { if ((e.target as HTMLElement).closest('button, .members')) e.preventDefault(); });
     this.box.addEventListener('focus', () => { this.keys.letGo(); this.begun.clear(); });
+    this.box.addEventListener('blur', () => { if (this.alone) this.leave(); });
     this.box.addEventListener('input', () => { this.refused = null; this.drawNote(); });
     for (const type of ['keydown', 'keyup', 'keypress'] as const) this.box.addEventListener(type, (e) => { e.stopPropagation(); });
     this.box.addEventListener('keydown', (e) => this.type(e));
@@ -133,17 +147,26 @@ export class Chat {
     this.draw();
   }
 
+  private get status(): ChatState['status'] { return this.log.state?.status ?? 'NoSession'; }
+
   // Opens the chat with the cursor in its box. False where there is nothing to write to.
   write(): boolean {
-    const status = this.log.state?.status ?? 'NoSession';
-    if (status === 'NoSession' || status === 'HostWithoutChat') return false;
+    if (this.status === 'HostWithoutChat') return false;
+    this.alone = this.status === 'NoSession';
     this.show(true);
     this.box.focus();
     return true;
   }
 
   // The restart key does nothing for a guest: it opens the chat instead.
-  writeAsGuest(): boolean { return this.log.state?.host === false && this.write(); }
+  writeAsGuest(): boolean { return this.status !== 'NoSession' && this.log.state?.host === false && this.write(); }
+
+  private leave(): void {
+    this.alone = this.open = false;
+    this.box.value = '';
+    this.refused = null;
+    this.draw();
+  }
 
   private show(open: boolean): void {
     this.open = open;
@@ -170,8 +193,13 @@ export class Chat {
     this.log.hear(news);
     if (news.all) { this.drawn.clear(); this.list.replaceChildren(); }
     const now = news.state.status;
-    if (was === 'NoSession' && now !== 'NoSession') this.open = true;
-    if (now === 'NoSession') {
+    if (was === 'NoSession' && now !== 'NoSession') {
+      this.alone = false;
+      this.open = true;
+      // Nobody here has been told.
+      if (this.cammy.on()) { this.cammy.set(false); this.cammy.say('Cammy is off: you have joined a session.'); }
+    }
+    if (was !== 'NoSession' && now === 'NoSession') {
       this.box.blur();
       this.box.value = '';
       this.refused = null;
@@ -189,12 +217,11 @@ export class Chat {
   }
 
   private async send(stay: boolean): Promise<void> {
-    const sim = this.sim();
-    if (!sim || this.pending) return;
+    if (this.pending) return;
     this.pending = true;
-    const text = this.box.value;
-    let result: SendResult = 'Unavailable';
-    try { result = await sim.chatSend(text); } catch { /* not sent */ }
+    const text = this.box.value, order = command(text);
+    let result: Refusal = 'Unavailable';
+    try { result = order === null ? await this.say(text) : order === 'cammy' ? await this.toggleCammy() : 'NoCommand'; } catch { /* not sent */ }
     this.pending = false;
     const taken = result === 'Sent' || result === 'Empty';
     this.refused = taken ? null : result;
@@ -206,11 +233,29 @@ export class Chat {
     void this.ask();
   }
 
+  private async say(text: string): Promise<SendResult | 'Alone'> {
+    if (this.status === 'NoSession') return text.trim() ? 'Alone' : 'Empty';
+    return await this.sim()?.chatSend(text) ?? 'Unavailable';
+  }
+
+  // In a session it goes on only once everyone has been told.
+  private async toggleCammy(): Promise<SendResult> {
+    const on = !this.cammy.on(), sim = this.sim();
+    if (on && sim && this.status !== 'NoSession') {
+      const told = await sim.chatSend(bust(sim.mpState().members.find((m) => m.me)?.name || 'Someone'));
+      if (told !== 'Sent') return told;
+    }
+    this.cammy.set(on);
+    this.cammy.say(on ? 'Cammy is on. Zoom out as far as you dare.' : 'Cammy is off. Welcome back.');
+    return 'Sent';
+  }
+
   private draw(): void {
-    const state = this.log.state, there = !!state && state.status !== 'NoSession';
+    const state = this.log.state, there = this.alone || this.status !== 'NoSession';
+    for (const part of [this.list, this.muteButton]) part.hidden = this.alone;
     this.tab.hidden = !there || this.open;
     this.panel.hidden = !there || !this.open;
-    if (!state) return;
+    if (!state || this.alone) { this.box.disabled = false; this.box.placeholder = 'Message'; this.drawNote(); return; }
     const key = this.keys.label(this.keys.keyOf('chat') ?? (state.host ? null : this.keys.keyOf('restart')));
     this.tabKey.textContent = key;
     this.badge.textContent = state.unread ? String(state.unread) : '';
@@ -263,8 +308,7 @@ export class Chat {
   }
 
   private drawNote(): void {
-    if (!this.log.state) return;
-    const { text, warn } = hint(this.log.state, this.box.value.length, this.refused);
+    const { text, warn } = hint(this.log.state ?? NOBODY, this.box.value.length, this.refused);
     if (this.note.textContent !== text) this.note.textContent = text;
     this.note.classList.toggle('warn', warn);
   }
