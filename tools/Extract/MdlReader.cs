@@ -22,13 +22,13 @@ sealed class MdlReader
     public string[] BoneNames { get; }
 
     // Some background parts list no regular LOD 0 meshes; the game still draws their meshes that
-    // aren't water, shadow or vertical-fog ones.
+    // aren't water or shadow ones.
     private static IEnumerable<int> MeshIndices(Mdl mdl)
     {
         var lod = mdl.Lods[0];
         if (lod.MeshCount > 0) return Enumerable.Range(lod.MeshIndex, lod.MeshCount);
         var special = new HashSet<int>();
-        for (var k = 0; k < 8; k += 2)
+        for (var k = 0; k < 6; k += 2)
             for (var i = 0; i < lod.Extra[k + 1]; i++) special.Add(lod.Extra[k] + i);
         return Enumerable.Range(0, mdl.Meshes.Length).Where(i => !special.Contains(i));
     }

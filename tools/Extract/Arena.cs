@@ -64,7 +64,7 @@ static class Arena
             if (opts.SkipLayers.Any(l => p.Layer.Contains(l))) return false;
             if (opts.Centers.Length == 0) return true;
             var pos = new Vector2(p.World.M41, p.World.M43);
-            return p.Layer == "terrain" || opts.Centers.Any(c => Vector2.Distance(pos, c) <= opts.Radius);
+            return p.Layer == "terrain" || IsBackdrop(p.Mdl) || opts.Centers.Any(c => Vector2.Distance(pos, c) <= opts.Radius);
         }).ToList();
         Console.WriteLine($"{placed.Count} model placements, {selected.Count} selected");
         if (opts.List) return [];
@@ -124,6 +124,9 @@ static class Arena
         return effects.Select(p => p.Mdl).Distinct().ToList();
     }
 
+    // Light shafts and fog planes make up the background, so they stand far outside the arena.
+    private static bool IsBackdrop(string model) => System.Text.RegularExpressions.Regex.IsMatch(model, @"_(lsf|vfog|vfg)\d*\.mdl$");
+
     private static List<GroupMotion> motions = [];
 
     private static float[] Elements(Matrix4x4 m) => [m.M11, m.M12, m.M13, m.M14, m.M21, m.M22, m.M23, m.M24, m.M31, m.M32, m.M33, m.M34, m.M41, m.M42, m.M43, m.M44];
@@ -142,8 +145,7 @@ static class Arena
         var world = ToMatrix(obj.Transform) * parent;
         switch (obj.Object)
         {
-            // Light shafts and fog volumes are additive effects, not geometry.
-            case BGInstanceObject bgObj when bgObj.AssetPath.EndsWith(".mdl") && !System.Text.RegularExpressions.Regex.IsMatch(bgObj.AssetPath, @"_(lsf|vfog|vfg)\d*\.mdl$"):
+            case BGInstanceObject bgObj when bgObj.AssetPath.EndsWith(".mdl"):
                 placed.Add(new(bgObj.AssetPath, world, layer, depth == 0 ? 0 : group, depth == 0 ? obj.InstanceId : sub, Motions: moves));
                 break;
             case LightInstanceObject light:

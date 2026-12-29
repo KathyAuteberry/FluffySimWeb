@@ -19,9 +19,20 @@ static class Materials
         [0xAA676D0F] = "multiEmissive", // g_MultiEmissiveColor
         [0xA5D02C52] = "uvScale", // g_ColorUVScale: the first layer's, then the second's
         [0x9A696A17] = "scroll", // bguvscroll.shpk: UNVERIFIED, read as each layer's scroll in texture widths a second
-        [0xD27C58B9] = "color", // lightshaft.shpk's tint
-        [0x5926A043] = "scroll0", // lightshaft.shpk: UNVERIFIED, read as its first texture's scroll
-        [0xC02FF1F9] = "scroll1", // lightshaft.shpk: UNVERIFIED, read as its second texture's scroll
+        [0xD27C58B9] = "color", // lightshaft.shpk's tint, verticalfog.shpk's for its even part, with the most it covers
+        [0x5926A043] = "shaftU", // lightshaft.shpk: the axes, in the piece's own frame, that lay its second texture over the world
+        [0xC02FF1F9] = "shaftV",
+        [0x14D8E13D] = "shaftScroll", // and how that glides
+        [0x17A52926] = "shaftNear", // lightshaft.shpk: fades out near the camera
+        [0x71DBDA81] = "shaftFacing", // lightshaft.shpk: 1 shows it from every side alike, 0 only face on
+        [0x35DC0B6F] = "cloudColor", // verticalfog.shpk, all below
+        [0x72181E22] = "cloudScroll",
+        [0xBCBA70E1] = "fogDensity",
+        [0x94B40EEE] = "fogFalloff",
+        [0xD04CB491] = "cloudDensity",
+        [0xA9295FEF] = "cloudDepth",
+        [0x0A00B0A1] = "cloudSpread",
+        [0xBFCC6602] = "cloudScale",
     };
 
     private static readonly Dictionary<string, Baked> cache = new();
@@ -37,7 +48,7 @@ static class Materials
         var raw = game.GetFile(materialPath)?.Data;
         if (raw is null) return new(null, false, materialPath, null);
         var mtrl = Parse(raw);
-        // A light shaft's second texture masks its first: the game lights only where both are bright.
+        // A light shaft shows its two textures multiplied; with one, that one twice.
         byte[]? mask = null;
         if (mtrl.Shader == "lightshaft.shpk" && mtrl.Textures.Length > 1 && Texture(game, mtrl.Textures[1], maxTexture) is { } m)
             mask = Png.FromBgra(m.Bgra, m.W, m.H);
@@ -108,7 +119,7 @@ static class Materials
     private static Baked BakeTextures(GameData game, string materialPath, Mtrl mtrl, int maxTexture)
     {
         string? Find(params string[] suffixes) => mtrl.Textures.FirstOrDefault(t => suffixes.Any(t.EndsWith));
-        var diffusePath = Find("_d.tex", "_base.tex")
+        var diffusePath = mtrl.Shader is "lightshaft.shpk" or "verticalfog.shpk" ? mtrl.Textures.FirstOrDefault() : Find("_d.tex", "_base.tex")
                           ?? mtrl.Textures.FirstOrDefault(t => !new[] { "_n.tex", "_norm.tex", "_s.tex", "_m.tex", "_mask.tex", "_id.tex" }.Any(t.EndsWith) && !t.Contains("dummy") && !t.EndsWith("_e.tex"));
         var character = mtrl.Shader.StartsWith("character");
         var idPath = character ? Find("_id.tex") : null;

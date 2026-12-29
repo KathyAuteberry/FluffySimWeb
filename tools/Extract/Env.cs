@@ -36,7 +36,9 @@ static class Env
     // sun: colour and strength; ambient: from above, the side and below; fog: colour, how far away it begins, how much
     // of it there is at the last distance (above 1 it is full sooner), how much of it covers the sky, and how thick the
     // mist is that lies below a height; sky: the colours above and below, and the number of its picture.
-    public sealed record Look(float[] Sun, float[][] Ambient, float[] Fog, float FogNear, float FogMost, float FogFar, float FogOnSky, float Mist, float[] SkyHigh, float[] SkyLow, uint Sky);
+    // The sky's two colours are also those of the fog planes, whose strengths are veil: the even part's and the clouds'.
+    // filter: the colour filter's brightness, contrast, and the ends of its curve (0 and 1 leave colours alone).
+    public sealed record Look(float[] Sun, float[][] Ambient, float[] Fog, float FogNear, float FogMost, float FogFar, float FogOnSky, float Mist, float[] SkyHigh, float[] SkyLow, uint Sky, float[] Veil, float[] Filter);
 
     public static SortedDictionary<uint, Look> Looks(GameData game, string level)
     {
@@ -51,10 +53,11 @@ static class Env
             float F(int at) => BinaryPrimitives.ReadSingleLittleEndian(d.AsSpan(at));
             // A colour stands apart, its place counted from the key: red, green, blue, 255 and a strength.
             float[] Colour(int key, int field) { var at = key + I(d, key + field); return [d[at], d[at + 1], d[at + 2], F(at + 4)]; }
-            int sun = Key(0), around = Key(1), fog = Key(13), sky = Key(7);
+            int sun = Key(0), around = Key(1), fog = Key(13), sky = Key(7), filter = Key(10);
             if (sun < 0 || around < 0 || fog < 0) continue;
             looks[weather] = new(Colour(sun, 4), [Colour(around, 4), Colour(around, 8), Colour(around, 12)], Colour(fog, 4), F(fog + 8), F(fog + 12) * F(fog + 20), F(fog + 16), F(fog + 20) * F(fog + 24), F(fog + 36),
-                sky < 0 ? [0, 0, 0, 0] : Colour(sky, 8), sky < 0 ? [0, 0, 0, 0] : Colour(sky, 12), (uint)I(d, pictures + 4));
+                sky < 0 ? [0, 0, 0, 0] : Colour(sky, 8), sky < 0 ? [0, 0, 0, 0] : Colour(sky, 12), (uint)I(d, pictures + 4),
+                sky < 0 ? [0, 0] : [F(sky + 16), F(sky + 20)], filter < 0 ? [0, 0, 0, 1] : [F(filter + 12), F(filter + 16), F(filter + 40), F(filter + 44)]);
         }
         return looks;
     }
