@@ -9,7 +9,7 @@
     "build": "tsc --noEmit && vite build",
     "build:local": "tsc --noEmit && FSW_LOCAL_BUILD=1 vite build",
     "typecheck": "tsc --noEmit",
-    "test": "node --test ship.test.mjs plan.test.mjs offer.test.mjs origin.test.mjs chat.test.mjs walk.test.mjs slots.test.mjs"
+    "test": "node --test ship.test.mjs plan.test.mjs offer.test.mjs origin.test.mjs chat.test.mjs walk.test.mjs slots.test.mjs plain.test.mjs"
   },
   "dependencies": {
     "brotli-dec-wasm": "^2.3.2",

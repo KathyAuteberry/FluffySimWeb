@@ -3,6 +3,7 @@ import type { PacketClient } from './client';
 import { ROLES, ROLE_SHORT } from './roles';
 import { esc } from './escape';
 import { statusIconUrl, statusInfo } from './gamedata';
+import { timeLeft } from './plain';
 
 // DOM HUD: party list, the player's own statuses, event log. Boss casts show in the enemy list,
 // as in game.
@@ -19,6 +20,40 @@ export class Hud {
   private readonly talkEl = document.getElementById('talk')!;
 
   target: number | null = null;
+
+  // What the pointer rests on. The lists are written anew under it, so it is looked up again each time.
+  private readonly tip = document.getElementById('status-tip')!;
+  private pointer: { x: number; y: number } | null = null;
+  private tipShown = '';
+
+  constructor() {
+    for (const list of [this.party, this.self]) {
+      list.addEventListener('pointermove', (e) => { this.pointer = { x: e.clientX, y: e.clientY }; });
+      list.addEventListener('pointerleave', () => { this.pointer = null; });
+    }
+  }
+
+  private renderTip(actors: Actor[]): void {
+    const icon = this.pointer && document.elementFromPoint(this.pointer.x, this.pointer.y)?.closest<HTMLElement>('.status');
+    const who = icon?.closest<HTMLElement>('[data-id]')?.dataset.id;
+    const actor = icon ? actors.find((a) => (who ? a.id === Number(who) : a.player)) : undefined;
+    const status = actor?.statuses.find((s) => `${s.id}:${s.source}` === icon!.dataset.status);
+    if (!icon || !status) {
+      if (this.tipShown) { this.tip.hidden = true; this.tipShown = ''; }
+      return;
+    }
+    const info = statusInfo(status.id), stacks = info && info.maxStacks > 0 && status.param > 0 ? `${status.param} ${status.param === 1 ? 'stack' : 'stacks'}` : '';
+    const parts = [info?.name || status.name || `Status ${status.id}`, info?.description ?? '', [stacks, timeLeft(status.remaining)].filter(Boolean).join(' · ')];
+    const box = icon.getBoundingClientRect(), shown = [...parts, box.left, box.top].join('\n');
+    if (shown === this.tipShown) return;
+    this.tipShown = shown;
+    this.tip.replaceChildren(...(['b', 'p', 'small'] as const).flatMap((tag, n) => (parts[n] ? [Object.assign(document.createElement(tag), { textContent: parts[n] })] : [])));
+    this.tip.hidden = false;
+    // Under the icon where there is room, or else over it.
+    const { offsetWidth: w, offsetHeight: h } = this.tip, below = box.bottom + 8;
+    this.tip.style.left = `${Math.max(8, Math.min(innerWidth - w - 8, box.left))}px`;
+    this.tip.style.top = `${below + h < innerHeight - 8 ? below : Math.max(8, box.top - h - 8)}px`;
+  }
 
   // A press on a party member picks them.
   onPick(pick: (id: number) => void): void {
@@ -37,6 +72,7 @@ export class Hud {
     const me = actors.find((a) => a.player);
     const selfHtml = me ? statusRow(me.statuses, true) : '';
     if (selfHtml !== this.selfHtml) this.self.innerHTML = this.selfHtml = selfHtml;
+    if (this.pointer || this.tipShown) this.renderTip(actors);
     for (const e of snap.events) this.addLog(e);
     const banner = snap.status === 'Succeeded' ? 'Cleared!' : snap.status === 'CompletedFailed' || snap.status === 'Frozen' ? 'Failed' : snap.status === 'RunningWithMistake' ? 'Mistake' : '';
     if (banner !== this.lastBanner) {
@@ -78,8 +114,7 @@ function statusRow(statuses: Status[], large: boolean): string {
     const info = statusInfo(s.id);
     const icon = statusIconUrl(s.id, s.param);
     const time = s.remaining > 0 ? (s.remaining >= 60 ? `${Math.ceil(s.remaining / 60)}m` : Math.ceil(s.remaining).toString()) : '';
-    const title = esc(`${s.name || info?.name || s.id}${info?.description ? '\n' + info.description : ''}`);
-    return `<div class="status ${large ? 'large' : ''}" title="${title}">
+    return `<div class="status ${large ? 'large' : ''}" data-status="${s.id}:${s.source}" role="img" aria-label="${esc(info?.name || s.name || String(s.id))}">
       ${icon ? `<img src="${icon}" onerror="this.replaceWith(Object.assign(document.createElement('b'),{textContent:${JSON.stringify(abbrev(s.name))}}))">` : `<b>${esc(abbrev(s.name))}</b>`}
       <span>${time}</span></div>`;
   }).join('');
