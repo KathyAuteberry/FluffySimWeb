@@ -29,6 +29,11 @@ export interface MoveInput {
 
 const STORAGE_KEY = 'fsw.movement';
 
+// How high above the player's feet the camera looks, in metres, and how fast its keys move that. The game's
+// own limits are UNVERIFIED: these go from the feet to well over the head.
+const HEIGHT = 1.4, LOWEST = 0, HIGHEST = 4, HEIGHT_RATE = 1.5;
+const HEIGHT_KEY = 'fsw.camera.height';
+
 // The game's own camera stops at 20 m. Further out, effects built to be seen from inside the arena
 // show their backs: the Oracle's dark sphere under the floor, for one.
 const MAX_DISTANCE = 20;
@@ -37,6 +42,7 @@ export class Controls {
   yaw = Math.PI;      // camera sits south of the player, looking north
   pitch = 0.75;
   distance = MAX_DISTANCE;
+  height = HEIGHT;
   // ?cam=yawDeg,pitchDeg,distM pins the camera so two recordings (game and web) share one angle.
   readonly pinned: boolean;
   // ?pose=px,py,pz,lx,ly,lz parks the camera at that world position looking at that world point
@@ -62,6 +68,9 @@ export class Controls {
     const pose = params.get('pose');
     this.pinned = cam !== null || pose !== null;
     this.pinnedFocus = null;
+    const height = Number.parseFloat(localStorage.getItem(HEIGHT_KEY) ?? '');
+    // A pinned camera frames what the game's does.
+    if (!this.pinned && Number.isFinite(height)) this.height = THREE.MathUtils.clamp(height, LOWEST, HIGHEST);
     if (cam) {
       const [yaw, pitch, dist] = cam.split(',').map(Number);
       if (Number.isFinite(yaw)) this.yaw = (yaw * Math.PI) / 180;
@@ -122,6 +131,8 @@ export class Controls {
     const axis = (less: string, more: string): number => (this.keys.held(more) ? 1 : 0) - (this.keys.held(less) ? 1 : 0);
     this.yaw += axis('camera.right', 'camera.left') * CAMERA_RATE * dt;
     this.pitch = THREE.MathUtils.clamp(this.pitch + axis('camera.down', 'camera.up') * CAMERA_RATE * 0.5 * dt, -0.2, 1.45);
+    const raise = axis('camera.lower', 'camera.raise');
+    if (raise) this.raise(raise * HEIGHT_RATE * dt);
     this.distance = THREE.MathUtils.clamp(this.distance * Math.exp(axis('camera.in', 'camera.out') * 1.5 * dt), 3, MAX_DISTANCE);
   }
 
@@ -172,9 +183,16 @@ export class Controls {
     return { x: dir.x, z: dir.y, facing: this.facing };
   }
 
+  private raise(by: number): void {
+    const height = THREE.MathUtils.clamp(this.height + by, LOWEST, HIGHEST);
+    if (height === this.height) return;
+    this.height = height;
+    localStorage.setItem(HEIGHT_KEY, height.toFixed(2));
+  }
+
   apply(camera: THREE.PerspectiveCamera, target: THREE.Vector3): void {
     const back = new THREE.Vector3(-Math.sin(this.yaw) * Math.cos(this.pitch), Math.sin(this.pitch), -Math.cos(this.yaw) * Math.cos(this.pitch));
-    const eye = target.clone().add(new THREE.Vector3(0, 1.4, 0));
+    const eye = target.clone().add(new THREE.Vector3(0, this.height, 0));
     camera.position.copy(eye).addScaledVector(back, this.distance);
     if (this.up) camera.up.copy(this.up);
     camera.lookAt(eye);
