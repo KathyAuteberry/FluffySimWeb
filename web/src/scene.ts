@@ -797,6 +797,7 @@ export class SceneView {
 
   // Drawn over the finished picture.
   guide: THREE.Scene | null = null;
+  private halo: THREE.Object3D | null = null;
 
   render(): void {
     this.cameraLight.position.copy(this.camera.position).y += 2;
@@ -809,6 +810,8 @@ export class SceneView {
     this.renderer.autoClear = true;
     this.renderer.render(this.arenaScene, this.camera);
     this.renderer.autoClear = false;
+    // On its spot in Learn Mode the player has that ring around them.
+    if (this.halo) this.halo.visible = !this.guide?.userData.standing;
     this.renderer.render(this.scene, this.camera);
     this.warmer.compiled();
     this.screen.end(this.renderer, vfx.radialBlur(this.camera), this.camera);
@@ -888,6 +891,7 @@ export class SceneView {
       const halo = new THREE.Mesh(new THREE.RingGeometry(0.5, 0.6, 32), new THREE.MeshBasicMaterial({ color: 0xfff27a, side: THREE.DoubleSide }));
       halo.rotation.x = -Math.PI / 2; halo.position.y = 0.04;
       root.add(halo);
+      this.halo = halo;
     }
     if (!isParty && a.bnpcBase && this.models.empty(a.bnpcBase)) { body.visible = false; nose.visible = false; }
     if (!isParty && a.bnpcBase && this.models.has(a.bnpcBase)) {

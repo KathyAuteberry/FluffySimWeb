@@ -142,7 +142,7 @@ export class LearnGround {
   // Where each facing's arrow ends, for its label.
   readonly tips: (THREE.Vector3 | null)[] = [];
 
-  hide(): void { for (const o of this.scene.children) o.visible = false; this.tips.length = 0; }
+  hide(): void { for (const o of this.scene.children) o.visible = false; this.tips.length = 0; this.scene.userData.standing = false; }
 
   update(learn: LearnState, now: number, me: { x: number; y: number; z: number }): void {
     this.hide();
@@ -157,6 +157,7 @@ export class LearnGround {
       if (from) this.links[n].show(edgeToEdge(from.x!, from.z!, from.reach!, s.x!, s.z!, s.reach!), y, 0.35, COLORS.next, strength, time);
     }
     if (step) {
+      this.scene.userData.standing = step.reached;
       const left = step.deadline === undefined ? undefined : step.deadline - now, color = stepColor(step.reached, left);
       this.current.show(step.x!, y, step.z!, step.reach!, color, 1, left === undefined ? -1 : THREE.MathUtils.clamp(left / Math.max(0.1, step.deadline! - step.issued), 0, 1));
       const way = step.route && cutAtRing(step.route, step.x!, step.z!, step.reach!);
