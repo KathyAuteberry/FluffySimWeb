@@ -10,6 +10,7 @@ import { iconUrl, markerIconUrl } from './gamedata';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { type ArenaParts, loadArenaFile } from './arenafile';
 import { activeLayerSets, hiddenWithoutSet, otherPhase, NEVER_SHOWN } from './arenas';
+import { poseLikeHavok } from './bones';
 import { SceneEffects, tethers } from './effects';
 import { ScreenPipeline } from './screenfx';
 import { softDepth } from './vfx';
@@ -45,6 +46,7 @@ class ActorAnimation {
   private action: THREE.AnimationAction | null = null;
 
   constructor(object: THREE.Object3D, private readonly clips: THREE.AnimationClip[]) {
+    poseLikeHavok(object, clips);
     this.mixer = new THREE.AnimationMixer(object);
     this.mixer.addEventListener('finished', () => {
       if (this.current === '_ded') return;
@@ -90,7 +92,7 @@ class ActorAnimation {
     this.current = null;
   }
 
-  update(dead: boolean, moving: boolean, dt: number, cast: string | null, state = 0): void {
+  update(dead: boolean, moving: boolean, dt: number, cast: string | null, state = 0, seen = true): void {
     const [start, loop] = cast ? this.castClips(cast) : [null, null];
     this.looped = !!loop;
     if (!cast) this.castStage = null;
@@ -113,7 +115,8 @@ class ActorAnimation {
           action.reset().play();
           // UNVERIFIED: the game blends one animation into the next over about a fifth of a second;
           // cut over at once, bots snapped between running and standing.
-          if (this.action) this.action.crossFadeTo(action, BLEND, false);
+          // Unseen it cuts: a charge starts metres from its actor's spot, and blended, its body slid there.
+          if (this.action) { if (seen) this.action.crossFadeTo(action, BLEND, false); else this.action.stop(); }
           this.action = action;
         }
       }
@@ -203,7 +206,9 @@ export class SceneView {
     const sun = new THREE.DirectionalLight(0xffffff, 1.2);
     sun.position.set(30, 60, 20);
     this.scene.add(hemi, sun, this.cameraLight, this.cameraLight.target, this.tethers, this.waymarks, this.effects.vfx.group);
-    this.warmer = new Warmer(this.renderer, this.scene, this.camera, this.effects.vfx, models);
+    this.effects.models.shade = shadeAsGame;
+    this.arenaScene.add(this.effects.models.group);
+    this.warmer = new Warmer(this.renderer, this.scene, this.camera, this.effects.vfx, models, async (eobj) => this.warmer.object(await this.effects.models.file(eobj) ?? undefined, this.arenaScene));
     this.resize();
     window.addEventListener('resize', () => this.resize());
     canvas.addEventListener('webglcontextrestored', () => { this.parts?.forget(); this.applyLayerFilter(); });
@@ -401,6 +406,9 @@ export class SceneView {
 
   // The ModelState a BNpcState row sets.
   modelState(row: number): number { return this.effects.vfx.modelState(row); }
+
+  // Tenths of a second the client adds to an action's cast bar.
+  castExtra(action: number): number | undefined { return (this.effects.vfx.action(action) as { extra?: number } | null)?.extra; }
 
   // How long a map effect's timeline takes to fade from one look to the next.
   fadeSeconds(slot: number, timeline: number): number {
@@ -706,9 +714,9 @@ export class SceneView {
       // The player's job and seat are set when a run starts, after the actor first shows up.
       if (view && view.key !== actorKey(a)) { this.removeActor(a.id, view); view = undefined; }
       if (!view) { view = this.createActor(a); this.actors.set(a.id, view); }
-      view.root.visible = !a.hidden && this.effects.visibility(a.id) > 0.5 && (a.targetable || !this.models.nameless(a.bnpcBase));
+      view.root.visible = !this.effects.hides(a) && this.effects.visibility(a.id) > 0.5 && (a.targetable || !this.models.nameless(a.bnpcBase));
       const moved = Math.hypot(a.x - view.root.position.x, a.z - view.root.position.z);
-      view.speed = played > 0 ? view.speed * 0.7 + (moved / played) * 0.3 : view.speed;
+      view.speed = a.pace ?? (played > 0 ? view.speed * 0.7 + (moved / played) * 0.3 : view.speed);
       // Faster than anyone runs but no teleport, for more than a moment: something pushes them.
       const pace = a.pace ?? (played > 0 ? moved / played : 0), thrown = pace > THROWN[0] && pace < THROWN[1];
       // UNVERIFIED: on ice a character slides as it stands.
@@ -719,12 +727,13 @@ export class SceneView {
       view.root.rotation.y = a.rot;
       (view.body.material as THREE.MeshStandardMaterial).opacity = a.hp > 0 || !a.role ? 1 : 0.35;
       for (const clip of client?.takeClips(a.id) ?? []) view.anim?.play(clip);
-      view.anim?.update(a.hp <= 0 && a.maxHp > 0, view.speed > 1.5 && !sliding, dt, a.cast && a.bnpcBase ? this.models.castLoop(a.bnpcBase, a.cast.action) : null, client?.modelStates.get(a.id));
+      view.anim?.update(a.hp <= 0 && a.maxHp > 0, view.speed > 1.5 && !sliding, dt, a.cast && a.bnpcBase ? this.models.castLoop(a.bnpcBase, a.cast.action) : null, client?.modelStates.get(a.id), view.root.visible);
       this.updateCastOmen(a);
     }
     for (const [id, view] of this.actors) if (!live.has(id)) this.removeActor(id, view);
     for (const [id, omen] of this.castOmens) {
-      if (live.has(id) && snap.actors?.find((a) => a.id === id)?.cast) continue;
+      const cast = live.has(id) ? snap.actors?.find((a) => a.id === id)?.cast : undefined;
+      if (cast && cast.current >= (cast.omenDelay ?? 0)) continue;
       this.scene.remove(omen.group); disposeGroup(omen.group); this.castOmens.delete(id);
     }
     this.updateVfx(snap);
@@ -793,6 +802,7 @@ export class SceneView {
 
   // Drawn over the finished picture.
   guide: THREE.Scene | null = null;
+  private halo: THREE.Object3D | null = null;
 
   render(): void {
     this.cameraLight.position.copy(this.camera.position).y += 2;
@@ -805,6 +815,8 @@ export class SceneView {
     this.renderer.autoClear = true;
     this.renderer.render(this.arenaScene, this.camera);
     this.renderer.autoClear = false;
+    // On its spot in Learn Mode the player has that ring around them.
+    if (this.halo) this.halo.visible = !this.guide?.userData.standing;
     this.renderer.render(this.scene, this.camera);
     this.warmer.compiled();
     this.screen.end(this.renderer, vfx.radialBlur(this.camera), this.camera);
@@ -884,6 +896,7 @@ export class SceneView {
       const halo = new THREE.Mesh(new THREE.RingGeometry(0.5, 0.6, 32), new THREE.MeshBasicMaterial({ color: 0xfff27a, side: THREE.DoubleSide }));
       halo.rotation.x = -Math.PI / 2; halo.position.y = 0.04;
       root.add(halo);
+      this.halo = halo;
     }
     if (!isParty && a.bnpcBase && this.models.empty(a.bnpcBase)) { body.visible = false; nose.visible = false; }
     if (!isParty && a.bnpcBase && this.models.has(a.bnpcBase)) {
@@ -915,7 +928,7 @@ export class SceneView {
 
   private updateCastOmen(a: Actor): void {
     const cast = a.cast;
-    if (!cast || cast.castType === undefined || cast.castType === 1) return;
+    if (!cast || cast.castType === undefined || cast.castType === 1 || cast.current < (cast.omenDelay ?? 0)) return;
     const key = `${cast.action}:${cast.x.toFixed(2)}:${cast.z.toFixed(2)}:${cast.rot.toFixed(3)}`;
     const existing = this.castOmens.get(a.id);
     const played = !!cast.omen && this.effects.castOmen(`${a.id}:${key}`, cast.omen, cast.castType, cast.range ?? 0, cast.width ?? 0, a.radius, cast.x, cast.y, cast.z, cast.rot);
@@ -993,8 +1006,9 @@ export class SceneView {
       if (v.z > 1) { view.label.style.display = 'none'; continue; }
       view.label.style.display = '';
       view.label.style.transform = `translate(-50%, -100%) translate(${((v.x + 1) / 2) * w}px, ${((1 - v.y) / 2) * h}px)`;
-      const lockon = client?.lockons.get(a.id);
-      const text = (isParty ? (a.role ? shortRole(a.role) : 'You') : (a.displayName || a.name)) + (lockon ? ` ◎${lockon.id}` : '');
+      // Only for a marker without an effect to show.
+      const lockons = [...client?.lockons ?? []].filter(([key, l]) => l.actor === a.id && l.id !== undefined && !this.effects.has(key));
+      const text = (isParty ? (a.role ? shortRole(a.role) : 'You') : (a.displayName || a.name)) + lockons.map(([, l]) => ` ◎${l.id}`).join('');
       let sign = -1;
       for (const [s, target] of client?.signs ?? []) if (target === a.id) sign = s;
       const key = `${text}|${sign}`;

@@ -140,10 +140,14 @@ public static partial class SimHost
             fake!.BattleCharas.Player.ClassJob = JobFor(role, job);
             GiveHealth((PartyRole)role, scenario);
             DebugBotControl.Enabled = botControlsPlayer;
-            game.ZoneIn(scenario.Phase.Zone, SessionMode.Local);
+            // Between the zone-in and the frame's tick, which sends the arena's states once: a run that finds them
+            // resting doesn't repeat them. Any sooner, the end of the stay before would switch it off again.
+            game.ZoneIn(scenario.Phase.Zone, SessionMode.Local, refusal =>
+            {
+                recorder!.Drain();
+                recorder.Recording = refusal is null;
+            });
             fake.Frame(0, game.Tick);
-            recorder!.Drain();
-            recorder.Recording = true;
             game.StartScenario(new RunScenarioParams(scenario, new LocalPartyProvider { RoleOverride = (PartyRole)role }, strat, 0, seed, Learn: learning && scenario.SupportsLearnMode),
                 refusal => { if (refusal is null) seats!.Tag(game.World.Party, guest: false); });
             fake.Frame(1f / 60f, game.Tick);
@@ -226,6 +230,7 @@ public static partial class SimHost
         {
             if (game!.Status >= SessionStatus.InZone) WalkPlayer(delta, move, facing);
             fake!.Frame(Unscaled(delta), d => { Natives.Tick(d); game.Tick(d); mp.Tick(d); });
+            WebRelay.FrameDone();
             TickActions(delta);
             seats!.Tag(game.World.Party, guest: !mp.IsHost);
             RecordStay();
@@ -239,8 +244,8 @@ public static partial class SimHost
         }
     }
 
-    // In a session a stay in a duty begins and ends inside a tick, not in Start and Stop. As in Start, the
-    // zone-in itself is left out.
+    // In a session a stay in a duty begins and ends inside a tick, not in Start and Stop. The arena's states
+    // follow in a later tick.
     private static void RecordStay()
     {
         var staying = game!.Status >= SessionStatus.InZone;
@@ -370,6 +375,7 @@ public static partial class SimHost
                 WriteEventObjects(w);
                 WriteVfx(w);
                 WriteTethers(w);
+                WriteMarks(w);
                 WriteActions(w);
                 WriteLearn(w);
             }
@@ -461,6 +467,7 @@ public static partial class SimHost
                 w.WriteString("name", row?.Name ?? "");
                 w.WriteNumber("current", a.CurrentCastTime);
                 w.WriteNumber("total", a.TotalCastTime);
+                if (cast.OmenDelay > 0) w.WriteNumber("omenDelay", cast.OmenDelay);
                 w.WriteNumber("rot", cast.Rotation);
                 w.WriteNumber("x", cast.Position.X);
                 w.WriteNumber("y", cast.Position.Y);
@@ -501,6 +508,7 @@ public static partial class SimHost
                 w.WriteNumber("param", s.Param);
                 w.WriteNumber("remaining", s.RemainingTime <= 0 ? 0 : Math.Max(0, entry.Remaining - (clock - entry.SeenAt)));
                 w.WriteNumber("source", key.Source);
+                if (row is { ParamEffect: AttachedVfx.LoopByParam } && s.Param != 0) w.WriteNumber("loop", s.Param);
                 w.WriteEndObject();
             }
             w.WriteEndArray();
@@ -552,6 +560,17 @@ public static partial class SimHost
             w.WriteNumber("sz", s.Scale.Z);
             w.WriteNumber("age", age);
             w.WriteEndObject();
+        }
+        w.WriteEndArray();
+    }
+
+    private static void WriteMarks(Utf8JsonWriter w)
+    {
+        w.WriteStartArray("marks");
+        foreach (var character in AttachedVfx.Characters(game!.World))
+        foreach (var path in AttachedVfx.Loose(character, fake!.BattleCharas))
+        {
+            w.WriteStartArray(); w.WriteNumberValue(character.EntityId); w.WriteStringValue(path); w.WriteEndArray();
         }
         w.WriteEndArray();
     }

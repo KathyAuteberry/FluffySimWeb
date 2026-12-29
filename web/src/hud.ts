@@ -100,7 +100,7 @@ export class Hud {
       return `<div data-id="${a.id}" class="member ${a.id === this.target ? 'targeted' : ''} ${a.player ? 'me' : ''} ${a.hp === 0 ? 'dead' : ''} role-${roleClass(a.role!)}">
         <span class="role">${ROLE_SHORT[a.role!] ?? a.role}</span>
         <div class="bars"><div class="hp"><div style="width:${pct}%"></div></div>
-        ${a.cast ? `<div class="mini-cast"><div style="width:${(100 * a.cast.current) / Math.max(0.01, a.cast.total)}%"></div><span>${esc(a.cast.name)}</span></div>` : ''}</div>
+        ${a.cast ? `<div class="mini-cast"><div style="width:${(100 * a.cast.current) / Math.max(0.01, a.cast.bar ?? a.cast.total)}%"></div><span>${esc(a.cast.name)}</span></div>` : ''}</div>
         <div class="statuses">${statusRow(a.statuses, false)}</div>
       </div>`;
     }).join('');

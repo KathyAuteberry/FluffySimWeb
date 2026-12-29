@@ -408,8 +408,11 @@ function loop(now: number): void {
     if (paused !== !!last.paused) { paused = !!last.paused; $('tb-pause').classList.toggle('on', paused); }
     const t0 = performance.now();
     if (last.actors) client.setParty(last.actors);
+    // The client adds an action's extra time to its bar alone: the hit still lands at the cast's own end.
+    for (const { cast } of last.actors ?? []) if (cast) cast.bar = cast.total + (view.castExtra(cast.action) ?? 0) / 10;
     if (last.packets) { client.apply(last.packets, last.clock); packetLog.push(...last.packets); if (packetLog.length > 2000) packetLog.splice(0, packetLog.length - 2000); }
     for (const [actor, action] of last.acted ?? []) client.act(actor, action);
+    for (const [actor, path] of last.marks ?? []) client.mark({ actor, path });
     client.turn(last.clock);
     if (arenaHeld && last.scenario !== arenaHeld.from) arenaHeld = null;
     if (last.territory && last.origin && !arenaHeld) {
@@ -466,6 +469,7 @@ setInterval(() => {
     if (leftUnoffered(last?.scenario)) { last = null; break; }
     learn.hear(last);
     if (last?.packets) client.apply(last.packets, last.clock);
+    for (const [actor, path] of last?.marks ?? []) client.mark({ actor, path });
     left -= step;
   }
 }, 250);
