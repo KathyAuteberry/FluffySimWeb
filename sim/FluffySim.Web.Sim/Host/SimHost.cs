@@ -37,7 +37,7 @@ public static partial class SimHost
     private static AnoMech.Multiplayer.MultiplayerManager? multiplayer;
     private static SpawnLog? spawns;
     private static SeatLog? seats;
-    // Begun since the last snapshot: what the page knows of an earlier stay is out of date.
+    // A stay ended or began since the last snapshot: what the page knows of an earlier one is out of date.
     private static bool newStay;
 
     [JSExport]
@@ -78,7 +78,12 @@ public static partial class SimHost
         DalamudServices.Install(nameof(Plugin.Game), game);
         game.PartyMemberKilled += (role, cause, _, _) => events.Add($"{role} died: {cause}");
         // Before the next stay, which can begin in the same tick.
-        game.InstanceExited += () => recorder.Recording = false;
+        game.InstanceExited += () =>
+        {
+            recorder.Recording = false;
+            recorder.Drain();
+            newStay = true;
+        };
         game.MechanicFailed += reason => events.Add($"Mechanic failed: {reason}");
     }
 
@@ -383,7 +388,6 @@ public static partial class SimHost
                 WriteEventObjects(w);
                 WriteVfx(w);
                 WriteTethers(w);
-                WriteMarks(w);
                 WriteActions(w);
                 WriteLearn(w);
             }
@@ -423,9 +427,6 @@ public static partial class SimHost
             if (member.EntityId != 0) roles[member.EntityId] = role;
         var enemies = world.Children.OfType<SimEnemy>().Where(e => e.EntityId != 0).ToDictionary(e => e.EntityId);
         var seen = new HashSet<(uint, ushort, uint)>();
-        var attached = AttachedVfx.Characters(world).Where(c => c.EntityId != 0)
-            .Select(c => (c.EntityId, Paths: AttachedVfx.Of(c).ToList())).Where(x => x.Paths.Count > 0)
-            .GroupBy(x => x.EntityId).ToDictionary(g => g.Key, g => g.SelectMany(x => x.Paths).ToList());
 
         w.WriteStartArray("actors");
         for (var slot = -1; slot < 100; ++slot)
@@ -490,12 +491,6 @@ public static partial class SimHost
                 }
                 if (cast.Target is { } target) w.WriteNumber("target", target.ObjectId);
                 w.WriteEndObject();
-            }
-            if (attached.TryGetValue(a.EntityId, out var effects))
-            {
-                w.WriteStartArray("avfx");
-                foreach (var path in effects) w.WriteStringValue(path);
-                w.WriteEndArray();
             }
             var form = 0;
             w.WriteStartArray("statuses");
@@ -568,17 +563,6 @@ public static partial class SimHost
             w.WriteNumber("sz", s.Scale.Z);
             w.WriteNumber("age", age);
             w.WriteEndObject();
-        }
-        w.WriteEndArray();
-    }
-
-    private static void WriteMarks(Utf8JsonWriter w)
-    {
-        w.WriteStartArray("marks");
-        foreach (var character in AttachedVfx.Characters(game!.World))
-        foreach (var path in AttachedVfx.Loose(character, fake!.BattleCharas))
-        {
-            w.WriteStartArray(); w.WriteNumberValue(character.EntityId); w.WriteStringValue(path); w.WriteEndArray();
         }
         w.WriteEndArray();
     }

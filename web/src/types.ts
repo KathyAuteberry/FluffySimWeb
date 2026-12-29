@@ -46,7 +46,6 @@ export interface Actor {
   hostile?: boolean;
   cast?: Cast;
   statuses: Status[];
-  avfx?: string[];
 }
 
 export interface EventObject {
@@ -100,8 +99,6 @@ export interface Snapshot {
   eobjs?: EventObject[];
   vfx?: Vfx[];
   tethers?: Tether[];
-  // Effects attached to actors since the last snapshot, to play out by themselves.
-  marks?: [actor: number, path: string][];
   territory?: number;
   phase?: string;
   waymarks?: Waymark[];

@@ -109,6 +109,8 @@ export abstract class Sim {
         const json: string = await this.call('Frame', REHEARSAL_STEP, 0, 0, NaN);
         for (const [path] of json.matchAll(/\w[\w/]*\.avfx/g)) effects.add(path);
         for (const [, omen] of json.matchAll(/"omen":"([^"]+)"/g)) effects.add(omenPath(omen));
+        // A head marker comes by its Lockon row; Vfx.load finds the file.
+        for (const [, id] of json.matchAll(/"Category":34,"Args":\[(\d+)/g)) effects.add(`vfx/lockon/eff/${id}.avfx`);
         const now = /"phase":"[^"]*"/.exec(json)?.[0] + ' ' + /"layers":\[(?:\[[^\]]*\],?)*\]/.exec(json)?.[0];
         if (n === 0 || now !== layout || /"k":"map(?:Effect|Snapshot)"/.test(json)) {
           const snapshot = JSON.parse(json) as Snapshot;

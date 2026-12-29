@@ -4,8 +4,9 @@ import { ROLES } from './roles';
 const NO_TARGET = 0xE0000000;
 
 export interface NativeTether { id: number; target: number; }
-// A marker's effect plays to its own end; one that has none goes `after`.
-export interface Lockon { actor: number; id?: number; path?: string; after: number; until: number; }
+// An effect on an actor, by its Lockon row or its file. It plays to its own end; one that has none goes
+// `after`, unless the sim attached it itself: that one stays until the sim takes off `vfx`.
+export interface Lockon { actor: number; id?: number; path?: string; vfx?: number; after: number; until: number; }
 export interface Talk { text: string; until: number; }
 export interface Fired { actor: number; action: number; x: number; y: number; z: number; rot: number; target: number | null; targets: number[] }
 export interface GroundVfx { id: number; x: number; y: number; z: number; key: number; }
@@ -68,9 +69,9 @@ export class PacketClient {
     this.fired.push({ actor, action, x: 0, y: 0, z: 0, rot: 0, target: null, targets: [] });
   }
 
-  mark(what: { actor: number; id?: number; path?: string }): void {
+  mark(what: { actor: number; id?: number; path?: string; vfx?: number }): void {
     this.unmark((l) => l.actor === what.actor && l.id === what.id && l.path === what.path);
-    this.lockons.set(`lockon:${++this.marked}`, { ...what, after: this.clock + 6, until: this.clock + 30 });
+    this.lockons.set(`lockon:${++this.marked}`, { ...what, after: this.clock + 6, until: what.vfx ? Infinity : this.clock + 30 });
   }
 
   private unmark(which: (l: Lockon) => boolean): void { for (const [key, l] of this.lockons) if (which(l)) this.lockons.delete(key); }
@@ -102,7 +103,10 @@ export class PacketClient {
       switch (p.k) {
         // In a session the duty changes without this page asking for it.
         case 'newStay': this.reset(); break;
-        case 'control': this.control(this.id(p.Actor as number), p.Category as number, p.Args as number[], this.id(p.ArgActor as number)); break;
+        case 'control': this.control(this.id(p.Actor as number), p.Category as number, p.Args as number[], this.id(p.ArgActor as number), p.Vfx as number | undefined); break;
+        // Those without an actor lie on the ground, and the snapshot has them.
+        case 'staticVfx': if (p.Actor) this.mark({ actor: this.id(p.Actor as number), path: p.Path as string, vfx: p.Id as number }); break;
+        case 'removeStaticVfx': if (p.Actor) this.unmark((l) => l.vfx === p.Id); break;
         case 'controlTarget': this.control(this.id(p.Actor as number), p.Category as number, p.Args as number[], this.id(p.Target as number)); break;
         case 'npc': this.modelStates.set(p.Actor as number, p.ModelState as number); break;
         case 'despawn': this.modelStates.delete(p.Actor as number); this.tethers.delete(this.id(p.Actor as number)); this.unmark((l) => l.actor === this.id(p.Actor as number)); break;
@@ -154,11 +158,11 @@ export class PacketClient {
     }
   }
 
-  private control(actor: number, category: number, args: number[], argActor: number): void {
+  private control(actor: number, category: number, args: number[], argActor: number, vfx?: number): void {
     switch (category) {
       case 0x23: this.tethers.set(actor, { id: args[1] ?? 0, target: argActor || args[2] || 0 }); break;
       case 0x2F: this.tethers.delete(actor); break;
-      case 0x22: this.mark({ actor, id: args[0] ?? 0 }); break;
+      case 0x22: this.mark({ actor, id: args[0] ?? 0, vfx }); break;
       case 0x3F: this.modelStates.set(actor, args[0] ?? 0); break;
       case 0x5FB: this.modelStates.set(actor, this.stateOf(args[0] ?? 0)); break;
       case 0xDF: this.slides.set(actor, this.clock); break;

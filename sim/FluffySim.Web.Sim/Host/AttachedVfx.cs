@@ -5,7 +5,7 @@ using AnoMech.Tests;
 
 namespace FluffySim.Web.Host;
 
-// The effects a character carries (head markers, looping status-like effects). Persistent ones are read off the
+// For tools/Dump: the effects a character carries (head markers, looping status-like effects). Persistent ones are read off the
 // sim character; of the rest it keeps nothing, and only the fake client's list of all attached paths names them.
 public static class AttachedVfx
 {
