@@ -92,7 +92,7 @@ class ActorAnimation {
     this.current = null;
   }
 
-  update(dead: boolean, moving: boolean, dt: number, cast: string | null, state = 0): void {
+  update(dead: boolean, moving: boolean, dt: number, cast: string | null, state = 0, seen = true): void {
     const [start, loop] = cast ? this.castClips(cast) : [null, null];
     this.looped = !!loop;
     if (!cast) this.castStage = null;
@@ -115,7 +115,8 @@ class ActorAnimation {
           action.reset().play();
           // UNVERIFIED: the game blends one animation into the next over about a fifth of a second;
           // cut over at once, bots snapped between running and standing.
-          if (this.action) this.action.crossFadeTo(action, BLEND, false);
+          // Unseen it cuts: a charge starts metres from its actor's spot, and blended, its body slid there.
+          if (this.action) { if (seen) this.action.crossFadeTo(action, BLEND, false); else this.action.stop(); }
           this.action = action;
         }
       }
@@ -708,7 +709,7 @@ export class SceneView {
       // The player's job and seat are set when a run starts, after the actor first shows up.
       if (view && view.key !== actorKey(a)) { this.removeActor(a.id, view); view = undefined; }
       if (!view) { view = this.createActor(a); this.actors.set(a.id, view); }
-      view.root.visible = !a.hidden && this.effects.visibility(a.id) > 0.5 && (a.targetable || !this.models.nameless(a.bnpcBase));
+      view.root.visible = !this.effects.hides(a) && this.effects.visibility(a.id) > 0.5 && (a.targetable || !this.models.nameless(a.bnpcBase));
       const moved = Math.hypot(a.x - view.root.position.x, a.z - view.root.position.z);
       view.speed = played > 0 ? view.speed * 0.7 + (moved / played) * 0.3 : view.speed;
       // Faster than anyone runs but no teleport, for more than a moment: something pushes them.
@@ -721,7 +722,7 @@ export class SceneView {
       view.root.rotation.y = a.rot;
       (view.body.material as THREE.MeshStandardMaterial).opacity = a.hp > 0 || !a.role ? 1 : 0.35;
       for (const clip of client?.takeClips(a.id) ?? []) view.anim?.play(clip);
-      view.anim?.update(a.hp <= 0 && a.maxHp > 0, view.speed > 1.5 && !sliding, dt, a.cast && a.bnpcBase ? this.models.castLoop(a.bnpcBase, a.cast.action) : null, client?.modelStates.get(a.id));
+      view.anim?.update(a.hp <= 0 && a.maxHp > 0, view.speed > 1.5 && !sliding, dt, a.cast && a.bnpcBase ? this.models.castLoop(a.bnpcBase, a.cast.action) : null, client?.modelStates.get(a.id), view.root.visible);
       this.updateCastOmen(a);
     }
     for (const [id, view] of this.actors) if (!live.has(id)) this.removeActor(id, view);

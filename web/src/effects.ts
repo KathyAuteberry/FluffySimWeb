@@ -71,6 +71,14 @@ export class SceneEffects {
     return shown;
   }
 
+  // Whether an actor is hidden still. One spawned unseen appears by the timeline that fades it in, which the
+  // sim's stand-in for the client doesn't know of an action's. One hidden after it was seen, its scenario hides.
+  private readonly seen = new Set<number>();
+  hides(a: { id: number; hidden: boolean }): boolean {
+    if (!a.hidden) this.seen.add(a.id);
+    return a.hidden && (this.seen.has(a.id) || !this.fading.get(a.id)?.fades.some((k) => k.from < k.to));
+  }
+
   statusLoops(row: number): string[] { return this.loops[row] ?? []; }
 
   // Also while it loads: a stand-in must not flash for the first frame.
@@ -78,20 +86,21 @@ export class SceneEffects {
 
   update(snap: Snapshot, client: PacketClient | undefined, dt: number, camera: THREE.Camera, waymarks: Waymark[]): void {
     // A run starting over shows everyone again.
-    if ((snap.t ?? 0) < this.runTime) { this.groups.clear('eobj:'); this.models.clear(); this.objects.clear(); this.fading.clear(); this.queued.length = this.ringing.length = 0; }
+    if ((snap.t ?? 0) < this.runTime) { this.groups.clear('eobj:'); this.models.clear(); this.objects.clear(); this.fading.clear(); this.seen.clear(); this.queued.length = this.ringing.length = 0; }
     this.runTime = snap.t ?? 0;
     this.actors.clear();
     for (const a of snap.actors ?? []) this.actors.set(a.id, a);
 
     for (const id of client?.leaving.splice(0) ?? []) this.fading.set(id, { fades: [{ time: 0, frames: LEAVING_FRAMES, from: 1, to: 0 }], at: this.clock });
     for (const id of this.fading.keys()) if (!this.actors.has(id) && !snap.eobjs?.some((o) => o.id === id)) this.fading.delete(id);
+    for (const id of this.seen) if (!this.actors.has(id)) this.seen.delete(id);
 
     for (const t of tethers(snap, client)) {
       const path = this.vfx.tetherPath(t.id);
       if (path) this.keep(`tether:${t.id}:${t.a}:${t.b}`, path, this.actorAnchor(t.a, t.b));
     }
     for (const a of snap.actors ?? []) {
-      if (a.hidden) continue;
+      if (this.hides(a)) continue;
       const worn = this.visibility(a.id) > 0.5 ? this.modelVfx(a.id) : null;
       if (worn) this.keep(`model:${a.id}`, worn, this.actorAnchor(a.id));
       for (const path of a.avfx ?? []) this.keep(`avfx:${a.id}:${path}`, path, this.actorAnchor(a.id));
@@ -99,7 +108,7 @@ export class SceneEffects {
     }
     for (const [key, l] of client?.lockons ?? []) {
       const a = this.actors.get(l.actor), path = l.path ?? this.vfx.lockonPath(l.id!), marked = this.live.get(key)?.effect;
-      if (!a || a.hidden || !path) continue;
+      if (!a || !path || this.hides(a)) continue;
       if (marked && (marked.idle || (marked.endless && snap.clock > l.after))) client!.lockons.delete(key);
       else this.keep(key, path, this.actorAnchor(a.id));
     }
@@ -287,7 +296,7 @@ export class SceneEffects {
     this.objects.clear();
     this.queued.length = 0;
     this.casting.clear();
-    this.fading.clear();
+    this.fading.clear(); this.seen.clear();
     for (const l of this.live.values()) if (l.effect) this.vfx.remove(l.effect);
     this.live.clear();
   }
