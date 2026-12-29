@@ -9,6 +9,7 @@ import * as THREE from 'three';
 import { Sim } from './sim';
 import { SceneView } from './scene';
 import { Controls, type MovementType } from './input';
+import { Walk } from './walk';
 import { esc } from './escape';
 import { Hud } from './hud';
 import { Hotbar, type Button } from './hotbar';
@@ -358,6 +359,11 @@ client.stateOf = (row) => view.modelState(row);
 const packetLog: Packet[] = [];
 (window as unknown as { __fsw: unknown }).__fsw = { perf, music, sounds, client, keys, hotbar, packetLog, view, controls, focus, get sim() { return sim; }, get last() { return last; } };
 
+const walk = new Walk();
+const FOLLOW = 0.05;
+const spot = new THREE.Vector3();
+// The camera comes after the player, the same at every frame rate.
+function follow(who: { x: number; y: number; z: number }, dt: number): void { focus.lerp(spot.set(who.x, who.y, who.z), 1 - Math.exp(-dt / FOLLOW)); }
 let previous = performance.now(), together = false;
 function loop(now: number): void {
   const dt = Math.min(0.1, (now - previous) / 1000);
@@ -390,9 +396,18 @@ function loop(now: number): void {
     view.setWaymarks(last.waymarks ?? []);
     if (last.origin) view.setBoundary(last.boundary, new THREE.Vector3(...last.origin));
     const me = last.actors?.find((a) => a.player);
+    // Only the picture: everything else goes by the sim's own place.
+    let shown = last;
+    if (me && sim && !botPlays()) {
+      const drawn = { ...me, ...walk.place(me, dt, sim.answered, sim.underway, last.speed ?? 1, !!last.paused) };
+      shown = { ...last, actors: last.actors!.map((a) => (a === me ? drawn : a)) };
+      if (!controls.pinnedFocus) follow(drawn, dt);
+    } else {
+      walk.reset();
+      if (me && !controls.pinnedFocus) follow(me, dt);
+    }
     if (controls.pinnedFocus) focus.copy(controls.pinnedFocus);
-    else if (me) focus.lerp(new THREE.Vector3(me.x, me.y, me.z), Math.min(1, dt * 20));
-    view.update(last, me?.id ?? null, client);
+    view.update(shown, me?.id ?? null, client);
     hud.target = targeting.id;
     hud.update(last, client);
     hotbar.update(last);

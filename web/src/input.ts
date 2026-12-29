@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { Keys } from './keys';
+import { turned } from './walk';
 
 // FFXIV's two movement types (Character Configuration › Control Settings › Movement Settings):
 //  - standard: character-based. W runs where the character faces, S backpedals at reduced speed
@@ -15,6 +16,8 @@ const BACKPEDAL_SCALE = 0.4;
 const TURN_RATE = Math.PI; // radians per second
 // How fast the camera keys turn it; the game's own rate is UNVERIFIED.
 const CAMERA_RATE = 2.2;
+
+const GIVEN = 30;
 
 export interface MoveInput {
   // World-space XZ direction (+X east, +Z south); length is the share of run speed.
@@ -48,6 +51,8 @@ export class Controls {
   private lastX = 0;
   private lastY = 0;
   private facing = NaN;
+  // The facings the sim was given lately: it reports them back a few frames late.
+  private readonly given: number[] = [];
 
   constructor(private readonly element: HTMLElement, private readonly keys: Keys) {
     const params = new URLSearchParams(location.search);
@@ -145,7 +150,9 @@ export class Controls {
 
   private standard(dt: number, current: number, forward: boolean, back: boolean, left: boolean, right: boolean,
     strafeLeft: boolean, strafeRight: boolean): MoveInput {
-    if (!Number.isNaN(current) && (Number.isNaN(this.facing) || Math.abs(angleDelta(this.facing, current)) > 0.05)) this.facing = current;
+    // Taken over only when the sim turned the character itself. Its answer to an earlier turn undid the newer
+    // one, and a turn by key went back and forth.
+    if (!Number.isNaN(current) && (Number.isNaN(this.facing) || ![this.facing, ...this.given].some((f) => Math.abs(turned(f, current)) < 0.01))) this.facing = current;
     if (Number.isNaN(this.facing)) this.facing = this.yaw;
     // Right mouse button (alone or with the left) points the character where the camera looks.
     if (this.buttons & 2) this.facing = this.yaw;
@@ -154,6 +161,8 @@ export class Controls {
       this.facing += turn;
       this.yaw += turn;
     }
+    this.given.unshift(this.facing);
+    this.given.length = Math.min(this.given.length, GIVEN);
     const fwd = (forward ? 1 : 0) - (back && !forward ? 1 : 0);
     const side = (strafeRight ? 1 : 0) - (strafeLeft ? 1 : 0);
     if (fwd === 0 && side === 0) return { x: 0, z: 0, facing: this.facing };
@@ -178,8 +187,4 @@ function along(heading: number, fwd: number, side: number): THREE.Vector2 {
   const f = new THREE.Vector2(Math.sin(heading), Math.cos(heading));
   const r = new THREE.Vector2(-f.y, f.x);
   return f.multiplyScalar(fwd).add(r.multiplyScalar(side));
-}
-
-function angleDelta(a: number, b: number): number {
-  return Math.atan2(Math.sin(b - a), Math.cos(b - a));
 }
