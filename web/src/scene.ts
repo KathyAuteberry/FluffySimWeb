@@ -623,7 +623,7 @@ export class SceneView {
     this.haze.near = look.fogNear;
     this.haze.far = look.fogNear + (look.fogFar - look.fogNear) / Math.max(0.001, look.fogMost);
     if (mist) { this.haze.near = MIST[0]; this.haze.far = MIST[1]; }
-    this.sky.show(look.sky ? `${import.meta.env.BASE_URL}assets/territory/${this.arenaTerritory}/sky-${look.sky}.png` : null, this.haze.color, look.fogOnSky * Math.min(1, look.fogMost), mist ? 1 : 0);
+    this.sky.show(look.sky ? `${import.meta.env.BASE_URL}assets/territory/${this.arenaTerritory}/sky-${look.sky}.png` : null, this.haze.color, new THREE.Color().setRGB(mist * high[0], mist * high[1], mist * high[2], THREE.LinearSRGBColorSpace), look.fogOnSky * Math.min(1, look.fogMost), mist ? 1 : 0);
   }
 
   // Where nobody knows which layers belong to a phase, the lights of every phase shine at once (46 in
@@ -719,6 +719,7 @@ export class SceneView {
     const live = new Set<number>();
     const dt = Math.min(this.clock.getDelta(), 0.1) * (snap.paused ? 0 : snap.speed ?? 1);
     scrollMasks(dt);
+    this.sky.update(this.camera.position, dt);
     tintSkies(client?.weather.id === PULSING_WEATHER ? client.clock - client.weather.since : null);
     this.party = (snap.actors ?? []).filter((a) => a.role || a.player);
     for (const a of snap.actors ?? []) {
