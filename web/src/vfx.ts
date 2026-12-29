@@ -945,7 +945,7 @@ export class Effect {
     m1.copy(parent.run.matrix).multiply(m2.makeTranslation(parent.at));
     if (parent.scaled) return m1;
     m1.decompose(v9, q3, v10);
-    return m1.compose(v9, q3, v10.copy(this.ownerScale).multiplyScalar(parent.run.size));
+    return m1.compose(v9, q3, parent.run.lens ? v10.setScalar(LENS_SCALE) : v10.copy(this.ownerScale).multiplyScalar(parent.run.size));
   }
 
   private startTimelines(): void {
@@ -1064,7 +1064,7 @@ export class Effect {
       const def = this.def.emitters[item.target];
       if (!item.enabled || !def || Math.random() * 100 >= item.probability) continue;
       for (let n = 0, total = allowed(item); n < total && this.runs.length < MAX_RUNS; n++) {
-        const at = points ? new THREE.Vector3().fromArray(this.def.emitPoints[run.def.model], (n % points) * 6) : new THREE.Vector3();
+        const at = points ? new THREE.Vector3().fromArray(this.def.emitPoints[run.def.model], (n % points) * 6) : born(run.def, frame, new THREE.Vector3());
         const child: EmitterRun = { def, age: 0, life: def.life, track: run.track, next: 0, matrix: new THREE.Matrix4(), rotation: new THREE.Quaternion(), binder: null, lens: run.lens, size: run.size, done: false, created: new Map(), pending: [], spread: { pos: def.pos.spread(), rot: def.rot.spread(), scl: def.scl.spread() }, parent: { run, at, scaled: item.scaled } };
         this.runs.push(child);
         this.sound(def);
@@ -1094,14 +1094,9 @@ export class Effect {
   }
 
   private spawn(def: ParticleDef, run: EmitterRun, frame: number, point: number | undefined, item: EmitterItem): void {
-    const origin = new THREE.Vector3();
-    const radius = run.def.radius?.value(frame) ?? 0;
+    const origin = born(run.def, frame, new THREE.Vector3());
     if (point !== undefined) origin.fromArray(this.def.emitPoints[run.def.model], point * 6);
-    else if (run.def.kind === 3 && radius > 0) origin.randomDirection().multiplyScalar(radius * Math.cbrt(Math.random()));
-    else if (run.def.kind === 4 && radius > 0) {
-      const a = Math.random() * Math.PI * 2;
-      origin.set(Math.cos(a) * radius, (Math.random() - 0.5) * (run.def.length?.value(frame) ?? 0), Math.sin(a) * radius);
-    } else if (run.def.kind === 5 && run.def.model >= 0) {
+    else if (run.def.kind === 5 && run.def.model >= 0) {
       const v = this.def.modelVertices[run.def.model];
       if (v?.length) { const i = Math.floor(Math.random() * (v.length / 3)) * 3; origin.set(v[i], v[i + 1], v[i + 2]); }
     }
@@ -1670,6 +1665,16 @@ function simpleColor(sd: SimpleDef, age: number, out: THREE.Vector4): THREE.Vect
 function holds(def: ParticleDef, life: number): boolean { return def.loop[1] > def.loop[0] && life > def.loop[1]; }
 
 function held(def: EmitterDef): boolean { return def.loop[1] > def.loop[0]; }
+
+// Where a sphere's or a cylinder's emitter sends its next particle or child, by chance.
+function born(def: EmitterDef, frame: number, out: THREE.Vector3): THREE.Vector3 {
+  const radius = def.radius?.value(frame) ?? 0;
+  if (radius <= 0) return out;
+  if (def.kind === 3) return out.randomDirection().multiplyScalar(radius * Math.cbrt(Math.random()));
+  if (def.kind !== 4) return out;
+  const a = Math.random() * Math.PI * 2;
+  return out.set(Math.cos(a) * radius, (Math.random() - 0.5) * (def.length?.value(frame) ?? 0), Math.sin(a) * radius);
+}
 
 // Where an emitter is in the world.
 function placeOf(run: EmitterRun, camera: THREE.Camera, out: THREE.Vector3): THREE.Vector3 {
