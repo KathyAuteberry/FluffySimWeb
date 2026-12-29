@@ -329,9 +329,11 @@ hud.onPick((id) => { targeting.id = id; });
 let waits = false, menuWas = false;
 const binder = new KeyBinder(keys, (id) => hotbar.nameOf(id), () => JOBS[Number(jobSelect.value)] ?? 'job’s', (open) => {
   $('tb-keys').classList.toggle('on', open);
+  hotbar.edit(open);
   if (open) { menuWas = !menu.classList.contains('hidden'); menu.classList.add('hidden'); } else menu.classList.toggle('hidden', !menuWas);
   if (open) { waits = last?.status === 'Running' && !paused; if (waits) togglePause(); } else if (waits && paused) togglePause();
-});
+}, () => hotbar.resetPlaces());
+hotbar.moved = (text) => binder.say(text);
 $('tb-keys').addEventListener('click', () => binder.toggle());
 keys.listen(showKeys);
 function showKeys(): void {

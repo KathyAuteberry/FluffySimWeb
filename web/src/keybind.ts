@@ -9,18 +9,20 @@ export class KeyBinder {
   private readonly tiles: HTMLElement;
   private over: HTMLElement | null = null;
   // `name` words a hotbar button's id; `opened` hears the mode begin and end.
-  constructor(private readonly keys: Keys, private readonly name: (id: string) => string | null, private readonly barOf: () => string, private readonly opened: (open: boolean) => void) {
-    this.panel.innerHTML = `<h2>Set your keys</h2>
+  constructor(private readonly keys: Keys, private readonly name: (id: string) => string | null, private readonly barOf: () => string, private readonly opened: (open: boolean) => void, resetPlaces: () => void) {
+    this.panel.innerHTML = `<h2>Set your keys and your bar</h2>
       <p>Point at a button below, on your bar or in here, and press the key you want. Ctrl, Alt and Shift work with it, and so do the mouse’s extra buttons.
         <b>Right-click</b> or <b>Delete</b> takes a key away. <b>Esc</b> or Done closes this.</p>
+      <p>To rearrange the bar, <b>drag</b> a button onto another one or onto a free place. It keeps its key.</p>
       <div class="tiles"></div><p class="note" role="status"></p>
-      <div class="buttons"><button type="button" data-do="bar"></button><button type="button" data-do="all">Reset all keys</button><button type="button" data-do="done" class="main">Done</button></div>`;
+      <div class="buttons"><button type="button" data-do="bar"></button><button type="button" data-do="places"></button><button type="button" data-do="all">Reset all keys</button><button type="button" data-do="done" class="main">Done</button></div>`;
     this.note = this.panel.querySelector('.note')!;
     this.tiles = this.panel.querySelector('.tiles')!;
     this.panel.addEventListener('click', (e) => {
       const what = (e.target as HTMLElement).dataset.do;
       if (what === 'done') this.close();
       if (what === 'bar') { keys.resetBar(); this.say(`The ${this.barOf()} bar has its usual keys again.`); }
+      if (what === 'places') { resetPlaces(); this.say('The bar’s buttons are in their usual places again.'); }
       if (what === 'all') { keys.resetAll(); this.say('Every key is as it was at first, for all jobs.'); }
     });
     document.addEventListener('pointerover', (e) => { if (this.open) this.point((e.target as HTMLElement).closest<HTMLElement>('[data-bind]')); });
@@ -85,10 +87,11 @@ export class KeyBinder {
     return `“${g ? (g.group === 'Camera' ? `Camera: ${g.label}` : g.label) : this.name(id) ?? 'another button'}”`;
   }
 
-  private say(text: string, warn = false): void { this.note.textContent = text; this.note.classList.toggle('warn', warn); }
+  say(text: string, warn = false): void { this.note.textContent = text; this.note.classList.toggle('warn', warn); }
 
   private draw(): void {
-    this.panel.querySelector('[data-do=bar]')!.textContent = `Reset the ${this.barOf()} bar`;
+    this.panel.querySelector('[data-do=bar]')!.textContent = `Reset the ${this.barOf()} keys`;
+    this.panel.querySelector('[data-do=places]')!.textContent = 'Reset the bar’s places';
     this.tiles.innerHTML = [...new Set(GENERAL.map((g) => g.group))].map((group) => `<div><h3>${group}</h3>${GENERAL.filter((g) => g.group === group).map((g) =>
       `<div class="tile" data-bind="${g.id}"><span>${esc(g.label)}</span><kbd>${esc(this.keys.label(this.keys.keyOf(g.id)) || '—')}</kbd></div>`).join('')}</div>`).join('');
     // Drawn anew: the tile under the pointer is another element now.

@@ -2,6 +2,8 @@ import type { Actor, Snapshot } from './types';
 import type { Keys } from './keys';
 import { actionIconUrl } from './gamedata';
 import { esc } from './escape';
+import { JOBS_OF_ROLE } from './roles';
+import { ROW, arrange, move, readPlaces, type Places } from './slots';
 
 // A button the sim offers (SimHost.Hotbar): only what it acts on.
 export interface Button {
@@ -32,8 +34,18 @@ export const buttonKey = (b: Button): string => (b.kind === 'LimitBreak' ? 'bar.
 
 interface Slot { button: Button; element: HTMLButtonElement; key: HTMLElement; time: HTMLElement; left: HTMLElement; charges: HTMLElement; shown: string }
 
+const STORE = 'fsw.places';
+// Seats that bring the same kind of job share their places: both tanks, all melee.
+const roleOf = (job: number): string => String(Math.min(...JOBS_OF_ROLE.find((jobs) => jobs.includes(job)) ?? [0]));
+
 export class Hotbar {
   private slots: Slot[] = [];
+  private readonly places = readPlaces(localStorage.getItem(STORE));
+  private role = '0';
+  private editing = false;
+  private dragged: { slot: Slot; from: number; x: number; y: number; over: HTMLElement | null } | null = null;
+  // Told what a drag did, in words.
+  moved: (text: string) => void = () => {};
   private readonly cast = document.getElementById('own-cast')!;
   private castShown = '';
   private list = '';
@@ -49,13 +61,18 @@ export class Hotbar {
       const slot = this.slots.find((s) => s.element === (e.target as HTMLElement).closest('.slot'));
       if (slot && !keys.capture) this.press(slot);
     });
+    element.addEventListener('pointerdown', (e) => { if (this.editing && e.button === 0) this.lift(e); });
+    window.addEventListener('pointermove', (e) => this.drag(e));
+    window.addEventListener('pointerup', () => this.drop(true));
+    window.addEventListener('pointercancel', () => this.drop(false));
   }
 
   set(job: number, buttons: Button[]): void {
-    const list = JSON.stringify(buttons);
-    if (list !== this.list) {
+    const list = JSON.stringify(buttons), role = roleOf(job);
+    if (list !== this.list || role !== this.role) {
+      this.drop(false);
       this.list = list;
-      this.element.innerHTML = '';
+      this.role = role;
       this.slots = buttons.map((button) => {
         const element = document.createElement('button');
         element.type = 'button';
@@ -70,13 +87,76 @@ export class Hotbar {
           img.onload = () => element.querySelector('.face')!.replaceChildren(img);
           img.src = icon;
         }
-        this.element.appendChild(element);
         const part = (c: string): HTMLElement => element.querySelector(c)!;
         return { button, element, key: part('kbd'), time: part('.time'), left: part('.left'), charges: part('.charges'), shown: '' };
       });
+      this.lay();
     }
     this.keys.setBar(job, buttons.map(buttonKey));
     this.label();
+  }
+
+  // Puts the buttons in their places. Free places show only while they are being moved.
+  private lay(): void {
+    const ids = this.slots.map((s) => buttonKey(s.button)), bar = arrange(ids, this.places[this.role] ?? {});
+    const used = bar.reduce((last, id, n) => (id ? n + 1 : last), 0), shown = this.editing ? bar.length : used;
+    this.element.style.setProperty('--row', String(Math.min(ROW, shown)));
+    this.element.replaceChildren(...bar.slice(0, shown).map((id, place) => {
+      const slot = this.slots.find((s) => buttonKey(s.button) === id)?.element ?? document.createElement('div');
+      if (!id) slot.className = 'free';
+      slot.dataset.place = String(place);
+      return slot;
+    }));
+  }
+
+  // While keys are being set, buttons can be dragged instead of pressed.
+  edit(on: boolean): void {
+    this.drop(false);
+    this.editing = on;
+    this.lay();
+  }
+
+  resetPlaces(): void {
+    delete this.places[this.role];
+    localStorage.setItem(STORE, JSON.stringify(this.places));
+    this.lay();
+  }
+
+  private lift(e: PointerEvent): void {
+    const slot = this.slots.find((s) => s.element === (e.target as HTMLElement).closest('.slot'));
+    if (!slot) return;
+    // A finger's pointer would stay with the button it went down on.
+    if (slot.element.hasPointerCapture(e.pointerId)) slot.element.releasePointerCapture(e.pointerId);
+    this.dragged = { slot, from: Number(slot.element.dataset.place), x: e.clientX, y: e.clientY, over: null };
+  }
+
+  private drag(e: PointerEvent): void {
+    const d = this.dragged;
+    if (!d) return;
+    const dx = e.clientX - d.x, dy = e.clientY - d.y;
+    if (!d.slot.element.classList.contains('dragged') && Math.hypot(dx, dy) < 5) return;
+    d.slot.element.classList.add('dragged');
+    d.slot.element.style.transform = `translate(${dx}px, ${dy}px)`;
+    const over = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>('#hotbar [data-place]') ?? null;
+    if (over === d.over) return;
+    d.over?.classList.remove('onto');
+    d.over = over;
+    over?.classList.add('onto');
+  }
+
+  private drop(done: boolean): void {
+    const d = this.dragged;
+    if (!d) return;
+    this.dragged = null;
+    d.over?.classList.remove('onto');
+    d.slot.element.classList.remove('dragged');
+    d.slot.element.style.transform = '';
+    if (!done || !d.over) return;
+    const other = this.slots.find((s) => s.element === d.over), places: Places = this.places[this.role] ?? {};
+    this.places[this.role] = move(this.slots.map((s) => buttonKey(s.button)), places, d.from, Number(d.over.dataset.place));
+    localStorage.setItem(STORE, JSON.stringify(this.places));
+    this.lay();
+    this.moved(other ? `“${d.slot.button.name}” and “${other.button.name}” have changed places. Their keys went with them.` : `“${d.slot.button.name}” has a new place. Its key went with it.`);
   }
 
   private label(): void {
