@@ -15,6 +15,7 @@ const FPS = 30; // UNVERIFIED: AVFX frames per second.
 export const debug: { only: Set<number> | null } = { only: null };
 const MAX_PARTICLES = 160;
 const MAX_RUNS = 64;
+const MIN_SCALE = 1e-4;
 
 function get<T = unknown>(t: Tree | undefined, name: string): T | undefined {
   if (!t) return undefined;
@@ -878,6 +879,9 @@ export class Effect {
       if (run.spread.rot) r.add(run.spread.rot);
       if (run.spread.scl) s.add(run.spread.scl);
       run.rotation.setFromEuler(e1.set(r.x, r.y, r.z, run.def.order));
+      // three.js cannot take a matrix without extent apart and answers with full size, unturned: a slash that had
+      // shrunk away flashed up once more, black.
+      for (const axis of ['x', 'y', 'z'] as const) if (Math.abs(s[axis]) < MIN_SCALE) s[axis] = MIN_SCALE;
       run.matrix.compose(p, run.rotation, s);
       if (run.binder?.grows) {
         run.size = this.anchor.bodyScale?.(run.binder.start.target && !!this.anchor.target) ?? 1;
