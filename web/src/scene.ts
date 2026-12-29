@@ -711,7 +711,7 @@ export class SceneView {
       if (!view) { view = this.createActor(a); this.actors.set(a.id, view); }
       view.root.visible = !this.effects.hides(a) && this.effects.visibility(a.id) > 0.5 && (a.targetable || !this.models.nameless(a.bnpcBase));
       const moved = Math.hypot(a.x - view.root.position.x, a.z - view.root.position.z);
-      view.speed = played > 0 ? view.speed * 0.7 + (moved / played) * 0.3 : view.speed;
+      view.speed = a.pace ?? (played > 0 ? view.speed * 0.7 + (moved / played) * 0.3 : view.speed);
       // Faster than anyone runs but no teleport, for more than a moment: something pushes them.
       const pace = a.pace ?? (played > 0 ? moved / played : 0), thrown = pace > THROWN[0] && pace < THROWN[1];
       // UNVERIFIED: on ice a character slides as it stands.
