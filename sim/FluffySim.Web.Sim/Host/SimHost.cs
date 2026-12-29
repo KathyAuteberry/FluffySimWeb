@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Reflection;
 using System.Runtime.InteropServices.JavaScript;
 using System.Text;
 using System.Text.Json;
@@ -62,7 +63,14 @@ public static partial class SimHost
         recorder = AnoMech.Multiplayer.PacketRecorder.Install();
         Natives.BattleCharas = seats = new SeatLog(recorder, Natives.BattleCharas);
         DalamudServices.Install(nameof(Plugin.Config), new Configuration());
-        multiplayer = new AnoMech.Multiplayer.MultiplayerManager { RelayFactory = secret => new WebRelay(secret) };
+        var release = typeof(SimHost).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion;
+        multiplayer = new AnoMech.Multiplayer.MultiplayerManager
+        {
+            RelayFactory = secret => new WebRelay(secret),
+            Build = new AnoMech.Multiplayer.PeerBuildInfo(release, "unknown", Web: true),
+        };
+        // Its default build looks for the plugin's DLL and warns that there is none.
+        ConsoleLog.Pending.Clear();
         DalamudServices.Install(nameof(Plugin.Multiplayer), multiplayer);
         game = new Game();
         // On, as the plugin has it: a player's own mitigation counts (Mitigation.Required).

@@ -11,9 +11,12 @@ export const inPublicVersion = (f: Offerable): boolean => f.native && PUBLIC_DUT
 // The fights of a menu. In development a link may also name a scenario FluffySim has since remade.
 export const onMenu = (f: Offerable, built: boolean, named: string | null): boolean => (built ? inPublicVersion(f) : f.native || f.id === named);
 
+// A fight the page's FluffySim doesn't have either, in the plugin's words.
+export const hostPickMissing = (id: string): string => `The host picked "${id}", which your version of FluffySim doesn't have.`;
+
 const duties = PUBLIC_DUTIES.join(' and ');
 
 export const namedNotOffered = (id: string): string => `This version of the page doesn’t have “${id}”. It has ${duties}.`;
 export const hostPickNotOffered = (id: string, left: boolean): string => left
   ? `You left the session: the host started “${id}”, which this version of the page doesn’t have. Join again once they pick a ${PUBLIC_DUTIES.join(' or ')} mechanic.`
-  : `The host picked “${id}”, which this version of the page doesn’t have. Ask them for a ${PUBLIC_DUTIES.join(' or ')} mechanic, or you will leave the session when it starts.`;
+  : `The host picked “${id}”, which this version of the page doesn’t have. Ask them for a ${PUBLIC_DUTIES.join(' or ')} mechanic.`;

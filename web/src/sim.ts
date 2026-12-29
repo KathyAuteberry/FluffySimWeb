@@ -16,10 +16,13 @@ const SHEETS = [
 // The longest step the sim takes.
 const REHEARSAL_STEP = 0.1;
 
-export interface MpMember { name: string; host: boolean; me: boolean; otherVersion: boolean; role?: string; job?: number }
+export interface MpMember { name: string; host: boolean; me: boolean; versionProblem: string | null; role?: string; job?: number }
 export interface MpState {
   inSession: boolean; isHost: boolean; connected: boolean; reconnecting: boolean; code: string | null;
-  error: string | null; waitingOn: string | null; checking: boolean; started: boolean; scenario: string | null; waitingForHost: boolean; myRole?: string; members: MpMember[];
+  error: string | null; waitingOn: string | null; checking: boolean; started: boolean; scenario: string | null; waitingForHost: boolean;
+  // The host picked a fight this FluffySim doesn't have; and, for the host, why the room can't play a fight, by its id.
+  missing: string | null; unplayable?: Record<string, string>;
+  myRole?: string; members: MpMember[];
 }
 
 // In the page a call answers at once, from a worker later.
@@ -80,6 +83,8 @@ export abstract class Sim {
   // For the runs started from now on.
   setLearn(learn: boolean, pause: boolean, slow: boolean): void { void this.call('SetLearn', learn, pause, slow); }
   setTankMitigation(required: boolean): void { void this.call('SetTankMitigation', required); }
+  // The fights this page offers, null for all. Before hosting or joining.
+  setPlayable(ids: string[] | null): Soon<void> { return this.call('MpPlayable', ids); }
   mpHost(relayUrl: string, name: string): Soon<string> { return this.call('MpHost', relayUrl, name); }
   mpJoin(relayUrl: string, code: string, name: string): Soon<string> { return this.call('MpJoin', relayUrl, code, name); }
   mpLeave(): void { void this.call('MpLeave'); }
@@ -147,7 +152,7 @@ class PageSim extends Sim {
   }
 }
 
-const NO_SESSION: MpState = { inSession: false, isHost: false, connected: false, reconnecting: false, code: null, error: null, waitingOn: null, checking: false, started: false, scenario: null, waitingForHost: false, members: [] };
+const NO_SESSION: MpState = { inSession: false, isHost: false, connected: false, reconnecting: false, code: null, error: null, waitingOn: null, checking: false, started: false, scenario: null, waitingForHost: false, missing: null, members: [] };
 // The longest pause the sim catches up on.
 const CATCH_UP = 5;
 

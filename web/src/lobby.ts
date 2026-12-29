@@ -67,13 +67,13 @@ export class Lobby {
     $('mp-session').textContent = s.code ?? '';
     $('mp-copy').hidden = !s.code;
     const standing = s.members.filter((m) => !m.role), host = s.members.find((m) => m.host), me = s.members.find((m) => m.me);
-    // Only the host is told apart: everyone's version has to match the host's.
-    const otherVersion = !s.isHost && !!host?.otherVersion;
+    // Everyone's version has to match the host's: a guest sits down once theirs does.
+    const odd = s.isHost ? s.members.find((m) => m.versionProblem) : host?.versionProblem ? host : undefined, barred = !s.isHost && !!odd;
     $('mp-status').textContent = note ? note : !s.inSession ? s.error ?? ''
       : s.reconnecting ? 'The connection dropped. Reconnecting…'
       : !s.connected || !s.code ? 'Connecting…'
       : s.waitingForHost || !me ? 'Waiting for the host to answer…'
-      : otherVersion ? `${host!.name} has another version of FluffySim. Everyone needs the same one to play together.`
+      : odd ? odd.versionProblem!
       : s.error ? pageWords(s.error)
       : s.started ? s.isHost ? 'The fight is on. Stop it to change seats.' : 'The fight is on. Seats can be changed once the host stops it.'
       : s.waitingOn ? `Waiting for ${s.waitingOn}…`
@@ -84,11 +84,11 @@ export class Lobby {
     const html = !ready ? '' : `<div class="seats">${ROLES.map((role, i) => {
       const label = seats ? seats[i] : ROLE_SHORT[role];
       if (!label) return '';
-      const who = s.members.find((m) => m.role === role), locked = s.started || otherVersion || (!!who && !who.me);
+      const who = s.members.find((m) => m.role === role), locked = s.started || barred || (!!who && !who.me);
       const title = who?.me ? 'Your seat. Click to give it up.' : who ? `${who.name} sits here` : 'Take this seat';
       return `<button type="button" data-seat="${i}" class="${who?.me ? 'mine' : who ? 'taken' : 'free'}" style="--role:${css(roleColor(role))}" title="${esc(title)}" ${locked ? 'disabled' : ''}>
         <b>${esc(label)}</b><span>${who ? esc(who.name) : 'Free'}</span><small>${who ? `${who.me ? 'You' : who.host ? 'Host' : ''}${(who.me || who.host) && who.job && JOBS[who.job] ? ' · ' : ''}${JOBS[who.job ?? 0] ?? ''}` : 'a bot plays it'}</small></button>`;
-    }).join('')}</div>${standing.length ? `<p>No seat yet: ${standing.map((m) => esc(m.name) + (m.me ? ' (you)' : m.host ? ' (host)' : '')).join(', ')}</p>` : ''}`;
+    }).join('')}</div>${standing.length ? `<p>No seat yet: ${standing.map((m) => esc(m.name) + (m.me ? ' (you)' : m.host ? ' (host)' : '')).join(', ')}</p>` : ''}${s.members.filter((m) => m.versionProblem && m !== odd).map((m) => `<p>${esc(m.versionProblem!)}</p>`).join('')}`;
     if (html === this.written) return;
     // Drawn anew under a keyboard user's hands, the same seat keeps the focus.
     const held = (document.activeElement as HTMLElement | null)?.dataset?.seat;

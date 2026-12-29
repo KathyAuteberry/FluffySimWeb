@@ -18,7 +18,7 @@ import { Keys } from './keys';
 import { Learn } from './learn';
 import { Lobby, pageWords } from './lobby';
 import { loadGameData } from './gamedata';
-import { hostPickNotOffered, namedNotOffered, onMenu } from './offer';
+import { hostPickMissing, hostPickNotOffered, namedNotOffered, onMenu } from './offer';
 import { JOBS, JOBS_OF_ROLE, ROLES, ROLE_SHORT } from './roles';
 import type { CatalogEntry, Packet, Snapshot } from './types';
 import { PacketClient } from './client';
@@ -103,6 +103,7 @@ async function boot(): Promise<void> {
     // The older scenarios FluffySim remade stay out of the menu.
     const wanted = params.get('scenario');
     catalog = (await loaded.catalog()).filter((c) => onMenu(c, OWN_FILES_ONLY, wanted));
+    await loaded.setPlayable(OWN_FILES_ONLY ? catalog.map((c) => c.id) : null);
     const notThere = wanted && !catalog.some((c) => c.id === wanted) ? namedNotOffered(wanted) : '';
     await rehearse(loaded);
     sim = loaded;
@@ -155,8 +156,16 @@ function fillScenarios(): void {
     const opt = document.createElement('option');
     opt.value = entry.id;
     opt.textContent = `${entry.name}${entry.learn ? '  · Learn' : ''}${has(entry.id) ? '' : '  ⇣'}`;
-    if (!has(entry.id)) opt.title = 'Its files are made from your game when you first start it';
     group.appendChild(opt);
+  }
+  markUnplayable(sim?.mpState().unplayable);
+}
+
+// What someone in the room can't play is greyed out for the host.
+function markUnplayable(why: Record<string, string> = {}): void {
+  for (const opt of scenarioSelect.options) {
+    opt.disabled = !!why[opt.value];
+    opt.title = why[opt.value] ?? (has(opt.value) ? '' : 'Its files are made from your game when you first start it');
   }
 }
 
@@ -517,7 +526,8 @@ function renderMp(): void {
   const s = sim.mpState(), fight = catalog.find((c) => c.id === (s.isHost ? scenarioSelect.value : s.scenario));
   const refused = s.inSession && !s.isHost && s.scenario && !fight;
   if (refused && s.started) leftUnoffered(s.scenario);
-  lobby.render(s, fight?.seats, mpLeft || (refused ? hostPickNotOffered(s.scenario!, false) : ''));
+  lobby.render(s, fight?.seats, mpLeft || (s.missing ? hostPickMissing(s.missing) : refused ? hostPickNotOffered(s.scenario!, false) : s.unplayable?.[scenarioSelect.value] ?? ''));
+  markUnplayable(s.unplayable);
   // Why the last start failed stands until somebody moves.
   const seated = s.members.map((m) => m.role).join();
   if (seated !== mpSeated && mpRefusal && status.textContent === mpRefusal) { status.textContent = 'Ready.'; mpRefusal = ''; }

@@ -1,5 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk.WebAssembly">
   <Import Project="../FluffySim.Sources.props" />
+  <!-- The release the page tells a session it runs: this assembly takes FluffySim's own. -->
+  <Import Project="$(FluffySimDir)FluffySim.Version.props" />
   <PropertyGroup>
     <RootNamespace>FluffySim.Web</RootNamespace>
     <AssemblyName>FluffySim.Web.Sim</AssemblyName>

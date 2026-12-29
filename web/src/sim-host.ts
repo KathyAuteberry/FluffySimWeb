@@ -14,6 +14,7 @@ export interface HostExports {
   SetLearn(learn: boolean, pauseOnNewDebuffs: boolean, slowMotion: boolean): void;
   SetTankMitigation(required: boolean): void;
   Frame(dt: number, moveX: number, moveZ: number, facing: number): string;
+  MpPlayable(ids: string[] | null): void;
   MpHost(relayUrl: string, name: string): string;
   MpRelease(): void;
   MpJoin(relayUrl: string, code: string, name: string): string;
