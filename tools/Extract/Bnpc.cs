@@ -55,7 +55,7 @@ static class Bnpc
             foreach (var (path, variant, slot) in pieces)
                 if (MeshExport.Build(game, glb, path, Imc.Read(game, Folder(path), variant, slot)?.Material ?? variant, textures, opts.MaxTexture, bones) is { } mesh) { glb.Node(Path.GetFileNameWithoutExtension(path), mesh, Matrix4x4.Identity, skin?.Item1); meshes++; }
             var casts = new Dictionary<string, string>();
-            var castFx = new Dictionary<string, List<Tmb.Fx>>();
+            var castFx = new Dictionary<string, List<Tmb.CastFx>>();
             if (skeleton is not null && skin is { } sk) 
             {
                 var resident = AddAnimations(game, glb, mc.Type, mc.Model, skeleton, sk.Item2, castFx);
@@ -100,9 +100,10 @@ static class Bnpc
     }
 
     // Every animation of the resident battle set (idle, deaths, generic casts), the special idles a model
-    // state picks, and the effects each cast loop's timelines start ("_sp_<x>_1" and "_sp_<x>_2lp" → castFx[x]).
+    // state picks, and the effects each cast loop's timelines start: those of "_sp_<x>_1", the motion that
+    // leads into the loop, end as their timeline says; those of "_sp_<x>_2lp" begin after it and last the cast.
     // Returns the names of the clips it stored.
-    private static HashSet<string> AddAnimations(GameData game, Glb glb, byte type, ushort model, Skeleton skeleton, int[] joints, Dictionary<string, List<Tmb.Fx>> castFx)
+    private static HashSet<string> AddAnimations(GameData game, Glb glb, byte type, ushort model, Skeleton skeleton, int[] joints, Dictionary<string, List<Tmb.CastFx>> castFx)
     {
         var dir = $"chara/{Kind(type)}/{Prefix(type, model)}/animation/a0001/bt_common";
         var names = new HashSet<string>();
@@ -129,8 +130,12 @@ static class Bnpc
             var timelines = Tmb.FromPap(file.Data);
             for (var i = 0; i < infos.Count && i < timelines.Count; i++)
                 if (System.Text.RegularExpressions.Regex.Match(infos[i].Name, @"_sp_([a-z0-9]+)_(1|2lp)$") is { Success: true } m)
+                {
+                    var loops = m.Groups[2].Value != "1";
+                    var lead = loops && infos.FirstOrDefault(a => a.Name == infos[i].Name[..^3] + "1") is { } first ? Pap.Frames(tf, first) : 0;
                     foreach (var fx in timelines[i].Where(f => f.Path.EndsWith(".avfx")))
-                        (castFx.TryGetValue(m.Groups[1].Value, out var l) ? l : castFx[m.Groups[1].Value] = []).Add(fx);
+                        (castFx.TryGetValue(m.Groups[1].Value, out var l) ? l : castFx[m.Groups[1].Value] = []).Add(new(lead + fx.Time, loops ? null : fx.Time + fx.Duration, fx.Path));
+                }
             foreach (var info in infos)
             {
                 if (!names.Add(info.Name)) continue;
@@ -195,7 +200,7 @@ static class Bnpc
         }
     }
 
-    public sealed record Entry(string? File, float Scale, byte Type, bool Invisible = false, Dictionary<string, string>? Casts = null, string? Skeleton = null, Dictionary<string, List<Tmb.Fx>>? CastFx = null, string? Vfx = null);
+    public sealed record Entry(string? File, float Scale, byte Type, bool Invisible = false, Dictionary<string, string>? Casts = null, string? Skeleton = null, Dictionary<string, List<Tmb.CastFx>>? CastFx = null, string? Vfx = null);
 
     private static string Folder(string path) => path[..path.IndexOf("/model/", StringComparison.Ordinal)];
 

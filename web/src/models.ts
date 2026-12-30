@@ -5,7 +5,8 @@ import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js
 
 export interface ModelInstance { object: THREE.Object3D; clips: THREE.AnimationClip[]; }
 
-export interface AnimFx { Time: number; Duration: number; Path: string }
+// From Time to End, or as long as the cast, in frames.
+export interface AnimFx { Time: number; End?: number | null; Path: string }
 interface BnpcEntry { File: string | null; Scale: number; Type: number; Invisible?: boolean; Casts?: Record<string, string>; Skeleton?: string; CastFx?: Record<string, AnimFx[]>; Vfx?: string | null }
 
 // The ModelStates in which a body with a surface also wears its variant's effect. UNVERIFIED: read from the flag
