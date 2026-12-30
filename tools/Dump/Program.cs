@@ -46,6 +46,8 @@ public static class Program
         var game = new Game();
         AnoMech.Tests.DalamudServices.Install(nameof(Plugin.Game), game);
 
+        if (args.Contains("--settings")) return SettingsCheck.Run(game, filter, args.Contains("--list"));
+
         var index = new JsonArray();
         var total = new Assets();
         // In the order of the plugin's own list, like the page's menu.

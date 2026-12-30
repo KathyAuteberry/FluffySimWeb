@@ -55,7 +55,11 @@ public static partial class SimHost
     // The fight picked in the host's menu, which the guests are told before it starts.
     [JSExport]
     public static void MpChoose(string scenarioId)
-        => multiplayer!.PublishSelectedScenario(game!.Catalog.Scenarios.FirstOrDefault(s => s.FullName() == scenarioId));
+    {
+        var chosen = game!.Catalog.Scenarios.FirstOrDefault(s => s.FullName() == scenarioId);
+        multiplayer!.PublishSelectedScenario(chosen);
+        multiplayer.PublishScenarioSettings(chosen);
+    }
 
     [JSExport]
     public static void MpRelease() => multiplayer?.ReleaseRole();

@@ -121,6 +121,15 @@ public static partial class SimHost
                 w.WriteStartArray("strats");
                 foreach (var ai in s.AiStrats) w.WriteStringValue(ai.Name);
                 w.WriteEndArray();
+                // The zone's waymark layouts, and which of them each strat plays with.
+                var layouts = s.Phase.Zone.WaymarkPresets.Select(p => p.Name).ToList();
+                w.WriteStartArray("waymarks");
+                foreach (var layout in layouts) w.WriteStringValue(layout);
+                w.WriteEndArray();
+                w.WriteStartArray("marks");
+                foreach (var ai in s.AiStrats) w.WriteNumberValue(ai.WaymarkPreset is { } own ? layouts.IndexOf(own) : -1);
+                w.WriteEndArray();
+                w.WriteBoolean("alone", s.SupportsSolo);
                 w.WriteEndObject();
             }
             w.WriteEndArray();
@@ -134,6 +143,7 @@ public static partial class SimHost
         try
         {
             var chosen = game!.Catalog.Scenarios.First(s => s.FullName() == scenarioId);
+            var waymark = waymarkChoice < chosen.Phase.Zone.WaymarkPresets.Count ? waymarkChoice : 0;
             if (multiplayer!.InSession)
             {
                 if (!multiplayer.IsHost) return "Only the host starts the fight.";
@@ -144,9 +154,12 @@ public static partial class SimHost
                 DebugBotControl.Enabled = botControlsPlayer;
                 multiplayer.SetDebugBotControlled(botControlsPlayer);
                 scenario = chosen;
-                multiplayer.StartScenario(new ScenarioSelection(chosen, strat, 0, seed, null));
+                multiplayer.PublishScenarioSettings(chosen);
+                multiplayer.StartScenario(new ScenarioSelection(chosen, strat, waymark, seed, null));
                 return multiplayer.StartCheckFailureReason ?? "";
             }
+            SettingsJson.ChooseSeat((PartyRole)role);
+            if (chosen.SettingsConflicts is { Count: > 0 } conflicts) return string.Join(" ", conflicts);
             Stop();
             scenario = chosen;
             learnSent.Clear();
@@ -161,7 +174,8 @@ public static partial class SimHost
                 recorder.Recording = refusal is null;
             });
             fake.Frame(0, game.Tick);
-            game.StartScenario(new RunScenarioParams(scenario, new LocalPartyProvider { RoleOverride = (PartyRole)role }, strat, 0, seed, Learn: learning && scenario.SupportsLearnMode),
+            var solo = withoutParty && scenario.SupportsSolo;
+            game.StartScenario(new RunScenarioParams(scenario, new LocalPartyProvider { RoleOverride = (PartyRole)role, Solo = solo }, solo ? null : strat, waymark, seed, Learn: learning && !solo && scenario.SupportsLearnMode),
                 refusal => { if (refusal is null) seats!.Tag(game.World.Party, guest: false); });
             fake.Frame(1f / 60f, game.Tick);
             return game.Status < SessionStatus.Running ? "did not start" : "";
@@ -241,7 +255,8 @@ public static partial class SimHost
     {
         if (multiplayer is { InSession: true } mp)
         {
-            if (game!.Status >= SessionStatus.InZone) WalkPlayer(delta, move, facing);
+            if (game!.GodMode) game.GodMode = false;
+            if (game.Status >= SessionStatus.InZone) WalkPlayer(delta, move, facing);
             fake!.Frame(Unscaled(delta), d => { Natives.Tick(d); game.Tick(d); mp.Tick(d); });
             TickActions(delta);
             seats!.Tag(game.World.Party, guest: !mp.IsHost);

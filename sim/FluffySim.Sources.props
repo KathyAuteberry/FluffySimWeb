@@ -24,10 +24,15 @@
     <Trimmed Include="$(Src)Plugin.cs" Drop="WipeReview" />
     <Trimmed Include="$(Src)Configuration.cs" Drop="Postmortem|WipeReview|RaidRecord" />
     <Trimmed Include="$(Src)Windows/MainWindow.cs" Find="Postmortem.Live.SelectedStrategies.Key(ai)" With="ai.Name" />
+    <!-- Settings windows as a release of the plugin has them, without its developers' rows. -->
+    <Trimmed Include="$(Src)Scenarios/*Native/**/*SettingsWindow.cs" Before="#undef DEBUG" />
+    <!-- Named in full, ImGui would be Dalamud's and not SettingsStandIn.cs's. -->
+    <Trimmed Include="$(Src)Scenarios/DsrNative/DoubleDragons/DsrDoubleDragonsScenario.cs;$(Src)Scenarios/DsrNative/DragonKing/DsrDragonKingScenario.cs;$(Src)Scenarios/DsrNative/WrathOfTheHeavens/DsrWrathOfTheHeavensScenario.cs" Find="Dalamud.Bindings.ImGui.ImGui." With="ImGui." />
   </ItemGroup>
   <ItemGroup>
     <Compile Include="$(Src)**/*.cs" Exclude="$(Src)obj/**;$(Src)bin/**;@(LeftOut);@(Trimmed)" LinkBase="FluffySim" />
     <Compile Include="$(MSBuildThisFileDirectory)PluginStandIns.cs" Link="PluginStandIns.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)SettingsStandIn.cs" Link="SettingsStandIn.cs" />
     <Compile Include="$(FluffySimDir)AnoMech.Relay/**/*.cs" Exclude="$(FluffySimDir)AnoMech.Relay/obj/**;$(FluffySimDir)AnoMech.Relay/bin/**" LinkBase="Relay" />
     <Compile Include="$(Tests)Core/Native/Fakes/*.cs" Exclude="$(Tests)Core/Native/Fakes/*Tests.cs" LinkBase="Fakes" />
     <Compile Include="$(Tests)Support/FakeFramework.cs;$(Tests)Support/SimTimeline.cs" LinkBase="Fakes" />
@@ -39,6 +44,7 @@
       <Drop />
       <Find />
       <With />
+      <Before />
     </ParameterGroup>
     <Task>
       <Using Namespace="System.IO" />
@@ -46,7 +52,7 @@
       <Using Namespace="System.Text.RegularExpressions" />
       <Code Type="Fragment" Language="cs"><![CDATA[
         var text = File.ReadAllText(From);
-        var trimmed = string.IsNullOrEmpty(Find) ? string.Join("\n", text.Split('\n').Where(l => !Regex.IsMatch(l, Drop))) : text.Replace(Find, With);
+        var trimmed = !string.IsNullOrEmpty(Before) ? Before + "\n" + text : string.IsNullOrEmpty(Find) ? string.Join("\n", text.Split('\n').Where(l => !Regex.IsMatch(l, Drop))) : text.Replace(Find, With);
         // FluffySim has moved on: what was to be left out has to be named anew.
         if (trimmed == text) Log.LogError($"Nothing to leave out in {From}: see FluffySim.Sources.props.");
         Directory.CreateDirectory(Path.GetDirectoryName(To));
@@ -55,7 +61,7 @@
     </Task>
   </UsingTask>
   <Target Name="TrimSources" BeforeTargets="CoreCompile">
-    <TrimSource From="%(Trimmed.FullPath)" To="$(IntermediateOutputPath)trimmed/%(Trimmed.Filename).cs" Drop="%(Trimmed.Drop)" Find="%(Trimmed.Find)" With="%(Trimmed.With)" />
+    <TrimSource From="%(Trimmed.FullPath)" To="$(IntermediateOutputPath)trimmed/%(Trimmed.Filename).cs" Drop="%(Trimmed.Drop)" Find="%(Trimmed.Find)" With="%(Trimmed.With)" Before="%(Trimmed.Before)" />
   </Target>
   <Target Name="CompileTrimmed" BeforeTargets="CoreCompile" DependsOnTargets="TrimSources">
     <ItemGroup>

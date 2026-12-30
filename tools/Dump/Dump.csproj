@@ -8,7 +8,7 @@
     <InvariantGlobalization>true</InvariantGlobalization>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="../../sim/FluffySim.Web.Sim/Host/DalamudServices.cs;../../sim/FluffySim.Web.Sim/Host/WebServices.cs;../../sim/FluffySim.Web.Sim/Host/WebWaymarks.cs;../../sim/FluffySim.Web.Sim/Host/AttachedVfx.cs" LinkBase="Host" />
+    <Compile Include="../../sim/FluffySim.Web.Sim/Host/DalamudServices.cs;../../sim/FluffySim.Web.Sim/Host/WebServices.cs;../../sim/FluffySim.Web.Sim/Host/WebWaymarks.cs;../../sim/FluffySim.Web.Sim/Host/AttachedVfx.cs;../../sim/FluffySim.Web.Sim/Host/ScenarioSettings.cs;../../sim/FluffySim.Web.Sim/Host/SettingsJson.cs" LinkBase="Host" />
     <None Include="../../web/public/data/sheets/*.csv" Link="datamining/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
