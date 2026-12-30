@@ -25,14 +25,15 @@
   <div id="need-files" hidden>
     <h1>FluffySim <span>Web</span></h1>
     <h2>This needs your own FINAL FANTASY XIV files</h2>
+    <label class="language">Language <select id="need-language"></select></label>
     <p id="need-why"></p>
     <div id="need-intro">
-      <p>FluffySim ships no Square Enix files: no models, arenas, effects, icons, music or game text. It reads
+      <p data-t>FluffySim ships no Square Enix files: no models, arenas, effects, icons, music or game text. It reads
         them from the game installed on your computer and keeps what a fight needs in this browser. Until then
         there is nothing to show, so the simulator hasn't started.</p>
-      <p><b>Nothing is uploaded.</b> The files are only read, and everything made from them stays in this
+      <p data-t><b>Nothing is uploaded.</b> The files are only read, and everything made from them stays in this
         browser. Your browser may still ask whether to “upload” the folder: that is its word for letting a page read it.</p>
-      <p>Pick the <b>game</b> folder inside your FINAL FANTASY XIV folder. The first fight takes longest, because
+      <p data-t>Pick the <b>game</b> folder inside your FINAL FANTASY XIV folder. The first fight takes longest, because
         it brings along what all of them share. You can add others whenever you like.</p>
     </div>
     <div id="need-pick" hidden>
@@ -56,6 +57,7 @@
   <div id="binding" hidden></div>
   <div id="menu">
     <h1>FluffySim <span>Web</span></h1>
+    <label class="language">Language <select id="language"></select></label>
     <label>Instance <select id="duty"></select></label>
     <label>Mechanic <select id="scenario"></select></label>
     <div class="mode"><div class="switch" role="radiogroup" aria-label="Mode"><label><input id="learn-off" type="radio" name="mode" /><span>Play</span></label><label title="You play your seat; the strat shows you where to go and grades you"><input id="learn-on" type="radio" name="mode" /><span>Learn</span></label></div><small id="learn-hint"></small></div>

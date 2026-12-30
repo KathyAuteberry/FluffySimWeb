@@ -87,6 +87,7 @@ vBatchColor = batch3; vBatchMore = vec2(${cell(uvs.length * 6)}, ${cell(uvs.leng
 mat4 batchMatrix = transpose(mat4(batch0, batch1, batch2, vec4(0.0, 0.0, 0.0, 1.0)));
 transformed = (batchMatrix * vec4(transformed, 1.0)).xyz;\n#include <project_vertex>`)
       .replace('vec3 across = modelMatrix[0].xyz;', 'vec3 across = batchMatrix[0].xyz;')
+      .replace('vec3 upward = modelMatrix[1].xyz;', 'vec3 upward = batchMatrix[1].xyz;')
       .replace('normalMatrix * normal)', 'transpose(inverse(mat3(modelViewMatrix * batchMatrix))) * normal)');
     shader.fragmentShader = `flat varying vec4 vBatchColor;\nflat varying vec2 vBatchMore;\n${shader.fragmentShader}`
       .replace('vec4 diffuseColor = vec4( diffuse, opacity );', 'vec4 diffuseColor = vBatchColor;')

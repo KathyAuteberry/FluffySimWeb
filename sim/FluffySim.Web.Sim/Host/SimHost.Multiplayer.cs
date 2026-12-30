@@ -11,6 +11,10 @@ namespace FluffySim.Web.Host;
 // plugin, where the host runs the sim and every peer shows the host's packets.
 public static partial class SimHost
 {
+    // The fights this page offers, by FullName; null for all. Before hosting or joining.
+    [JSExport]
+    public static void MpPlayable(string[]? ids) => multiplayer!.PlayableScenarios = ids;
+
     [JSExport]
     public static string MpHost(string relayUrl, string name)
     {
@@ -48,6 +52,11 @@ public static partial class SimHost
         multiplayer.ClaimRole((PartyRole)role);
     }
 
+    // The fight picked in the host's menu, which the guests are told before it starts.
+    [JSExport]
+    public static void MpChoose(string scenarioId)
+        => multiplayer!.PublishSelectedScenario(game!.Catalog.Scenarios.FirstOrDefault(s => s.FullName() == scenarioId));
+
     [JSExport]
     public static void MpRelease() => multiplayer?.ReleaseRole();
 
@@ -60,7 +69,8 @@ public static partial class SimHost
         if (mp.MyClaimedRole is not { } mine) return "Take a seat first.";
         if (!chosen.Party.Has(mine)) return "Your seat isn't in this duty: take another one.";
         if (chosen.SettingsConflicts is { Count: > 0 } conflicts) return string.Join(" ", conflicts);
-        if (mp.Session.ClaimedBy.Values.Any(mp.IsVersionMismatched)) return "A player has another version of FluffySim: everyone needs the same one.";
+        if (mp.Session.Names.Keys.Select(mp.VersionProblem).FirstOrDefault(p => p is not null) is { } versionProblem) return versionProblem;
+        if (mp.UnplayableReason(chosen) is { } unplayable) return unplayable;
         foreach (var peer in mp.Session.Names.Keys)
             if (!mp.Session.ClaimedBy.ContainsValue(peer)) return $"{mp.Session.NameOf(peer)} hasn't taken a seat yet.";
         return null;
@@ -88,6 +98,14 @@ public static partial class SimHost
             w.WriteBoolean("checking", mp.IsStartCheckPending);
             w.WriteBoolean("started", mp.Session.Started);
             w.WriteString("scenario", mp.TryResolveScenario()?.FullName());
+            w.WriteString("missing", mp.MissingScenario);
+            if (mp is { InSession: true, IsHost: true })
+            {
+                w.WriteStartObject("unplayable");
+                foreach (var fight in game!.Catalog.Scenarios)
+                    if (mp.UnplayableReason(fight) is { } reason) w.WriteString(fight.FullName(), reason);
+                w.WriteEndObject();
+            }
             w.WriteBoolean("waitingForHost", !mp.IsHost && mp.InSession && !mp.EverHeardFromHost);
             if (mp.MyClaimedRole is { } mine) w.WriteString("myRole", mine.ToString());
             w.WriteStartArray("members");
@@ -97,7 +115,7 @@ public static partial class SimHost
                 w.WriteString("name", name);
                 w.WriteBoolean("host", peer == mp.Session.HostId);
                 w.WriteBoolean("me", peer == mp.MyPeerId);
-                w.WriteBoolean("otherVersion", mp.IsVersionMismatched(peer));
+                w.WriteString("versionProblem", mp.VersionProblem(peer));
                 if (mp.Session.Jobs.TryGetValue(peer, out var job)) w.WriteNumber("job", job);
                 if (mp.Session.RoleOf(peer) is { } role) w.WriteString("role", role.ToString());
                 w.WriteEndObject();

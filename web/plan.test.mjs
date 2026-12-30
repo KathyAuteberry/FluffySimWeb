@@ -62,3 +62,20 @@ test('deleting a fight leaves what another one needs', () => {
   const n = needs(), have = kept(n, [0, 1, 2, 3, 4]);
   assert.deepEqual(freed(n, have, new Set(['ct']), new Set(['ct', 'other'])).map((k) => k.id), ['A']);
 });
+
+const withNames = () => { const n = needs(); return { ...n, items: [...n.items, ['names/ja', 4, 'n']], common: [0, 1, 6] }; };
+
+test('names in Japanese missing: offered to a page in Japanese, never a block, nothing to one in English', () => {
+  const n = withNames(), have = kept(n, [0, 1, 2, 3]);
+  const ja = look(n, have, [CT], null, chosen, chosen, 'ja'), en = look(n, have, [CT], null, chosen, chosen, 'en');
+  assert.equal(ja.state, 'names');
+  assert.deepEqual([names(n, ja.make), names(n, ja.patched)], [[], ['names/ja']]);
+  assert.equal(en.state, 'here');
+  assert.deepEqual([en.make, en.patched], [[], []]);
+});
+
+test('any extraction brings the names along, whatever the language', () => {
+  const n = withNames();
+  assert.deepEqual(names(n, look(n, new Map(), [CT], null, new Set(), new Set(), 'en').make), ['sheets', 'tables', 'A', 'B', 'names/ja']);
+  assert.equal(look(n, kept(n, [0, 1, 2, 3, 6]), [CT], null, chosen, chosen, 'ja').state, 'here');
+});

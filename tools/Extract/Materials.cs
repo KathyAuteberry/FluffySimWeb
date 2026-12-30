@@ -121,21 +121,27 @@ static class Materials
         var diffuse = diffusePath is null ? null : Texture(game, diffusePath, maxTexture);
         var index = useTable ? Texture(game, indexPath!, maxTexture) : null;
         if (index is null) useTable = false;
+        // characterscroll.shpk lays a second texture over the body's glow: all the colour Kefka's clones have.
+        // UNVERIFIED: read as multiplied with the glow, standing still.
+        var scroll = mtrl.Shader == "characterscroll.shpk" && Find("_catc.tex") is { } scrollPath ? Texture(game, scrollPath, maxTexture) : null;
+        // Their own base texture is one the install holds without its beginning. White in its place would drown the glow.
+        var bare = scroll is not null && diffusePath is not null && diffuse is null;
         if (diffuse is null && !useTable) return new(null, false, materialPath, null);
-        var (w, h) = diffuse is { } d ? (d.W, d.H) : (index!.Value.W, index!.Value.H);
+        var (w, h) = diffuse is { } d ? (d.W, d.H) : scroll is { } sc ? (sc.W, sc.H) : (index!.Value.W, index!.Value.H);
         var outBgra = new byte[w * h * 4];
         var transparent = 0;
         for (var y = 0; y < h; y++)
         for (var x = 0; x < w; x++)
         {
             var o = (y * w + x) * 4;
-            Vector4 c = diffuse is { } dd ? Sample(dd, x * dd.W / w, y * dd.H / h) : Vector4.One;
+            Vector4 c = diffuse is { } dd ? Sample(dd, x * dd.W / w, y * dd.H / h) : bare ? Vector4.Zero : Vector4.One;
             if (useTable)
             {
                 var ix = index!.Value;
                 var px = Sample(ix, x * ix.W / w, y * ix.H / h);
                 // An id map's red picks a pair of rows and its green mixes them, full green being the first.
                 var (row, glow) = idPath is not null ? Row(mtrl, px.Z /* red, BGRA order */, 1 - px.Y) : Row(mtrl, px.W, 0);
+                if (scroll is { } over) { var o4 = Sample(over, x * over.W / w, y * over.H / h); glow *= new Vector3(o4.X, o4.Y, o4.Z); }
                 c = new Vector4(c.X * row.X + glow.X, c.Y * row.Y + glow.Y, c.Z * row.Z + glow.Z, c.W);
                 if (diffuse is null) c.W = 1;
             }

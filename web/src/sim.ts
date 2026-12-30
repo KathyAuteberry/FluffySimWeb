@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import type { ChatNews, SendResult } from './chat';
 import { PacketClient } from './client';
 import { omenPath } from './effects';
@@ -16,10 +17,13 @@ const SHEETS = [
 // The longest step the sim takes.
 const REHEARSAL_STEP = 0.1;
 
-export interface MpMember { name: string; host: boolean; me: boolean; otherVersion: boolean; role?: string; job?: number }
+export interface MpMember { name: string; host: boolean; me: boolean; versionProblem: string | null; role?: string; job?: number }
 export interface MpState {
   inSession: boolean; isHost: boolean; connected: boolean; reconnecting: boolean; code: string | null;
-  error: string | null; waitingOn: string | null; checking: boolean; started: boolean; scenario: string | null; waitingForHost: boolean; myRole?: string; members: MpMember[];
+  error: string | null; waitingOn: string | null; checking: boolean; started: boolean; scenario: string | null; waitingForHost: boolean;
+  // The host picked a fight this FluffySim doesn't have; and, for the host, why the room can't play a fight, by its id.
+  missing: string | null; unplayable?: Record<string, string>;
+  myRole?: string; members: MpMember[];
 }
 
 // In the page a call answers at once, from a worker later.
@@ -40,7 +44,7 @@ export abstract class Sim {
   // The sim runs in a worker, off the drawing thread. ?simpage runs it in the page, where a call
   // answers at once: for tools that step a clock of their own, and for browsers whose worker fails.
   static async load(progress: (text: string) => void): Promise<Sim> {
-    progress('Loading .NET runtime…');
+    progress(t('Loading .NET runtime…'));
     if (!new URLSearchParams(location.search).has('simpage')) {
       let worker: WorkerSim | undefined;
       try { return await Sim.boot(worker = new WorkerSim(), progress); } catch (err) {
@@ -57,9 +61,9 @@ export abstract class Sim {
       const response = await fetch(`${import.meta.env.BASE_URL}assets/sheets/${name}.csv`);
       if (!response.ok) throw new Error(`Sheet ${name}.csv missing (${response.status}); run tools/extract.sh`);
       await sim.call('AddSheet', name, await response.text());
-      progress(`Loading game data… ${++done}/${SHEETS.length}`);
+      progress(t('Loading game data… {n}/{all}', { n: ++done, all: SHEETS.length }));
     }));
-    progress('Booting simulator…');
+    progress(t('Booting simulator…'));
     await sim.call('Boot');
     await sim.call('SetVerbose', new URLSearchParams(location.search).has('verbose'));
     return sim;
@@ -80,8 +84,12 @@ export abstract class Sim {
   // For the runs started from now on.
   setLearn(learn: boolean, pause: boolean, slow: boolean): void { void this.call('SetLearn', learn, pause, slow); }
   setTankMitigation(required: boolean): void { void this.call('SetTankMitigation', required); }
+  // The fights this page offers, null for all. Before hosting or joining.
+  setPlayable(ids: string[] | null): Soon<void> { return this.call('MpPlayable', ids); }
   mpHost(relayUrl: string, name: string): Soon<string> { return this.call('MpHost', relayUrl, name); }
   mpJoin(relayUrl: string, code: string, name: string): Soon<string> { return this.call('MpJoin', relayUrl, code, name); }
+  // The host's pick, for the guests to see.
+  mpChoose(scenarioId: string): void { void this.call('MpChoose', scenarioId); }
   mpLeave(): void { void this.call('MpLeave'); }
   mpRelease(): void { void this.call('MpRelease'); }
   mpClaim(role: number, job: number): void { void this.call('MpClaim', role, job); }
@@ -104,6 +112,8 @@ export abstract class Sim {
         const json: string = await this.call('Frame', REHEARSAL_STEP, 0, 0, NaN);
         for (const [path] of json.matchAll(/\w[\w/]*\.avfx/g)) effects.add(path);
         for (const [, omen] of json.matchAll(/"omen":"([^"]+)"/g)) effects.add(omenPath(omen));
+        // A head marker comes by its Lockon row; Vfx.load finds the file.
+        for (const [, id] of json.matchAll(/"Category":34,"Args":\[(\d+)/g)) effects.add(`vfx/lockon/eff/${id}.avfx`);
         const now = /"phase":"[^"]*"/.exec(json)?.[0] + ' ' + /"layers":\[(?:\[[^\]]*\],?)*\]/.exec(json)?.[0];
         if (n === 0 || now !== layout || /"k":"(?:map(?:Effect|Snapshot)|weather)"/.test(json)) {
           const snapshot = JSON.parse(json) as Snapshot;
@@ -147,7 +157,7 @@ class PageSim extends Sim {
   }
 }
 
-const NO_SESSION: MpState = { inSession: false, isHost: false, connected: false, reconnecting: false, code: null, error: null, waitingOn: null, checking: false, started: false, scenario: null, waitingForHost: false, members: [] };
+const NO_SESSION: MpState = { inSession: false, isHost: false, connected: false, reconnecting: false, code: null, error: null, waitingOn: null, checking: false, started: false, scenario: null, waitingForHost: false, missing: null, members: [] };
 // The longest pause the sim catches up on.
 const CATCH_UP = 5;
 

@@ -6,13 +6,13 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Lumina;
 
-// What the extractor makes, one item at a time: "sheets", "icons", "tables", "territory/1238", "bnpc/17833",
+// What the extractor makes, one item at a time: "sheets", "names/ja", "icons", "tables", "territory/1238", "bnpc/17833",
 // "humans/24", "bgm/999", or an effect, texture or sound by its game path. An item always comes out the same,
 // whichever fight asked for it, so fights share items and each can be made, compared and thrown away alone.
 static class Items
 {
     // What every fight needs.
-    public static readonly string[] Common = ["sheets", "icons", "tables", .. Vfx.Waymarks];
+    public static readonly string[] Common = ["sheets", "names/ja", "icons", "tables", .. Vfx.Waymarks];
 
     // The items the one being made asks for, and the lines it adds to lists that many items share.
     private static readonly SortedSet<string> uses = [];
@@ -36,6 +36,7 @@ static class Items
         switch (kind)
         {
             case "sheets": Sheets.Run(game, opts.Out); break;
+            case "names": Names.Run(game, opts, name); break;
             case "icons": Icons.Run(game, opts); break;
             case "tables":
                 Vfx.WriteIndex(game, opts, recipe.Absent);

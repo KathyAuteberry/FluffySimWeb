@@ -103,13 +103,12 @@ export class SceneEffects {
       if (this.hides(a)) continue;
       const worn = this.visibility(a.id) > 0.5 ? this.modelVfx(a.id, client?.modelStates.get(a.id)) : null;
       if (worn) this.keep(`model:${a.id}`, worn, this.actorAnchor(a.id));
-      for (const path of a.avfx ?? []) this.keep(`avfx:${a.id}:${path}`, path, this.actorAnchor(a.id));
       for (const s of a.statuses) for (const path of s.loop ? this.statusLoops(s.loop) : this.vfx.statusLoopPaths(s.id)) this.keep(`status:${a.id}:${s.id}:${path}`, path, this.actorAnchor(a.id));
     }
     for (const [key, l] of client?.lockons ?? []) {
       const a = this.actors.get(l.actor), path = l.path ?? this.vfx.lockonPath(l.id!), marked = this.live.get(key)?.effect;
-      if (!a || !path || this.hides(a)) continue;
-      if (marked && (marked.idle || (marked.endless && snap.clock > l.after))) client!.lockons.delete(key);
+      if (!a || !path || (!l.vfx && this.hides(a))) continue;
+      if (marked && (marked.idle || (marked.endless && !l.vfx && snap.clock > l.after))) client!.lockons.delete(key);
       else this.keep(key, path, this.actorAnchor(a.id));
     }
     this.eventObjects(snap, client);

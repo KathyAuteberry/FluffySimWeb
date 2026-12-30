@@ -4,6 +4,9 @@ import type { Keys } from './keys';
 import type { Hotbar } from './hotbar';
 import { actionIconUrl, statusIconUrl, statusInfo } from './gamedata';
 import { esc } from './escape';
+import { t } from './i18n';
+import { actionName, statusName } from './names';
+import { gradeTitle, hearOrder, simText } from './simtext';
 import { COLORS, LearnGround, stepColor, URGENT } from './learn-ground';
 
 export interface LearnDoes { resume(): void; again(): void; reroll(): void; watch(): void; play(): void; menu(): void }
@@ -29,6 +32,8 @@ const secs = (s: number): string => Math.max(0, s).toFixed(1);
 // How long a grade stays up, how long before a debuff goes off its row asks for attention, and how long
 // after it the row stays; and how many rows show.
 const GRADE_SECONDS = 2, SOON = 5, DONE = 4, ROWS = 5;
+// A row given longer ago than this is no news: the page was hidden meanwhile.
+const JUST_GIVEN = 2;
 
 // Learn Mode's interface. Every order, text, note, pause and grade is the sim's own (SimHost.Learn.cs).
 export class Learn {
@@ -40,6 +45,8 @@ export class Learn {
   private timeline: { time: number; name: string }[] = [];
   private sheet: LearnSheet | null = null;
   private celebrated = false;
+  // The debuff list as drawn: its rows, where they stand (from its lower edge, which stays put), and which are no news.
+  private readonly list = { rows: new Map<string, HTMLElement>(), tops: new Map<string, number>(), height: 0, order: '', known: new Set<string>(), since: 0, drawn: Infinity };
   // A bot plays the seat, to show how it goes.
   watching = false;
 
@@ -61,6 +68,7 @@ export class Learn {
   hear(snap: Snapshot | null): void {
     if (snap?.learn?.timeline) { this.timeline = snap.learn.timeline; this.celebrated = false; }
     if (snap?.learn?.sheet !== undefined) this.sheet = snap.learn.sheet;
+    for (const s of snap?.learn ? [snap.learn.current, ...snap.learn.upcoming, ...snap.learn.actions] : []) if (s) hearOrder(s.label, s.text);
   }
 
   // Writes only what changed, so that what is on the page keeps its motion.
@@ -92,7 +100,7 @@ export class Learn {
     this.drawSheet(learn, now);
     this.drawStop(learn, me.statuses);
     this.drawReport(learn);
-    this.put(this.parts.watch, this.watching && !learn.report ? 'A bot is playing your seat. <button type="button" data-does="play">Let me try</button>' : '');
+    this.put(this.parts.watch, this.watching && !learn.report ? `${t('A bot is playing your seat.')} <button type="button" data-does="play">${t('Let me try')}</button>` : '');
   }
 
   // The names, clocks and cues that stand at places in the arena.
@@ -110,7 +118,7 @@ export class Learn {
         const [text, sign] = CUES[cue.kind] ?? [cue.kind, 'arrow'], tip = this.ground.tips[i];
         if (cue.facing === undefined && ['LookAway', 'LookAt', 'Face'].includes(cue.kind)) return;
         const at = tip ?? { x: me.x, y: me.y + 3, z: me.z };
-        items.push({ html: `<div class="cue ${cue.right ? 'right' : ''} ${cue.kind}">${icon(sign)}<span>${text}</span><b>${secs(cue.resolves - now)}</b></div>`, x: at.x, y: at.y, z: at.z });
+        items.push({ html: `<div class="cue ${cue.right ? 'right' : ''} ${cue.kind}">${icon(sign)}<span>${t(text)}</span><b>${secs(cue.resolves - now)}</b></div>`, x: at.x, y: at.y, z: at.z });
       });
     }
     this.put(this.marks, items.map((i) => `<div class="mark">${i.html}</div>`).join(''));
@@ -143,31 +151,31 @@ export class Learn {
     const end = marks.at(-1)!.time + 3, start = learn.started < end ? learn.started : 0;
     const x = (t: number): number => THREE.MathUtils.clamp(((t - start) / (end - start)) * 100, 0, 100);
     const next = marks.findIndex((m) => m.time >= now);
-    this.put(part, `<div class="track"><div class="gone"></div>${marks.map((m, i) => `<i class="${next < 0 || i < next ? 'done' : i === next ? 'next' : ''}" style="left:${x(m.time)}%" title="${esc(m.name)}"></i>`).join('')}<div class="here"></div></div>
-      <div class="names">${next < 0 ? '<span class="last">Nothing left to come</span>' : [marks[next], marks[next + 1]].filter(Boolean).map((m, i) => `<span class="${i ? 'then' : ''}">${i ? 'then ' : ''}${esc(m.name)} <b></b></span>`).join('')}<em></em></div>`);
+    this.put(part, `<div class="track"><div class="gone"></div>${marks.map((m, i) => `<i class="${next < 0 || i < next ? 'done' : i === next ? 'next' : ''}" style="left:${x(m.time)}%" title="${esc(simText(m.name))}"></i>`).join('')}<div class="here"></div></div>
+      <div class="names">${next < 0 ? `<span class="last">${t('Nothing left to come')}</span>` : [marks[next], marks[next + 1]].filter(Boolean).map((m, i) => `<span class="${i ? 'then' : ''}">${i ? t('then ') : ''}${esc(simText(m.name))} <b></b></span>`).join('')}<em></em></div>`);
     part.style.setProperty('--at', `${x(now)}%`);
-    part.querySelectorAll('.names b').forEach((b, i) => { b.textContent = `${secs(marks[next + i].time - now)} s`; });
-    part.querySelector('em')!.textContent = speed < 0.98 ? 'Slow motion' : speed > 1.02 ? `Skipping ahead ×${speed.toFixed(0)}` : '';
+    part.querySelectorAll('.names b').forEach((b, i) => { b.textContent = t('{n} s', { n: secs(marks[next + i].time - now) }); });
+    part.querySelector('em')!.textContent = speed < 0.98 ? t('Slow motion') : speed > 1.02 ? t('Skipping ahead ×{n}', { n: speed.toFixed(0) }) : '';
   }
 
   private drawCard(learn: LearnState, now: number): void {
     const part = this.parts.card;
     if (learn.report || learn.paused) { this.put(part, ''); return; }
     const step = learn.current, last = learn.graded && now - learn.graded.at <= GRADE_SECONDS ? learn.graded : null;
-    const line = (s: LearnStep, i: number): string => `<li><i>${i + (step ? 2 : 1)}</i><span>${esc(s.text)}</span><b></b></li>`;
-    this.put(part, `${last ? `<div class="grade ${graded(last)[1]}"><b>${graded(last)[0]}</b> ${esc(last.title)}</div>` : ''}
+    const line = (s: LearnStep, i: number): string => `<li><i>${i + (step ? 2 : 1)}</i><span>${esc(simText(s.text))}</span><b></b></li>`;
+    this.put(part, `${last ? `<div class="grade ${graded(last)[1]}"><b>${t(graded(last)[0])}</b> ${esc(gradeTitle(last.title))}</div>` : ''}
       <div class="now ${step ? '' : 'idle'}">${step ? `<svg class="dial" viewBox="0 0 48 48"><circle cx="24" cy="24" r="20"/><circle class="left" cx="24" cy="24" r="20" pathLength="1"/><text x="24" y="25"></text></svg>` : ''}
-        <div><p>${step ? esc(step.text) : 'Nothing to do yet. Watch what comes next.'}</p>${step ? '<small></small>' : ''}</div></div>
+        <div><p>${step ? esc(simText(step.text)) : t('Nothing to do yet. Watch what comes next.')}</p>${step ? '<small></small>' : ''}</div></div>
       ${learn.upcoming.length ? `<ol>${learn.upcoming.map(line).join('')}</ol>` : ''}${learn.notes.map(note).join('')}`);
     if (step) {
       const left = step.deadline === undefined ? undefined : step.deadline - now;
       part.style.setProperty('--tone', css(stepColor(step.reached, left)));
       part.style.setProperty('--left', String(left === undefined ? 1 : THREE.MathUtils.clamp(left / Math.max(0.1, step.deadline! - step.issued), 0, 1)));
       part.querySelector('text')!.textContent = left === undefined ? '' : left < 10 ? secs(left) : left.toFixed(0);
-      const small = part.querySelector('small')!, say = step.reached ? (left === undefined ? 'You are there.' : 'You are there. Stay until it goes off.') : step.turn ? 'Right place. Now turn along the arrow.' : step.sprint ? 'Go, and Sprint!' : 'Go to the ring.';
+      const small = part.querySelector('small')!, say = t(step.reached ? (left === undefined ? 'You are there.' : 'You are there. Stay until it goes off.') : step.turn ? 'Right place. Now turn along the arrow.' : step.sprint ? 'Go, and Sprint!' : 'Go to the ring.');
       if (small.textContent !== say) small.textContent = say;
     }
-    part.querySelectorAll('ol b').forEach((b, i) => { const due = learn.upcoming[i].deadline; b.textContent = due === undefined ? '' : `${secs(due - now)} s`; });
+    part.querySelectorAll('ol b').forEach((b, i) => { const due = learn.upcoming[i].deadline; b.textContent = due === undefined ? '' : t('{n} s', { n: secs(due - now) }); });
   }
 
   // What to press, large in the middle, and lit on the bar.
@@ -177,48 +185,98 @@ export class Learn {
     this.hotbar.ask(buttons.filter((b, i) => b !== null && now >= (shown[i].press ?? 0)) as { bind: string }[]);
     this.put(part, shown.map((a, i) => {
       const url = actionIconUrl(a.action!) ?? (buttons[i] ? actionIconUrl(buttons[i]!.button.id) : null), key = buttons[i] ? this.keys.label(this.keys.keyOf(buttons[i]!.bind)) : '';
-      return `<div class="press"><div class="face">${url ? `<img src="${url}" alt="">` : `<b>${esc(a.name!.slice(0, 2))}</b>`}</div><p>${esc(a.text)}</p>${buttons[i] ? `<kbd>${esc(key || 'click it')}</kbd>` : '<small>There is no button for this one here.</small>'}<em></em></div>`;
+      return `<div class="press"><div class="face">${url ? `<img src="${url}" alt="">` : `<b>${esc(actionName(a.action!, a.name!).slice(0, 2))}</b>`}</div><p>${esc(simText(a.text))}</p>${buttons[i] ? `<kbd>${esc(key || t('click it'))}</kbd>` : `<small>${t('There is no button for this one here.')}</small>`}<em></em></div>`;
     }).join(''));
     shown.forEach((a, i) => {
       // Told ahead of its moment: count down to it, then to the last moment it still helps.
       const wait = (a.press ?? 0) - now, e = part.children[i] as HTMLElement, left = a.deadline === undefined ? undefined : a.deadline - now;
       e.classList.toggle('wait', wait > 0);
-      if (wait > 0) { e.style.setProperty('--left', String(THREE.MathUtils.clamp(1 - wait / Math.max(0.1, a.press! - a.issued), 0, 1))); e.classList.remove('urgent'); e.querySelector('em')!.textContent = `in ${secs(wait)} s`; return; }
+      if (wait > 0) { e.style.setProperty('--left', String(THREE.MathUtils.clamp(1 - wait / Math.max(0.1, a.press! - a.issued), 0, 1))); e.classList.remove('urgent'); e.querySelector('em')!.textContent = t('in {n} s', { n: secs(wait) }); return; }
       e.style.setProperty('--left', String(left === undefined ? 1 : THREE.MathUtils.clamp(left / Math.max(0.1, a.deadline! - a.issued), 0, 1)));
       e.classList.toggle('urgent', left !== undefined && left <= URGENT);
-      e.querySelector('em')!.textContent = left === undefined ? '' : a.press === undefined ? `${secs(left)} s` : 'Now!';
+      e.querySelector('em')!.textContent = left === undefined ? '' : a.press === undefined ? t('{n} s', { n: secs(left) }) : t('Now!');
     });
   }
 
   // What the player's debuffs mean, soonest first, as the sim's sheet has it.
   private drawSheet(learn: LearnState, now: number): void {
-    const part = this.parts.sheet, sheet = this.sheet;
-    const rows = (sheet?.rows ?? []).filter((r) => r.given <= now && r.resolves > now - DONE).sort((a, b) => a.resolves - b.resolves);
-    if (!sheet || !rows.length || learn.report || learn.paused) { this.put(part, ''); return; }
+    const part = this.parts.sheet, sheet = this.sheet, list = this.list;
+    // Another run: what is there as it starts is nothing new.
+    if (now < list.drawn) { list.known.clear(); list.since = now; }
+    list.drawn = now;
+    const rows = (sheet?.rows ?? []).map((r, i) => ({ ...r, key: `${i}|${r.given}|${r.status}` }))
+      .filter((r) => r.given <= now && r.resolves > now - DONE).sort((a, b) => a.resolves - b.resolves);
+    if (!sheet || !rows.length || learn.report || learn.paused) {
+      // A pause takes the list away just after a row came: what lights it up waits for the list to be back.
+      if (learn.paused && !part.hidden) for (const a of part.getAnimations({ subtree: true })) a.pause();
+      part.hidden = true;
+      if (!rows.length) { list.order = ''; list.height = 0; list.tops.clear(); }
+      return;
+    }
     // The last column says what to do about it, so that comes large; the others say what it is about.
-    const last = sheet.columns.length - 1, more = rows.length - ROWS;
-    this.put(part, `<ol>${rows.slice(0, ROWS).map((r) => {
+    const last = sheet.columns.length - 1, more = rows.length - ROWS, shown = rows.slice(0, ROWS);
+    if (!part.firstChild) part.innerHTML = '<ol></ol><p></p>';
+    const ol = part.firstElementChild as HTMLElement, rest = part.lastElementChild as HTMLElement;
+    const order = shown.map((r) => r.key).join();
+    // Where the rows stood, also before a pause took the list away.
+    const moves = order !== list.order;
+    if (moves && !part.hidden) this.measure(part);
+    if (part.hidden) for (const a of part.getAnimations({ subtree: true })) a.play();
+    part.hidden = false;
+    shown.forEach((r, i) => {
+      let li = list.rows.get(r.key);
+      if (!li) list.rows.set(r.key, li = document.createElement('li'));
       const url = r.status ? statusIconUrl(r.status, 0) : null;
-      return `<li>${url ? `<img src="${url}" alt="">` : '<i></i>'}<div><b>${esc(r.cells[last] ?? '')}</b><small>${r.cells.slice(0, last).map((c, i) => (c ? `<span title="${esc(sheet.columns[i] ?? '')}">${esc(c)}</span>` : '')).filter(Boolean).join(' · ')}</small></div><time></time></li>`;
-    }).join('')}</ol>${more > 0 ? `<p>${more} more later</p>` : ''}`);
-    part.querySelectorAll<HTMLElement>('li').forEach((li, i) => {
-      const left = rows[i].resolves - now;
+      this.put(li, `${url ? `<img src="${url}" alt="">` : '<i></i>'}<div><b>${esc(simText(r.cells[last] ?? ''))}</b><small>${r.cells.slice(0, last).map((c, n) => (c ? `<span title="${esc(simText(sheet.columns[n] ?? ''))}">${esc(simText(c))}</span>` : '')).filter(Boolean).join(' · ')}</small></div><time></time>`);
+      const left = r.resolves - now;
       li.className = left < 0 ? 'done' : left <= SOON ? 'soon' : left > 17 ? 'far' : '';
-      li.lastElementChild!.textContent = left < 0 ? 'done' : `${secs(left)} s`;
+      li.lastElementChild!.textContent = left < 0 ? t('done') : t('{n} s', { n: secs(left) });
+      if (ol.children[i] !== li) ol.insertBefore(li, ol.children[i] ?? null);
     });
+    rest.hidden = more <= 0;
+    rest.textContent = more > 0 ? t('{n} more later', { n: more }) : '';
+    if (moves) {
+      const here = new Set(shown.map((r) => r.key));
+      for (const [key, li] of list.rows) if (!here.has(key)) { li.remove(); list.rows.delete(key); this.written.delete(li); }
+      const before = new Map(list.tops), height = list.height;
+      this.measure(part);
+      this.settle(part, before, height, new Set(shown.filter((r) => !list.known.has(r.key) && r.given > list.since && r.given > now - JUST_GIVEN).map((r) => r.key)));
+      list.order = order;
+    }
+    for (const r of rows) list.known.add(r.key);
+  }
+
+  private measure(part: HTMLElement): void {
+    this.list.tops.clear();
+    for (const [key, li] of this.list.rows) if (li.isConnected) this.list.tops.set(key, li.offsetTop - part.offsetHeight);
+    this.list.height = part.offsetHeight;
+  }
+
+  // A row that has just come lights up and falls into its place; the others make room for it.
+  private settle(part: HTMLElement, before: Map<string, number>, height: number, fresh: Set<string>): void {
+    const still = matchMedia('(prefers-reduced-motion: reduce)').matches, glide = { duration: 280, easing: 'cubic-bezier(.2, .8, .3, 1)' };
+    const grown = part.offsetHeight - height;
+    if (!still && height && grown > 0) part.animate([{ clipPath: `inset(${grown}px 0 0 0 round 12px)` }, { clipPath: 'inset(0 0 0 0 round 12px)' }], glide);
+    for (const [key, li] of this.list.rows) {
+      if (fresh.has(key)) li.animate([{ backgroundColor: '#ffd140b0' }, { backgroundColor: '#ffd140b0', offset: 0.3 }, {}], { duration: 1200 });
+      if (still) continue;
+      const from = before.get(key), by = from === undefined ? 0 : from - this.list.tops.get(key)!;
+      if (fresh.has(key)) li.animate([{ transform: 'translateY(-22px) scale(1.06)', opacity: 0 }, { transform: 'none' }], glide);
+      else if (by) li.animate([{ transform: `translateY(${by}px)` }, { transform: 'none' }], glide);
+    }
   }
 
   private drawStop(learn: LearnState, mine: Status[]): void {
     const stop = learn.report ? undefined : learn.paused, rows = (stop?.rows ?? []).map((i) => this.sheet?.rows[i]).filter((r) => r !== undefined);
     if (!stop) { this.put(this.parts.stop, ''); return; }
-    const title = rows.length ? (rows.length > 1 ? 'You got new debuffs' : 'You got a new debuff') : stop.notes[0]?.title ?? 'Look at your debuffs';
+    const title = rows.length ? t(rows.length > 1 ? 'You got new debuffs' : 'You got a new debuff') : stop.notes[0] ? simText(stop.notes[0].title) : t('Look at your debuffs');
     // Where the sim stops without a sheet, what the player has.
     const bare = rows.length || stop.notes.length ? [] : mine.filter((s) => statusInfo(s.id)?.visible !== false);
-    this.put(this.parts.stop, `<section role="dialog" aria-label="${esc(title)}"><header>Paused</header><h2>${esc(title)}</h2>
+    this.put(this.parts.stop, `<section role="dialog" aria-label="${esc(title)}"><header>${t('Paused')}</header><h2>${esc(title)}</h2>
       ${rows.length && this.sheet ? sheetTable(this.sheet, rows) : ''}${stop.notes.map((n) => note(n, rows.length ? 0 : 1)).join('')}
-      ${bare.length ? `<ul class="mine">${bare.map((s) => { const url = statusIconUrl(s.id, s.param); return `<li>${url ? `<img src="${url}" alt="">` : ''}${esc(s.name)}</li>`; }).join('')}</ul>` : ''}
-      ${learn.current || learn.upcoming.length ? `<p class="then"><b>Then:</b> ${esc((learn.current ?? learn.upcoming[0]).text)}</p>` : ''}
-      <button type="button" class="main" data-does="resume">Got it, go on ${this.key('pause')}</button></section>`);
+      ${bare.length ? `<ul class="mine">${bare.map((s) => { const url = statusIconUrl(s.id, s.param); return `<li>${url ? `<img src="${url}" alt="">` : ''}${esc(statusName(s.id, s.name))}</li>`; }).join('')}</ul>` : ''}
+      ${learn.current || learn.upcoming.length ? `<p class="then"><b>${t('Then:')}</b> ${esc(simText((learn.current ?? learn.upcoming[0]).text))}</p>` : ''}
+      <button type="button" class="main" data-does="resume">${t('Got it, go on')} ${this.key('pause')}</button></section>`);
   }
 
   private key(id: string): string { const k = this.keys.label(this.keys.keyOf(id)); return k ? `<kbd>${esc(k)}</kbd>` : ''; }
@@ -230,23 +288,23 @@ export class Learn {
     for (const s of r.steps) { const [name, tone] = graded(s); kinds.set(name, [(kinds.get(name)?.[0] ?? 0) + 1, tone]); }
     const missed = r.steps.filter((s) => s.grade !== 'OnTime');
     const [title, tone] = this.watching ? ['That’s how it goes', 'good'] : r.cleared ? [missed.length ? 'Cleared' : 'Flawless', 'good'] : r.down ? ['You went down', 'bad'] : ['Run over', 'late'];
-    const sub = this.watching ? 'Same seed, same debuffs: now you know what is coming.' : r.steps.length ? `${r.steps.length - missed.length} of ${r.steps.length} steps on time` : '';
-    this.put(this.parts.report, `<section class="${tone}"><h2>${title}</h2><p>${sub}</p>
-      ${this.watching ? '' : `<div class="dots">${r.steps.map((s) => `<i class="${graded(s)[1]}" title="${esc(`${s.deadline === undefined ? '' : `${secs(s.deadline)} s · `}${graded(s)[0]} · ${s.text}`)}"></i>`).join('')}</div>
-      <div class="chips">${[...kinds].map(([name, [n, c]]) => `<span class="${c}"><b>${n}</b> ${name}</span>`).join('')}</div>
-      ${missed.length ? `<h3>What to work on</h3><ul>${missed.map((s) => `<li class="${graded(s)[1]}"><time>${s.deadline === undefined ? '' : `${secs(s.deadline)} s`}</time><b>${graded(s)[0]}</b><span>${esc(s.text)}</span></li>`).join('')}</ul>` : ''}`}
-      <div class="buttons">${this.watching ? `<button type="button" class="main" data-does="play">Your turn ${this.key('restart')}</button>` : `<button type="button" class="main" data-does="again">Try it again ${this.key('restart')}</button>`}
-        <button type="button" data-does="reroll" title="A new seed: other debuffs, other spots">Mix it up</button>${this.watching ? '' : '<button type="button" data-does="watch" title="The same run again, with a bot in your seat">Show me</button>'}<button type="button" data-does="menu">Menu</button></div></section>`);
+    const sub = this.watching ? t('Same seed, same debuffs: now you know what is coming.') : r.steps.length ? t('{n} of {all} steps on time', { n: r.steps.length - missed.length, all: r.steps.length }) : '';
+    this.put(this.parts.report, `<section class="${tone}"><h2>${t(title)}</h2><p>${sub}</p>
+      ${this.watching ? '' : `<div class="dots">${r.steps.map((s) => `<i class="${graded(s)[1]}" title="${esc(`${s.deadline === undefined ? '' : `${t('{n} s', { n: secs(s.deadline) })} · `}${t(graded(s)[0])} · ${simText(s.text)}`)}"></i>`).join('')}</div>
+      <div class="chips">${[...kinds].map(([name, [n, c]]) => `<span class="${c}"><b>${n}</b> ${t(name)}</span>`).join('')}</div>
+      ${missed.length ? `<h3>${t('What to work on')}</h3><ul>${missed.map((s) => `<li class="${graded(s)[1]}"><time>${s.deadline === undefined ? '' : t('{n} s', { n: secs(s.deadline) })}</time><b>${t(graded(s)[0])}</b><span>${esc(simText(s.text))}</span></li>`).join('')}</ul>` : ''}`}
+      <div class="buttons">${this.watching ? `<button type="button" class="main" data-does="play">${t('Your turn')} ${this.key('restart')}</button>` : `<button type="button" class="main" data-does="again">${t('Try it again')} ${this.key('restart')}</button>`}
+        <button type="button" data-does="reroll" title="${t('A new seed: other debuffs, other spots')}">${t('Mix it up')}</button>${this.watching ? '' : `<button type="button" data-does="watch" title="${t('The same run again, with a bot in your seat')}">${t('Show me')}</button>`}<button type="button" data-does="menu">${t('Menu')}</button></div></section>`);
     if (r.cleared && !this.watching && !this.celebrated) { this.celebrated = true; confetti(); }
   }
 }
 
-const note = (n: LearnNote, headed: number): string => `<div class="note">${headed ? '' : `<b>${esc(n.title)}</b>`}${n.lines.map((l) => `<p>${esc(l)}</p>`).join('')}</div>`;
+const note = (n: LearnNote, headed: number): string => `<div class="note">${headed ? '' : `<b>${esc(simText(n.title))}</b>`}${n.lines.map((l) => `<p>${esc(simText(l))}</p>`).join('')}</div>`;
 
 function sheetTable(sheet: LearnSheet, rows: LearnSheet['rows']): string {
-  return `<table><thead><tr>${sheet.columns.map((c) => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${rows.map((r) => {
+  return `<table><thead><tr>${sheet.columns.map((c) => `<th>${esc(simText(c))}</th>`).join('')}</tr></thead><tbody>${rows.map((r) => {
     const url = r.status ? statusIconUrl(r.status, 0) : null;
-    return `<tr>${sheet.columns.map((_, i) => `<td><span>${i === sheet.icon && url ? `<img src="${url}" alt="">` : ''}${esc(r.cells[i] ?? '')}</span></td>`).join('')}</tr>`;
+    return `<tr>${sheet.columns.map((_, i) => `<td><span>${i === sheet.icon && url ? `<img src="${url}" alt="">` : ''}${esc(simText(r.cells[i] ?? ''))}</span></td>`).join('')}</tr>`;
   }).join('')}</tbody></table>`;
 }
 

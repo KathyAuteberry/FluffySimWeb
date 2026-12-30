@@ -1,6 +1,7 @@
 // The session's chat. FluffySim holds the lines and all rules about them (sim Host/SimHost.Chat.cs); this draws
 // them. What others write goes on the page as plain text only, and nothing of it is stored or logged.
 import { bust, command } from './commands.ts';
+import { live, t } from './i18n.ts';
 import type { Keys } from './keys';
 import type { Sim } from './sim';
 
@@ -20,7 +21,7 @@ export type SendResult = 'Sent' | 'Empty' | 'TooLong' | 'TooFast' | 'Unavailable
 export type Refusal = SendResult | 'NoCommand' | 'Alone';
 
 // The camera's longer leash.
-export interface Cammy { on(): boolean; set(on: boolean): void; say(text: string): void }
+export interface Cammy { on(): boolean; set(on: boolean): void; say(text: () => string): void }
 
 // What the page knows of the chat, kept up from the news.
 export class ChatLog {
@@ -48,13 +49,13 @@ export const called = (who: { name: string; seat: string | null }): string => (w
 const COUNT_FROM_END = 40;
 // The line under the box: what stands in the way of sending, or how much room is left.
 export function hint(state: Pick<ChatState, 'status' | 'max'>, length: number, refused: Refusal | null): { text: string; warn: boolean } {
-  if (refused === 'NoCommand') return { text: 'There is no such command.', warn: true };
-  if (refused === 'Alone') return { text: 'Nobody else is here. Use “Play together” in the menu to chat.', warn: true };
-  if (state.status === 'HostWithoutChat') return { text: 'The host’s FluffySim has no chat yet.', warn: true };
-  if (state.status === 'Disconnected') return { text: 'Not connected to the server.', warn: true };
-  if (refused === 'TooLong') return { text: `Too long: ${length}/${state.max}`, warn: true };
-  if (refused === 'TooFast') return { text: 'Too fast. Wait a moment, then press Enter again.', warn: true };
-  if (refused === 'Unavailable') return { text: 'Not sent. Press Enter to try again.', warn: true };
+  if (refused === 'NoCommand') return { text: t('There is no such command.'), warn: true };
+  if (refused === 'Alone') return { text: t('Nobody else is here. Use “Play together” in the menu to chat.'), warn: true };
+  if (state.status === 'HostWithoutChat') return { text: t('The host’s FluffySim has no chat yet.'), warn: true };
+  if (state.status === 'Disconnected') return { text: t('Not connected to the server.'), warn: true };
+  if (refused === 'TooLong') return { text: t('Too long: {n}/{max}', { n: length, max: state.max }), warn: true };
+  if (refused === 'TooFast') return { text: t('Too fast. Wait a moment, then press Enter again.'), warn: true };
+  if (refused === 'Unavailable') return { text: t('Not sent. Press Enter to try again.'), warn: true };
   return { text: length >= state.max - COUNT_FROM_END ? `${length}/${state.max}` : '', warn: length > state.max };
 }
 
@@ -111,18 +112,14 @@ export class Chat {
     const root = make('div', document.body);
     root.id = 'chat';
     this.tab = button(root, 'tab', '', () => this.show(true));
-    make('span', this.tab, '', 'Chat');
+    const tab = make('span', this.tab);
     this.badge = make('b', this.tab);
     this.tabKey = make('kbd', this.tab);
     this.panel = make('section', root);
-    this.panel.setAttribute('aria-label', 'Chat');
     const header = make('header', this.panel);
-    make('h2', header, '', 'Chat');
-    this.muteButton = button(header, '', 'Mute', () => { this.members.hidden = !this.members.hidden; this.draw(); });
-    this.muteButton.title = 'Hide what someone writes, for you only, until you leave the session';
+    const heading = make('h2', header);
+    this.muteButton = button(header, '', '', () => { this.members.hidden = !this.members.hidden; this.draw(); });
     const close = button(header, 'close', '–', () => this.show(false));
-    close.title = 'Close the chat';
-    close.setAttribute('aria-label', 'Close the chat');
     this.members = make('div', this.panel, 'members');
     this.members.hidden = true;
     this.list = make('div', this.panel, 'lines');
@@ -130,8 +127,6 @@ export class Chat {
     this.box = make('input', this.panel);
     this.box.type = 'text';
     this.box.autocomplete = 'off';
-    this.box.setAttribute('aria-label', 'Message');
-    this.box.title = 'Enter sends and gives the keyboard back to the game. Shift+Enter sends and lets you go on typing.';
     this.note = make('p', this.panel);
     this.note.setAttribute('role', 'status');
 
@@ -144,7 +139,20 @@ export class Chat {
     this.box.addEventListener('keydown', (e) => this.type(e));
     keys.listen(() => this.draw());
     setInterval(() => void this.ask(), ASK_EVERY_MS);
-    this.draw();
+    live(() => {
+      tab.textContent = heading.textContent = t('Chat');
+      this.panel.setAttribute('aria-label', t('Chat'));
+      this.muteButton.textContent = t('Mute');
+      this.muteButton.title = t('Hide what someone writes, for you only, until you leave the session');
+      close.title = t('Close the chat');
+      close.setAttribute('aria-label', close.title);
+      this.box.setAttribute('aria-label', t('Message'));
+      this.box.title = t('Enter sends and gives the keyboard back to the game. Shift+Enter sends and lets you go on typing.');
+      this.shownMembers = '';
+      this.drawn.clear();
+      this.list.replaceChildren();
+      this.draw();
+    });
   }
 
   private get status(): ChatState['status'] { return this.log.state?.status ?? 'NoSession'; }
@@ -197,7 +205,7 @@ export class Chat {
       this.alone = false;
       this.open = true;
       // Nobody here has been told.
-      if (this.cammy.on()) { this.cammy.set(false); this.cammy.say('Cammy is off: you have joined a session.'); }
+      if (this.cammy.on()) { this.cammy.set(false); this.cammy.say(() => t('Cammy is off: you have joined a session.')); }
     }
     if (was !== 'NoSession' && now === 'NoSession') {
       this.box.blur();
@@ -246,7 +254,7 @@ export class Chat {
       if (told !== 'Sent') return told;
     }
     this.cammy.set(on);
-    this.cammy.say(on ? 'Cammy is on. Zoom out as far as you dare.' : 'Cammy is off. Welcome back.');
+    this.cammy.say(() => t(on ? 'Cammy is on. Zoom out as far as you dare.' : 'Cammy is off. Welcome back.'));
     return 'Sent';
   }
 
@@ -255,14 +263,14 @@ export class Chat {
     for (const part of [this.list, this.muteButton]) part.hidden = this.alone;
     this.tab.hidden = !there || this.open;
     this.panel.hidden = !there || !this.open;
-    if (!state || this.alone) { this.box.disabled = false; this.box.placeholder = 'Message'; this.drawNote(); return; }
+    if (!state || this.alone) { this.box.disabled = false; this.box.placeholder = t('Message'); this.drawNote(); return; }
     const key = this.keys.label(this.keys.keyOf('chat') ?? (state.host ? null : this.keys.keyOf('restart')));
     this.tabKey.textContent = key;
     this.badge.textContent = state.unread ? String(state.unread) : '';
     this.tab.classList.toggle('unread', state.unread > 0);
-    this.tab.title = state.unread ? `${state.unread} new` : 'Chat with everyone in this session';
+    this.tab.title = state.unread ? t('{n} new', { n: state.unread }) : t('Chat with everyone in this session');
     this.box.disabled = state.status === 'HostWithoutChat';
-    this.box.placeholder = key ? `Message (${key})` : 'Message';
+    this.box.placeholder = key ? t('Message ({key})', { key }) : t('Message');
     this.muteButton.classList.toggle('on', !this.members.hidden);
     this.drawLines(state);
     this.drawMembers(state);
@@ -288,7 +296,7 @@ export class Chat {
     make('b', head, '', called(line));
     make('time', head, '', new Date(line.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
     make('span', el, 'text', line.text);
-    make('em', el, '', ' (not delivered)');
+    make('em', el, '', t(' (not delivered)'));
     return el;
   }
 
@@ -297,13 +305,13 @@ export class Chat {
     if (now === this.shownMembers) return;
     this.shownMembers = now;
     this.members.replaceChildren();
-    if (!state.others.length) make('p', this.members, '', 'Nobody else is here.');
+    if (!state.others.length) make('p', this.members, '', t('Nobody else is here.'));
     for (const other of state.others) {
       const label = make('label', this.members), check = make('input', label);
       check.type = 'checkbox';
       check.checked = other.muted;
       check.addEventListener('change', () => { this.sim()?.chatMute(other.id, check.checked); void this.ask(); });
-      make('span', label, '', `Mute ${called(other)}`);
+      make('span', label, '', t('Mute {name}', { name: called(other) }));
     }
   }
 

@@ -1,3 +1,5 @@
+import { t } from './i18n';
+import { npcName } from './names';
 import * as THREE from 'three';
 import type { Actor, Snapshot, Waymark } from './types';
 import { buildOmen, disposeGroup, shapeForAction, shapeForVfx } from './omen';
@@ -5,7 +7,7 @@ import { JOBS_OF_ROLE, ROLES, ROLE_SHORT, roleColor } from './roles';
 import type { PacketClient } from './client';
 import { played, type GroupPlays } from './groups';
 import { Warmer } from './warm';
-import type { ModelLibrary } from './models';
+import { BodyFade, type ModelLibrary } from './models';
 import { iconUrl, markerIconUrl } from './gamedata';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { type ArenaParts, loadArenaFile } from './arenafile';
@@ -24,6 +26,7 @@ interface ActorView {
   label: HTMLDivElement;
   marker: HTMLImageElement | null;
   anim: ActorAnimation | null;
+  fade?: BodyFade;
   speed: number; thrown: number;
   measured?: { height: number; at: number };
   bones?: { mesh: THREE.SkinnedMesh; byName: Map<string, THREE.Bone> };
@@ -751,7 +754,10 @@ export class SceneView {
       // The player's job and seat are set when a run starts, after the actor first shows up.
       if (view && view.key !== actorKey(a)) { this.removeActor(a.id, view); view = undefined; }
       if (!view) { view = this.createActor(a); this.actors.set(a.id, view); }
-      view.root.visible = !this.effects.hides(a) && this.effects.visibility(a.id) > 0.5 && (a.targetable || !this.models.nameless(a.bnpcBase));
+      const shown = this.effects.visibility(a.id);
+      view.fade?.set(shown);
+      view.root.visible = !this.effects.hides(a) && shown > (view.fade ? 0 : 0.5) && (a.targetable || !this.models.nameless(a.bnpcBase));
+      if (view.ring) view.ring.visible = a.targetable;
       const moved = Math.hypot(a.x - view.root.position.x, a.z - view.root.position.z);
       view.speed = a.pace ?? (played > 0 ? view.speed * 0.7 + (moved / played) * 0.3 : view.speed);
       // Faster than anyone runs but no teleport, for more than a moment: something pushes them.
@@ -884,6 +890,7 @@ export class SceneView {
   private removeActor(id: number, view: ActorView): void {
     this.scene.remove(view.root);
     disposeGroup(view.root);
+    view.fade?.dispose();
     view.label.remove();
     this.actors.delete(id);
   }
@@ -943,6 +950,7 @@ export class SceneView {
         if (!model) { body.visible = true; nose.visible = true; return; }
         model.object.scale.setScalar(scale);
         root.add(model.object);
+        view.fade = new BodyFade(model.object);
         if (model.clips.length) view.anim = new ActorAnimation(model.object, model.clips);
       });
     }
@@ -957,6 +965,7 @@ export class SceneView {
         if (!model) return;
         body.visible = false; nose.visible = false;
         root.add(model.object);
+        view.fade = new BodyFade(model.object);
         view.anim = new ActorAnimation(model.object, model.clips);
       });
     }
@@ -1036,8 +1045,9 @@ export class SceneView {
       const view = this.actors.get(a.id);
       if (!view) continue;
       const isParty = !!a.role || a.player;
-      // Friendly NPCs (the fragment of fate) carry no nameplate, as in retail.
-      const show = !a.hidden && (isParty || (a.hostile && (a.targetable || !!a.cast)));
+      // As in retail, friendly NPCs (the fragment of fate) carry no nameplate, nor does what can't be targeted,
+      // even while it casts (the hourglasses of Ultimate Relativity).
+      const show = !a.hidden && (isParty || (a.hostile && a.targetable));
       if (!show) { view.label.style.display = 'none'; continue; }
       v.set(a.x, a.y + (isParty ? 2.2 : Math.max(3, a.radius * 1.5)), a.z).project(this.camera);
       if (v.z > 1) { view.label.style.display = 'none'; continue; }
@@ -1045,7 +1055,7 @@ export class SceneView {
       view.label.style.transform = `translate(-50%, -100%) translate(${((v.x + 1) / 2) * w}px, ${((1 - v.y) / 2) * h}px)`;
       // Only for a marker without an effect to show.
       const lockons = [...client?.lockons ?? []].filter(([key, l]) => l.actor === a.id && l.id !== undefined && !this.effects.has(key));
-      const text = (isParty ? (a.role ? shortRole(a.role) : 'You') : (a.displayName || a.name)) + lockons.map(([, l]) => ` ◎${l.id}`).join('');
+      const text = (isParty ? (a.role ? shortRole(a.role) : t('You')) : npcName(a.displayName || a.name)) + lockons.map(([, l]) => ` ◎${l.id}`).join('');
       let sign = -1;
       for (const [s, target] of client?.signs ?? []) if (target === a.id) sign = s;
       const key = `${text}|${sign}`;

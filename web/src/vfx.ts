@@ -237,6 +237,7 @@ interface ParticleDef {
   tree: boolean; // Turns about its own Y axis to show its front, however it is laid.
   base: THREE.Quaternion | null;
   order: THREE.EulerOrder;
+  shift: number;
   life: number; lifeRandom: number;
   loop: [number, number];
   pos: Vec3Curve; rot: Vec3Curve; scl: Vec3Curve;
@@ -307,9 +308,21 @@ function takesEmitterTurn(g: Tree): boolean {
   return [2, 3, 4, 5, 8, 9].includes(coord) || ([1, 7].includes(coord) && num(g, 'ICbR') !== 0);
 }
 
+// Where a shift ends up, by the order the file joins it with scale and turn (`CCOT`): 0 scale, turn, shift; 1 shift,
+// scale, turn; 2 turn, shift, scale; 3 shift, turn, scale; 4 scale, shift, turn; 5 turn, scale, shift. After a shift, the
+// scale counts for it too: the lightning of Kefka's charges is a decal 42 m long, begun at his feet by a shift of half
+// its own length. UNVERIFIED: which of 1 to 3 is which, and 4.
+function shifted(at: THREE.Vector3, scale: THREE.Vector3, turn: THREE.Quaternion, order: number): THREE.Vector3 {
+  if (order === 3 || order === 4) at.applyQuaternion(turn);
+  if (order >= 1 && order <= 3) at.multiply(scale);
+  if (order === 1) at.applyQuaternion(turn);
+  return at;
+}
+
 interface EmitterDef {
   kind: number;
   order: THREE.EulerOrder;
+  shift: number;
   // Rotation base 4/8: the emitter turns about Y to face the camera; 5/6: faces it fully.
   facing: 'axisY' | 'camera' | null;
   life: number;
@@ -426,7 +439,7 @@ class EffectDef {
       const particles = items('ItPr');
       return {
         kind: num(e, 'EVT'),
-        order: eulerOrder(num(e, 'ROT', 2)),
+        order: eulerOrder(num(e, 'ROT', 2)), shift: num(e, 'CCOT'),
         facing: [4, 8].includes(num(e, 'RBDT')) ? 'axisY' : [5, 6].includes(num(e, 'RBDT')) ? 'camera' : null,
         life: num(get(e, 'Life'), 'Val', -1),
         loop: [num(e, 'LpSt'), num(e, 'LpEd')] as [number, number],
@@ -463,7 +476,7 @@ class EffectDef {
         axisY: rbdt === 4 || rbdt === 8,
         tree: rbdt === 9,
         base: num(p, 'PrVT') === Kind.Quad ? QUAD_BASE[rbdt] ?? null : null,
-        order: eulerOrder(num(p, 'RoOT', 2)),
+        order: eulerOrder(num(p, 'RoOT', 2)), shift: num(p, 'CCOT'),
         life: num(life, 'Val', -1), lifeRandom: num(life, 'ValR'),
         loop: [num(p, 'LpSt'), num(p, 'LpEd')] as [number, number],
         pos: new Vec3Curve(get(p, 'Pos'), 0), rot: new Vec3Curve(get(p, 'Rot'), 0), scl: new Vec3Curve(get(p, 'Scl'), 1),
@@ -682,7 +695,7 @@ interface EmitterRun {
   size: number; // What its binder's owner scales it by; a child has its parent's.
   done: boolean;
   created: Map<EmitterItem, number>;
-  pending: { def: ParticleDef; at: number; point?: number; item: EmitterItem }[];
+  pending: { at: number; start: (frame: number) => void }[];
   // A child emitter rides its parent, from one of the parent model's emit points.
   parent?: { run: EmitterRun; at: THREE.Vector3; scaled: boolean };
 }
@@ -780,6 +793,8 @@ const windmill = (() => {
   return g;
 })();
 const flat = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+// A decal's texture runs from its +X, +Z corner (apricot_decal.shpk).
+const decal = flat.clone().rotateY(Math.PI);
 
 // A decal ring on the ground: a band from 0.5 − width to 0.5 + width, open to a fan about +Z that keeps
 // what cos(angle) ≥ 1 − 2·fan. Its texture runs along U from the rim (0) to the middle and around along V.
@@ -794,7 +809,7 @@ function ringGeometry(width: number, fan: number): THREE.BufferGeometry {
   const pos: number[] = [], uv: number[] = [], index: number[] = [];
   for (let s = 0; s <= segments; s++) {
     const a = half * (2 * s / segments - 1);
-    for (const d of [inner, outer]) { pos.push(Math.sin(a) * d, 0, Math.cos(a) * d); uv.push(width > 0 ? (outer - d) / (2 * width) : 0, 0.5 + a / (Math.PI * 2)); }
+    for (const d of [inner, outer]) { pos.push(Math.sin(a) * d, 0, Math.cos(a) * d); uv.push(width > 0 ? (outer - d) / (2 * width) : 0, 0.5 - a / (Math.PI * 2)); }
     if (s > 0) { const i = s * 2 - 2; index.push(i, i + 1, i + 2, i + 2, i + 1, i + 3); }
   }
   const g = new THREE.BufferGeometry();
@@ -885,7 +900,7 @@ export class Effect {
       // three.js cannot take a matrix without extent apart and answers with full size, unturned: a slash that had
       // shrunk away flashed up once more, black.
       for (const axis of ['x', 'y', 'z'] as const) if (Math.abs(s[axis]) < MIN_SCALE) s[axis] = MIN_SCALE;
-      run.matrix.compose(p, run.rotation, s);
+      run.matrix.compose(shifted(p, s, run.rotation, run.def.shift), run.rotation, s);
       if (run.binder?.grows) {
         run.size = this.anchor.bodyScale?.(run.binder.start.target && !!this.anchor.target) ?? 1;
         run.matrix.premultiply(m1.makeScale(run.size, run.size, run.size));
@@ -909,9 +924,9 @@ export class Effect {
       }
       if (this.stopped) continue;
       // In the file's order: of equal priority, a later particle draws over an earlier one.
-      run.pending = run.pending.filter((p) => {
+      if (run.pending.length) run.pending = run.pending.filter((p) => {
         if (run.age < p.at) return true;
-        if (this.particles.length < MAX_PARTICLES) this.spawn(p.def, run, f, p.point, p.item);
+        p.start(f);
         return false;
       });
       while (!over && run.age >= run.next) {
@@ -1016,7 +1031,7 @@ export class Effect {
   }
 
   wantsDepth(): boolean {
-    return this.particles.some((p) => p.soft?.value && (p.object.visible || p.joined));
+    return this.particles.some((p) => (p.soft?.value || GROUND.includes(p.def.kind)) && (p.object.visible || p.joined));
   }
 
   // Adds this effect's camera shake to `out`: full inside the inner radius, gone past the outer.
@@ -1054,15 +1069,19 @@ export class Effect {
       // lights up (a numbered waymark's stacked squares). UNVERIFIED.
       if (!def.additive && /\/dist_[^/]*$/.test(this.def.textures[def.texture] ?? '')) continue;
       const points = run.def.kind === 5 && run.def.model >= 0 ? this.def.emitPoints[run.def.model]?.length / 6 || 0 : 0;
-      for (let n = allowed(item); n > 0; n--) {
+      const send = (at: number, point?: number) => run.pending.push({ at: run.age + at, start: (f) => { if (this.particles.length < MAX_PARTICLES) this.spawn(def, run, f, point, item); } });
+      for (let total = allowed(item), n = total; n > 0; n--) {
+        // Each one delay after the one before: five flashes of 8 frames come 8 frames apart, and the black balls
+        // of Kefka's charges run across the arena.
+        const at = item.delay * (total - n + 1);
         // UNVERIFIED: a model emitter sends each particle from its next emit point: the arena's change
         // makes 2 rings a frame for 12 frames on a model with 24 points. One whose particles are numbered
         // (as many as it has points, on a count of 1) sends them from every point at once.
         if (points && (item.limit === Infinity || (steady && item.limit > 1))) {
           const next = run.created.get(item)! - n;
-          run.pending.push({ def, at: run.age + item.delay, point: next % points, item });
-        } else if (points) for (let i = 0; i < points; i++) run.pending.push({ def, at: run.age + item.delay, point: i, item });
-        else run.pending.push({ def, at: run.age + item.delay, item });
+          send(at, next % points);
+        } else if (points) for (let i = 0; i < points; i++) send(at, i);
+        else send(at);
       }
     }
     // UNVERIFIED: a model emitter hands its count of child emitters to its emit points in turn:
@@ -1071,12 +1090,16 @@ export class Effect {
     for (const item of run.def.emitters) {
       const def = this.def.emitters[item.target];
       if (!item.enabled || !def || Math.random() * 100 >= item.probability) continue;
-      for (let n = 0, total = allowed(item); n < total && this.runs.length < MAX_RUNS; n++) {
-        const at = points ? new THREE.Vector3().fromArray(this.def.emitPoints[run.def.model], (n % points) * 6) : born(run.def, frame, new THREE.Vector3());
-        const child: EmitterRun = { def, age: 0, life: def.life, track: run.track, next: 0, matrix: new THREE.Matrix4(), rotation: new THREE.Quaternion(), binder: null, lens: run.lens, size: run.size, done: false, created: new Map(), pending: [], spread: { pos: def.pos.spread(), rot: def.rot.spread(), scl: def.scl.spread() }, parent: { run, at, scaled: item.scaled } };
-        this.runs.push(child);
-        this.sound(def);
-        this.startEffector(child, -1);
+      for (let n = 0, total = allowed(item); n < total; n++) {
+        const start = (f: number): void => {
+          if (this.runs.length >= MAX_RUNS) return;
+          const at = points ? new THREE.Vector3().fromArray(this.def.emitPoints[run.def.model], (n % points) * 6) : born(run.def, f, new THREE.Vector3());
+          const child: EmitterRun = { def, age: 0, life: def.life, track: run.track, next: 0, matrix: new THREE.Matrix4(), rotation: new THREE.Quaternion(), binder: null, lens: run.lens, size: run.size, done: false, created: new Map(), pending: [], spread: { pos: def.pos.spread(), rot: def.rot.spread(), scl: def.scl.spread() }, parent: { run, at, scaled: item.scaled } };
+          this.runs.push(child);
+          this.sound(def);
+          this.startEffector(child, -1);
+        };
+        if (item.delay > 0) run.pending.push({ at: run.age + item.delay * (n + 1), start }); else start(frame);
       }
     }
   }
@@ -1161,6 +1184,7 @@ export class Effect {
     if (def.fresnel && (object as THREE.Mesh).geometry?.getAttribute('normal')) withFresnel(material, def.fresnel);
     const soft = def.soft && !def.simple && (PLANAR.includes(def.kind) || def.kind === Kind.Model || def.kind === Kind.LightModel) ? { value: 0 } : null;
     if (soft) withSoftFade(material, soft, this.def.softRange);
+    if (GROUND.includes(def.kind)) withGround(material);
     if (def.drawMode === DrawMode.Reverse) object.onAfterRender = clearNegatives;
     object.renderOrder = def.priority; // Higher draw priority draws later, over the rest.
     return { object, material, masks, flips, distort, soft };
@@ -1214,7 +1238,7 @@ export class Effect {
         const g = this.def.models[def.model];
         return new THREE.Mesh(g ?? quad, material);
       }
-      case Kind.Decal: return new THREE.Mesh(flat, material);
+      case Kind.Decal: return new THREE.Mesh(decal, material);
       case Kind.Windmill: return new THREE.Mesh(windmill, material);
       case Kind.Disc: return new THREE.Mesh(def.disc ? discGeometry(def.disc) : wholeDisk, material);
       case Kind.DecalRing: return new THREE.Mesh(def.ring ? ringGeometry(def.ring.width?.value(0) ?? 0.5, def.ring.fan) : wholeDisk, material);
@@ -1244,12 +1268,14 @@ export class Effect {
       if (bendUv) { placeTexture(pt.distort.texture, bendUv, f, pt.spread.uv[def.distort!.uvSet]); pt.distort.texture.updateMatrix(); }
       pt.distort.power.value = (def.distort!.power?.value(f) ?? 0);
     }
-    const local = def.pos.sample(f, v1).add(pt.origin);
+    const local = def.pos.sample(f, v1);
     const scale = def.scl.sample(f, v3);
     const rot = def.rot.sample(f, v2);
     if (pt.spread.pos) local.add(pt.spread.pos);
     if (pt.spread.scl) scale.add(pt.spread.scl);
     if (pt.spread.rot) rot.add(pt.spread.rot);
+    if (def.shift) shifted(local, scale, q1.setFromEuler(e1.set(rot.x, rot.y, rot.z, def.order)), def.shift);
+    local.add(pt.origin);
     const o = pt.object;
     // Whatever the blend mode, nothing shows at zero opacity.
     o.visible = pt.material.opacity > 0;
@@ -1281,6 +1307,10 @@ export class Effect {
       if (def.axisY && pt.onPoint) {
         if (pt.origin.x || pt.origin.z) o.quaternion.multiply(q1.setFromAxisAngle(UP, Math.atan2(pt.origin.x, pt.origin.z)));
       } else if (def.axisY) {
+        // In place of its emitter's turn, not on top of it: over a player looking sideways the tank buster's arrow
+        // stood edge-on. What tilt the emitter gives it stays.
+        const { y, w } = o.quaternion;
+        if (y || w) o.quaternion.premultiply(q1.set(0, y, 0, w).normalize().invert());
         camera.getWorldPosition(v8).sub(world);
         o.quaternion.premultiply(q1.setFromAxisAngle(UP, Math.atan2(v8.x, v8.z)));
       }
@@ -1296,7 +1326,7 @@ export class Effect {
       }
     }
     if (def.kind === Kind.DecalRing) {
-      o.scale.set(scale.x, 1, scale.x);
+      o.scale.set(scale.x, scale.y, scale.x);
       if (def.ring?.width && def.ring.width.keys.length > 1) (o as THREE.Mesh).geometry = ringGeometry(def.ring.width.value(f), def.ring.fan);
     }
     // A unit quad spans 1 m: a waymark letter stands about 1.6 m tall in game.
@@ -1381,7 +1411,8 @@ export class Effect {
     if (!point) return out;
     if (point.point !== null && this.anchor.bindPoint?.(point.point, onTarget, v6)) out.add(v6);
     else if (point.body) out.y += 2 * point.body * (this.anchor.bodyHeight?.(onTarget) ?? 0);
-    return out.add(point.offset.sample(f, v6));
+    // In its owner's directions, not the world's: Kefka's flames ran south whichever way he charged.
+    return out.add(point.offset.sample(f, v6).applyQuaternion(this.ownerTurn));
   }
 
   // Tethers, beams and lines: a camera-facing ribbon.
@@ -1525,6 +1556,30 @@ function withSoftFade(material: THREE.MeshBasicMaterial, on: { value: number }, 
 #include <alphatest_fragment>`);
   };
   material.customProgramCacheKey = () => `${key()}|soft`;
+}
+
+// A decal colours the arena inside its box, as high as its Y scale: past the arena's rim, where nothing lies in
+// the box, there is nothing to colour. It fades out over the last fifth of its half height (apricot_decal.shpk).
+const GROUND: number[] = [Kind.Decal, Kind.DecalRing];
+function withGround(material: THREE.MeshBasicMaterial): void {
+  const before = material.onBeforeCompile.bind(material);
+  const key = material.customProgramCacheKey.bind(material);
+  material.onBeforeCompile = (shader, renderer) => {
+    before(shader, renderer);
+    Object.assign(shader.uniforms, { softTex: softDepth.texture, softSize: softDepth.size, softNear: softDepth.near, softFar: softDepth.far, softReady: softDepth.ready });
+    shader.vertexShader = `varying vec3 vGroundView;\nflat varying vec3 vGroundUp;\n${shader.vertexShader}`
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvec3 upward = modelMatrix[1].xyz;\nvGroundView = mvPosition.xyz;\nvGroundUp = mat3(viewMatrix) * upward;');
+    shader.fragmentShader = `varying vec3 vGroundView;\nflat varying vec3 vGroundUp;\nuniform sampler2D softTex;\nuniform vec2 softSize;\nuniform float softNear, softFar, softReady;\n${shader.fragmentShader}`
+      .replace('#include <alphatest_fragment>', `if (softReady > 0.5) {
+  float sceneZ = softNear * softFar / ((softFar - softNear) * texture2D(softTex, gl_FragCoord.xy / softSize).x - softFar);
+  vec3 off = vGroundView * (sceneZ / vGroundView.z - 1.0);
+  float within = 0.5 - abs(dot(off, vGroundUp)) / max(dot(vGroundUp, vGroundUp), 1e-9);
+  if (within < 0.0) discard;
+  diffuseColor.a *= min(1.0, 5.0 * within);
+}
+#include <alphatest_fragment>`);
+  };
+  material.customProgramCacheKey = () => `${key()}|ground`;
 }
 
 // UNVERIFIED: texture coordinates are scaled and turned about the texture's centre, then

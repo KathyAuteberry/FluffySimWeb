@@ -210,7 +210,7 @@ function* dump(at, text) {
 }
 
 const listed = (path, value) => /^\.scenarios\.(id|duty|phase|name)$/.test(path) || (path === ".code" && /^[0-9a-f]{8}$/.test(value)) || (path === ".game" && /^[\d.]+$/.test(value))
-  || (path === ".items" && /^([0-9a-f]{8}|sheets|icons|tables|(territory|bnpc|humans|bgm|eobj)\/\d+|[\w/.-]+\.(avfx|atex|tex|scd))$/.test(value));
+  || (path === ".items" && /^([0-9a-f]{8}|sheets|names\/ja|icons|tables|(territory|bnpc|humans|bgm|eobj)\/\d+|[\w/.-]+\.(avfx|atex|tex|scd))$/.test(value));
 
 // Pieces of whatever game data this computer has extracted, to look for in the build: a few from
 // every file, and the longer texts of the sheets in the two encodings a program would hold them in.
@@ -232,7 +232,8 @@ function fingerprints(publicDir) {
       if (!stat.isFile() || e.name === "extract-build.txt") continue;
       const b = readFileSync(join(dir, e.name)), from = at + e.name;
       for (const part of [0.1, 0.3, 0.5, 0.7, 0.9]) { const i = Math.floor(b.length * part); add(b.subarray(i, i + SIZE), from); }
-      if (e.name.endsWith(".csv")) for (const [text] of b.toString("utf8").matchAll(/[^,"\n]{40}/g)) { add(Buffer.from(text, "utf8"), from); add(Buffer.from(text, "utf16le"), from); }
+      const texts = e.name.endsWith(".csv") ? /[^,"\n]{40}/g : at === "assets/names/" ? /[^"\\\x00-\x7f]{14}/g : null;
+      if (texts) for (const [text] of b.toString("utf8").matchAll(texts)) { add(Buffer.from(text, "utf8"), from); add(Buffer.from(text, "utf16le"), from); }
     }
   };
   walk(join(publicDir, "assets"), "assets/");

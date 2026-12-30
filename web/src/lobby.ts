@@ -1,5 +1,8 @@
 import type { MpState } from './sim';
 import { esc } from './escape';
+import { t } from './i18n';
+import { jobName } from './names';
+import { simText } from './simtext';
 import { LONGEST_NAME, playerName } from './name.ts';
 import { JOBS, ROLES, ROLE_SHORT, roleColor } from './roles';
 
@@ -35,7 +38,7 @@ export class Lobby {
     this.code.addEventListener('keydown', (e) => { if (e.key === 'Enter') this.join(); });
     $('mp-leave').addEventListener('click', () => does.leave());
     $('mp-copy').addEventListener('click', () => {
-      void navigator.clipboard.writeText($('mp-session').textContent!).then(() => { $('mp-copy').textContent = 'Copied'; setTimeout(() => { $('mp-copy').textContent = 'Copy'; }, 1500); }, () => {});
+      void navigator.clipboard.writeText($('mp-session').textContent!).then(() => { $('mp-copy').textContent = t('Copied'); setTimeout(() => { $('mp-copy').textContent = t('Copy'); }, 1500); }, () => {});
     });
     $('mp-seats').addEventListener('click', (e) => {
       const seat = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-seat]');
@@ -67,28 +70,28 @@ export class Lobby {
     $('mp-session').textContent = s.code ?? '';
     $('mp-copy').hidden = !s.code;
     const standing = s.members.filter((m) => !m.role), host = s.members.find((m) => m.host), me = s.members.find((m) => m.me);
-    // Only the host is told apart: everyone's version has to match the host's.
-    const otherVersion = !s.isHost && !!host?.otherVersion;
-    $('mp-status').textContent = note ? note : !s.inSession ? s.error ?? ''
-      : s.reconnecting ? 'The connection dropped. Reconnecting…'
-      : !s.connected || !s.code ? 'Connecting…'
-      : s.waitingForHost || !me ? 'Waiting for the host to answer…'
-      : otherVersion ? `${host!.name} has another version of FluffySim. Everyone needs the same one to play together.`
-      : s.error ? pageWords(s.error)
-      : s.started ? s.isHost ? 'The fight is on. Stop it to change seats.' : 'The fight is on. Seats can be changed once the host stops it.'
-      : s.waitingOn ? `Waiting for ${s.waitingOn}…`
-      : s.checking ? 'Asking everyone if they are ready…'
-      : !me.role ? 'Click a free seat to take it.'
-      : standing.length ? `Waiting for ${standing.map((m) => m.name).join(', ')} to take a seat.`
-      : s.isHost ? 'Everyone has a seat. Press Start when you are ready; bots play the free ones.' : `Ready. ${host?.name ?? 'The host'} starts the fight.`;
+    // Everyone's version has to match the host's: a guest sits down once theirs does.
+    const odd = s.isHost ? s.members.find((m) => m.versionProblem) : host?.versionProblem ? host : undefined, barred = !s.isHost && !!odd;
+    $('mp-status').textContent = note ? note : !s.inSession ? simText(s.error ?? '')
+      : s.reconnecting ? t('The connection dropped. Reconnecting…')
+      : !s.connected || !s.code ? t('Connecting…')
+      : s.waitingForHost || !me ? t('Waiting for the host to answer…')
+      : odd ? simText(odd.versionProblem!)
+      : s.error ? simText(pageWords(s.error))
+      : s.started ? t(s.isHost ? 'The fight is on. Stop it to change seats.' : 'The fight is on. Seats can be changed once the host stops it.')
+      : s.waitingOn ? t('Waiting for {who}…', { who: s.waitingOn })
+      : s.checking ? t('Asking everyone if they are ready…')
+      : !me.role ? t('Click a free seat to take it.')
+      : standing.length ? t('Waiting for {who} to take a seat.', { who: standing.map((m) => m.name).join(', ') })
+      : s.isHost ? t('Everyone has a seat. Press Start when you are ready; bots play the free ones.') : host ? t('Ready. {host} starts the fight.', { host: host.name }) : t('Ready. The host starts the fight.');
     const html = !ready ? '' : `<div class="seats">${ROLES.map((role, i) => {
       const label = seats ? seats[i] : ROLE_SHORT[role];
       if (!label) return '';
-      const who = s.members.find((m) => m.role === role), locked = s.started || otherVersion || (!!who && !who.me);
-      const title = who?.me ? 'Your seat. Click to give it up.' : who ? `${who.name} sits here` : 'Take this seat';
+      const who = s.members.find((m) => m.role === role), locked = s.started || barred || (!!who && !who.me);
+      const title = who?.me ? t('Your seat. Click to give it up.') : who ? t('{name} sits here', { name: who.name }) : t('Take this seat');
       return `<button type="button" data-seat="${i}" class="${who?.me ? 'mine' : who ? 'taken' : 'free'}" style="--role:${css(roleColor(role))}" title="${esc(title)}" ${locked ? 'disabled' : ''}>
-        <b>${esc(label)}</b><span>${who ? esc(who.name) : 'Free'}</span><small>${who ? `${who.me ? 'You' : who.host ? 'Host' : ''}${(who.me || who.host) && who.job && JOBS[who.job] ? ' · ' : ''}${JOBS[who.job ?? 0] ?? ''}` : 'a bot plays it'}</small></button>`;
-    }).join('')}</div>${standing.length ? `<p>No seat yet: ${standing.map((m) => esc(m.name) + (m.me ? ' (you)' : m.host ? ' (host)' : '')).join(', ')}</p>` : ''}`;
+        <b>${esc(label)}</b><span>${who ? esc(who.name) : t('Free')}</span><small>${who ? `${who.me ? t('You') : who.host ? t('Host') : ''}${(who.me || who.host) && who.job && JOBS[who.job] ? ' · ' : ''}${who.job && JOBS[who.job] ? esc(jobName(who.job, JOBS[who.job])) : ''}` : t('a bot plays it')}</small></button>`;
+    }).join('')}</div>${standing.length ? `<p>${t('No seat yet: {who}', { who: standing.map((m) => { const name = esc(m.name); return m.me ? t('{name} (you)', { name }) : m.host ? t('{name} (host)', { name }) : name; }).join(', ') })}</p>` : ''}${s.members.filter((m) => m.versionProblem && m !== odd).map((m) => `<p>${esc(simText(m.versionProblem!))}</p>`).join('')}`;
     if (html === this.written) return;
     // Drawn anew under a keyboard user's hands, the same seat keeps the focus.
     const held = (document.activeElement as HTMLElement | null)?.dataset?.seat;

@@ -18,7 +18,10 @@ import { Keys } from './keys';
 import { Learn } from './learn';
 import { Lobby, pageWords } from './lobby';
 import { loadGameData } from './gamedata';
-import { hostPickNotOffered, namedNotOffered, onMenu } from './offer';
+import { onLanguage, t } from './i18n';
+import { jobName } from './names';
+import { dutyName, fightName, simText } from './simtext';
+import { hostPickMissing, hostPickNotOffered, namedNotOffered, onMenu } from './offer';
 import { JOBS, JOBS_OF_ROLE, ROLES, ROLE_SHORT } from './roles';
 import type { CatalogEntry, Packet, Snapshot } from './types';
 import { PacketClient } from './client';
@@ -31,6 +34,10 @@ import { Sounds } from './sounds';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const status = $('load-status');
+// What the line under the menu says, asked again when the language changes.
+let telling = (): string => t('Loading…');
+function tell(what: () => string): void { telling = what; status.textContent = what(); }
+onLanguage(() => { status.textContent = telling(); });
 const dutySelect = $<HTMLSelectElement>('duty');
 const scenarioSelect = $<HTMLSelectElement>('scenario');
 const stratSelect = $<HTMLSelectElement>('strat');
@@ -85,7 +92,7 @@ async function filesCame(): Promise<void> {
 $('files').addEventListener('click', () => { if (library) void openLibrary(library).then((replaced) => (replaced ? location.reload() : filesCame())); });
 const targeting = new Targeting($('view'), $('overlay'), view.camera, view.scene);
 const DEFAULT_SCENARIO = 'Crystallize Time', DEFAULT_ID = 'Futures Rewritten (Ultimate) — P4 Crystallize Time';
-const LOADING = 'Preparing the fight…', SKIP = ' Press Start again to skip.';
+const LOADING = (): string => t('Preparing the fight…'), SKIP = (): string => t(' Press Start again to skip.'), READY = (): string => t('Ready.');
 
 let sim: Sim | null = null;
 let catalog: CatalogEntry[] = [];
@@ -99,23 +106,24 @@ async function boot(): Promise<void> {
     // On the development server every file is there: nothing is asked for.
     if (OWN_FILES_ONLY) { const lib = await Library.open(); if (typeof lib !== 'string') library = lib; }
     $('files').hidden = !library;
-    const [loaded] = await Promise.all([Sim.load((t) => (status.textContent = t)), loadGameData(), models.load(), music.load(), sounds.load()]);
+    const [loaded] = await Promise.all([Sim.load((text) => tell(() => text)), loadGameData(), models.load(), music.load(), sounds.load()]);
     // The older scenarios FluffySim remade stay out of the menu.
     const wanted = params.get('scenario');
     catalog = (await loaded.catalog()).filter((c) => onMenu(c, OWN_FILES_ONLY, wanted));
-    const notThere = wanted && !catalog.some((c) => c.id === wanted) ? namedNotOffered(wanted) : '';
+    await loaded.setPlayable(OWN_FILES_ONLY ? catalog.map((c) => c.id) : null);
+    const notThere = wanted && !catalog.some((c) => c.id === wanted) ? () => namedNotOffered(wanted) : null;
     await rehearse(loaded);
     sim = loaded;
     sim.setTankMitigation(mitigation.checked);
     fillMenus();
-    status.textContent = notThere || LOADING;
+    tell(notThere ?? LOADING);
     if (notThere) hud.addLog(notThere);
-    void view.prepared().then(() => { if (status.textContent === LOADING) status.textContent = 'Ready.'; });
+    void view.prepared().then(() => { if (telling === LOADING) tell(READY); });
     // ?autostart lets the page start straight into a run, for automated checks and bookmarks.
     if ((params.has('autostart') && !notThere) || early) void start();
   } catch (e) {
     console.error(e);
-    status.textContent = `Failed to load: ${(e as Error).message}`;
+    tell(() => t('Failed to load: {why}', { why: (e as Error).message }));
   }
 }
 
@@ -128,7 +136,7 @@ function preferredScenario(): CatalogEntry | undefined {
 
 function fillMenus(): void {
   const duties = [...new Set(catalog.map((c) => c.duty))];
-  dutySelect.innerHTML = duties.map((d) => `<option>${esc(d)}</option>`).join('');
+  dutySelect.innerHTML = duties.map((d) => `<option value="${esc(d)}">${esc(dutyName(d))}</option>`).join('');
   const preferred = preferredScenario();
   if (preferred) dutySelect.value = preferred.duty;
   fillScenarios();
@@ -154,18 +162,38 @@ function fillScenarios(): void {
     }
     const opt = document.createElement('option');
     opt.value = entry.id;
-    opt.textContent = `${entry.name}${entry.learn ? '  · Learn' : ''}${has(entry.id) ? '' : '  ⇣'}`;
-    if (!has(entry.id)) opt.title = 'Its files are made from your game when you first start it';
+    opt.textContent = `${fightName(entry.name)}${entry.learn ? `  · ${t('Learn')}` : ''}${has(entry.id) ? '' : '  ⇣'}`;
     group.appendChild(opt);
   }
+  markUnplayable(sim?.mpState().unplayable);
 }
+
+// What someone in the room can't play is greyed out for the host.
+function markUnplayable(why: Record<string, string> = {}): void {
+  for (const opt of scenarioSelect.options) {
+    opt.disabled = !!why[opt.value];
+    opt.title = why[opt.value] ? simText(why[opt.value]) : has(opt.value) ? '' : t('Its files are made from your game when you first start it');
+  }
+}
+
+// The menus in another language, or with the names that have just come: the same choices stay chosen.
+onLanguage(() => {
+  if (!catalog.length) return;
+  for (const o of dutySelect.options) o.textContent = dutyName(o.value);
+  const id = scenarioSelect.value;
+  fillScenarios();
+  scenarioSelect.value = id;
+  for (const o of jobSelect.options) o.textContent = jobName(Number(o.value), JOBS[Number(o.value)]);
+  showLearning();
+  renderMp();
+});
 
 // The seat's jobs, the one played there last first picked.
 const LAST_JOBS = 'fsw.jobs';
 const lastJobs = JSON.parse(localStorage.getItem(LAST_JOBS) ?? '{}') as Record<string, string>;
 function fillJobs(wanted?: string | null): void {
   const jobs = JOBS_OF_ROLE[Number(roleSelect.value)];
-  jobSelect.innerHTML = jobs.map((j) => `<option value="${j}">${JOBS[j]}</option>`).join('');
+  jobSelect.innerHTML = jobs.map((j) => `<option value="${j}">${esc(jobName(j, JOBS[j]))}</option>`).join('');
   const pick = wanted ?? lastJobs[roleSelect.value];
   jobSelect.value = pick && jobs.includes(Number(pick)) ? pick : String(jobs[0]);
   void fillHotbar();
@@ -191,7 +219,7 @@ function showLearning(): void {
   const there = !!catalog.find((c) => c.id === scenarioSelect.value)?.learn, alone = !sim?.mpState().inSession;
   learnOn.disabled = !there || !alone;
   $('learn-options').hidden = !learnOn.checked || learnOn.disabled;
-  $('learn-hint').textContent = !there ? 'FluffySim has no Learn Mode for this mechanic yet.' : !alone ? 'Learn Mode is for playing alone.' : '';
+  $('learn-hint').textContent = !there ? t('FluffySim has no Learn Mode for this mechanic yet.') : !alone ? t('Learn Mode is for playing alone.') : '';
 }
 for (const e of [learnOn, playOn, learnPause, learnSlow]) e.addEventListener('change', () => {
   localStorage.setItem('fsw.learn', JSON.stringify({ on: learnOn.checked, pause: learnPause.checked, slow: learnSlow.checked }));
@@ -217,9 +245,9 @@ async function rehearse(loaded: Sim): Promise<void> {
   const effects = await loaded.rehearse(id, 0, Number(params.get('role') ?? 4),
     (s) => { opening = s; if (s.territory && s.origin) view.setArena(s.territory, new THREE.Vector3(...s.origin), 20); },
     (phase, weather, layers, mapEffects, plays) => { view.expectArena(phase, weather, layers, mapEffects); view.expectPlays(plays); },
-    (seconds) => { status.textContent = `Rehearsing the fight… ${seconds.toFixed(0)} s${early ? SKIP : ''}`; return !hurry; }).catch((e) => { console.warn('rehearsal failed', e); return new Set<string>(); });
+    (seconds) => { tell(() => t('Rehearsing the fight… {n} s', { n: seconds.toFixed(0) }) + (early ? SKIP() : '')); return !hurry; }).catch((e) => { console.warn('rehearsal failed', e); return new Set<string>(); });
   view.warmEffects(effects);
-  status.textContent = LOADING + (early ? SKIP : '');
+  tell(early ? () => LOADING() + SKIP() : LOADING);
   await Promise.race([view.prepared(), hurried]);
   // The opening drawn behind the menu, with the figures that stand in for models still loading.
   if (opening && !hurry) for (let n = 0; n < 3; n++) { view.update(opening, null); await nextFrame(); }
@@ -228,7 +256,7 @@ async function rehearse(loaded: Sim): Promise<void> {
 const nextFrame = (): Promise<unknown> => new Promise((resolve) => { requestAnimationFrame(resolve); });
 
 // Asked while the page still prepares the fight, it starts once that is done; asked again, at once.
-let mpRefusal = '';
+let refusal: (() => string) | null = null;
 let early = false, hurry = false, skip = (): void => {};
 const hurried = new Promise<void>((resolve) => { skip = resolve; });
 
@@ -241,7 +269,7 @@ let arenaHeld: { from: string | undefined } | null = null;
 async function prepare(): Promise<void> {
   if (hurry) { hurry = false; return; }
   for (let id = scenarioSelect.value; !prepared.has(id) || last?.scenario !== id && arenaHeld?.from !== last?.scenario; id = scenarioSelect.value) {
-    status.textContent = LOADING + SKIP;
+    tell(() => LOADING() + SKIP());
     const skipped = new Promise<void>((resolve) => { skipPreparing = resolve; });
     if (last?.scenario !== id) arenaHeld = { from: last?.scenario };
     view.warm(id);
@@ -257,17 +285,21 @@ async function start(watch = false): Promise<void> {
     return;
   }
   if (skipPreparing) { skipPreparing(); return; }
-  if (!await getFiles(scenarioSelect.value)) return;
-  await prepare();
-  status.textContent = 'Ready.';
+  const room = sim.mpState();
+  // A guest is only told that the host starts: preparing would put up the arena of their own menu's fight.
+  if (!room.inSession || room.isHost) {
+    if (!await getFiles(scenarioSelect.value)) return;
+    await prepare();
+  }
+  tell(READY);
   hud.clearLog();
   client.reset();
   learn.watching = watch;
   setLearning();
   const error = pageWords(await sim.start(scenarioSelect.value, Number(stratSelect.value || 0), Number(seedInput.value) | 0, Number(roleSelect.value), Number(jobSelect.value), botPlays()));
   if (error) {
-    hud.addLog(`Start failed: ${error}`);
-    status.textContent = mpRefusal = error;
+    hud.addLog(() => t('Start failed: {why}', { why: simText(error) }), true);
+    tell(refusal = () => simText(error));
     arenaHeld = null;
     menu.classList.remove('hidden');
     return;
@@ -349,7 +381,7 @@ hud.onPick((id) => { targeting.id = id; });
 
 // The fight waits while keys are set.
 let waits = false, menuWas = false;
-const binder = new KeyBinder(keys, (id) => hotbar.nameOf(id), () => JOBS[Number(jobSelect.value)] ?? 'job’s', (open) => {
+const binder = new KeyBinder(keys, (id) => hotbar.nameOf(id), () => { const job = Number(jobSelect.value); return JOBS[job] ? jobName(job, JOBS[job]) : t('job’s'); }, (open) => {
   $('tb-keys').classList.toggle('on', open);
   hotbar.edit(open);
   if (open) { menuWas = !menu.classList.contains('hidden'); menu.classList.add('hidden'); } else menu.classList.toggle('hidden', !menuWas);
@@ -365,7 +397,7 @@ showKeys();
 
 async function useAction(button: Button): Promise<void> {
   if (learn.watching) return;
-  if (autopilot.checked) { hud.addLog('The autopilot is playing your seat: switch it off in the menu to press buttons.'); return; }
+  if (autopilot.checked) { hud.addLog(() => t('The autopilot is playing your seat: switch it off in the menu to press buttons.')); return; }
   const result = await sim?.useAction(button.id, targeting.id ?? 0);
   if (result) hud.addLog(result.includes(':') ? result : `You use ${result}.`);
 }
@@ -412,7 +444,6 @@ function loop(now: number): void {
     for (const { cast } of last.actors ?? []) if (cast) cast.bar = cast.total + (view.castExtra(cast.action) ?? 0) / 10;
     if (last.packets) { client.apply(last.packets, last.clock); packetLog.push(...last.packets); if (packetLog.length > 2000) packetLog.splice(0, packetLog.length - 2000); }
     for (const [actor, action] of last.acted ?? []) client.act(actor, action);
-    for (const [actor, path] of last.marks ?? []) client.mark({ actor, path });
     client.turn(last.clock);
     if (arenaHeld && last.scenario !== arenaHeld.from) arenaHeld = null;
     if (last.territory && last.origin && !arenaHeld) {
@@ -469,7 +500,6 @@ setInterval(() => {
     if (leftUnoffered(last?.scenario)) { last = null; break; }
     learn.hear(last);
     if (last?.packets) client.apply(last.packets, last.clock);
-    for (const [actor, path] of last?.marks ?? []) client.mark({ actor, path });
     left -= step;
   }
 }, 250);
@@ -477,7 +507,7 @@ void boot();
 
 // ---- Play together -------------------------------------------------------------------------
 const SEAT_ANSWER_MS = 2000;
-let mpStarting = false, mpInSession = false, mpWaited = '', mpSeated = '', mpWasRunning = false, mpAsked = 0, mpLeft = '';
+let mpStarting = false, mpInSession = false, mpWaited = '', mpSeated = '', mpWasRunning = false, mpAsked = 0, mpLeft: (() => string) | null = null, warmedPick = '';
 
 // A guest follows the host's choice, and the host may be a plugin or a development copy with fights
 // this version doesn't offer. The guest leaves rather than join one. True once it has.
@@ -486,7 +516,7 @@ function leftUnoffered(id: string | null | undefined): boolean {
   const s = sim.mpState();
   if (!s.inSession || s.isHost) return false;
   if (!mpLeft) {
-    mpLeft = hostPickNotOffered(id, true);
+    mpLeft = () => hostPickNotOffered(id, true);
     sim.mpLeave();
     client.reset();
     music.stop();
@@ -498,12 +528,12 @@ function leftUnoffered(id: string | null | undefined): boolean {
   return true;
 }
 function mpResult(error: string): void {
-  if (error) hud.addLog(`Multiplayer: ${error}`);
+  if (error) hud.addLog(() => t('Multiplayer: {what}', { what: simText(error) }));
   renderMp();
 }
 const lobby = new Lobby(new URLSearchParams(location.search), {
-  host: async (relay, name) => { mpLeft = ''; if (sim) mpResult(await sim.mpHost(relay, name)); },
-  join: async (relay, code, name) => { mpLeft = ''; if (sim) mpResult(await sim.mpJoin(relay, code, name)); },
+  host: async (relay, name) => { mpLeft = null; if (sim) mpResult(await sim.mpHost(relay, name)); },
+  join: async (relay, code, name) => { mpLeft = null; if (sim) mpResult(await sim.mpJoin(relay, code, name)); },
   leave: () => { sim?.mpLeave(); renderMp(); },
   take: (seat) => { roleSelect.value = String(seat); fillJobs(); mpClaim(); },
   standUp: () => { sim?.mpRelease(); renderMp(); },
@@ -517,10 +547,22 @@ function renderMp(): void {
   const s = sim.mpState(), fight = catalog.find((c) => c.id === (s.isHost ? scenarioSelect.value : s.scenario));
   const refused = s.inSession && !s.isHost && s.scenario && !fight;
   if (refused && s.started) leftUnoffered(s.scenario);
-  lobby.render(s, fight?.seats, mpLeft || (refused ? hostPickNotOffered(s.scenario!, false) : ''));
+  lobby.render(s, fight?.seats, mpLeft?.() || (s.missing ? hostPickMissing(s.missing) : refused ? hostPickNotOffered(s.scenario!, false) : simText(s.unplayable?.[scenarioSelect.value] ?? '')));
+  markUnplayable(s.unplayable);
+  if (s.inSession && s.isHost && !s.started && !s.checking && scenarioSelect.value && s.scenario !== scenarioSelect.value) sim.mpChoose(scenarioSelect.value);
+  // The host doesn't wait for a guest's arena and pictures, so they load as soon as the fight is picked. In a
+  // duty already, the guest keeps its arena until the next one starts.
+  if (s.inSession && !s.isHost && fight && fight.id !== warmedPick && has(fight.id)) {
+    view.warm(warmedPick = fight.id);
+    if (!last?.territory) {
+      arenaHeld = { from: last?.scenario };
+      void view.openArena(fight.id);
+    }
+  }
+  if (!s.inSession && mpInSession) { arenaHeld = null; warmedPick = ''; }
   // Why the last start failed stands until somebody moves.
   const seated = s.members.map((m) => m.role).join();
-  if (seated !== mpSeated && mpRefusal && status.textContent === mpRefusal) { status.textContent = 'Ready.'; mpRefusal = ''; }
+  if (seated !== mpSeated && refusal && telling === refusal) { tell(READY); refusal = null; }
   mpSeated = seated;
   // The seat above shows the one the host's list gives: a claim can be refused, and the host can move people.
   if (s.inSession && s.myRole && performance.now() - mpAsked > SEAT_ANSWER_MS && s.myRole !== ROLES[Number(roleSelect.value)]) {
@@ -532,19 +574,19 @@ function renderMp(): void {
   menu.classList.toggle('guest', s.inSession && !s.isHost);
   if (s.inSession && !mpInSession) $<HTMLDetailsElement>('mp-box').open = true;
   // Ended by the host or the relay: say so, and give the menu back.
-  if (!s.inSession && mpInSession && s.error) { hud.addLog(`Multiplayer: ${s.error}`); menu.classList.remove('hidden'); }
+  if (!s.inSession && mpInSession && s.error) { const why = s.error; hud.addLog(() => t('Multiplayer: {what}', { what: simText(why) })); menu.classList.remove('hidden'); }
   mpInSession = s.inSession;
   roleSelect.disabled = s.inSession;
-  roleSelect.title = s.inSession ? 'Take a seat under “Play together”' : '';
+  roleSelect.title = s.inSession ? t('Take a seat under “Play together”') : '';
   ($('start') as HTMLButtonElement).disabled = s.inSession && !s.isHost;
   showLearning();
   // A start the others or the relay turned down brings the menu back, with the reason in it.
-  if (mpStarting && s.waitingOn && s.waitingOn !== mpWaited) hud.addLog(`Waiting for ${s.waitingOn}…`);
+  if (mpStarting && s.waitingOn && s.waitingOn !== mpWaited) { const who = s.waitingOn; hud.addLog(() => t('Waiting for {who}…', { who })); }
   mpWaited = s.waitingOn ?? '';
   if (s.started || !s.inSession) mpStarting = false;
   else if (mpStarting && s.error && !s.waitingOn && !s.checking) { mpStarting = false; menu.classList.remove('hidden'); }
   const running = s.inSession && !s.isHost && !!last?.scenario && last.status === 'Running';
-  if (running && !mpWasRunning && last?.scenario && !has(last.scenario)) hud.addLog('Your browser doesn’t have all of this fight’s files. Get them with “Fights in this browser…” in the menu, then join again.');
+  if (running && !mpWasRunning && last?.scenario && !has(last.scenario)) hud.addLog(() => t('Your browser doesn’t have all of this fight’s files. Get them with “Fights in this browser…” in the menu, then join again.'));
   mpWasRunning = running;
 }
 setInterval(renderMp, 500);

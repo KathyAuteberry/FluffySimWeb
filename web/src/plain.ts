@@ -1,3 +1,5 @@
+import { t } from './i18n.ts';
+
 // The game's own words without what they are marked up with: tags, control characters, and private characters
 // only its font has. Where a tag stood for a word the extractor couldn't fill in, the sentence around the
 // hole says nothing and goes.
@@ -12,5 +14,5 @@ export function plain(text: string): string {
 
 export function timeLeft(seconds: number): string {
   const s = Math.ceil(seconds);
-  return s <= 0 ? '' : s < 60 ? `${s} s left` : `${Math.floor(s / 60)} min${s % 60 ? ` ${s % 60} s` : ''} left`;
+  return s <= 0 ? '' : s < 60 ? t('{s} s left', { s }) : s % 60 ? t('{m} min {s} s left', { m: Math.floor(s / 60), s: s % 60 }) : t('{m} min left', { m: s / 60 });
 }

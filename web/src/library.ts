@@ -1,6 +1,7 @@
 // What this browser can play, and the extraction that adds to it.
 import { OWN_FILES_ONLY } from './assets';
 import { UNREADABLE, type ExtractMessage, type ExtractRequest } from './extract-types';
+import { language, t } from './i18n';
 import { closeFolder, fromMemory, openFolder, type GameFolder } from './folder';
 import { bytes, essential, freed, itemsOf, look, seconds, type Kept, type Look, type Needs, type NeedsScenario } from './plan';
 import { ASSET_CACHE, EXTRACT_LOCK, RUN_LOCK, chosenFights, drop, dropEverything, finishedFights, getMeta, keptItems, needsList, setMeta, sweep } from './store';
@@ -37,7 +38,7 @@ export class Library {
 
   scenario(id: string): NeedsScenario | undefined { return this.needs.scenarios.find((s) => s.id === id); }
 
-  look(ids: readonly string[]): Look { return look(this.needs, this.kept, ids.map((id) => this.scenario(id)).filter((s) => !!s), this.now, this.chosen, this.finished); }
+  look(ids: readonly string[]): Look { return look(this.needs, this.kept, ids.map((id) => this.scenario(id)).filter((s) => !!s), this.now, this.chosen, this.finished, language()); }
 
   // Nothing is asked of a fight the list doesn't know: the page then shows what it has.
   ready(id: string): boolean { return !this.look([id]).make.length; }
@@ -48,9 +49,9 @@ export class Library {
 
   // Makes these items out of an opened folder. What is done stays done, however it ends.
   async extract(ids: readonly string[], items: readonly number[], from: GameFolder, progress: (done: number, left: number, waiting: boolean) => void): Promise<Outcome> {
-    if (this.running) return { ok: false, error: 'An extraction is already running.' };
+    if (this.running) return { ok: false, error: t('An extraction is already running.') };
     return await navigator.locks.request(EXTRACT_LOCK, { ifAvailable: true }, async (lock) => {
-      if (!lock) return { ok: false, error: 'Another tab of this page is extracting. Wait for it, or close it.' };
+      if (!lock) return { ok: false, error: t('Another tab of this page is extracting. Wait for it, or close it.') };
       await this.refresh();
       // Asks the browser not to throw the files away when the disk runs low.
       void navigator.storage?.persist?.();
@@ -91,17 +92,17 @@ export class Library {
   }
 
   private async outcome(end: Extract<ExtractMessage, { kind: 'done' }> | null, lost: string[], count: number): Promise<Outcome> {
-    if (!end) return { ok: false, error: 'Stopped. What was finished is kept; the rest can follow later.' };
-    if (end.full) return { ok: false, error: 'This browser has no room left for the files. What was finished is kept. Free some disk space or delete other fights, then go on.' };
-    if (/NotReadable|NotFoundError/.test(end.error)) { closeFolder(); return { ok: false, error: 'The game’s files changed or went away while they were read. Close the game’s updater and choose the folder again.' }; }
-    if (end.error.startsWith(UNREADABLE)) { console.error(end.error); closeFolder(); return { ok: false, error: 'The game files in that folder can’t be opened. If the game is still being installed or updated, wait for that and choose the folder again.' }; }
-    if (end.error) { console.error(end.error); return { ok: false, error: `The extraction stopped: ${end.error.split('\n')[0]}. What was finished is kept.` }; }
+    if (!end) return { ok: false, error: t('Stopped. What was finished is kept; the rest can follow later.') };
+    if (end.full) return { ok: false, error: t('This browser has no room left for the files. What was finished is kept. Free some disk space or delete other fights, then go on.') };
+    if (/NotReadable|NotFoundError/.test(end.error)) { closeFolder(); return { ok: false, error: t('The game’s files changed or went away while they were read. Close the game’s updater and choose the folder again.') }; }
+    if (end.error.startsWith(UNREADABLE)) { console.error(end.error); closeFolder(); return { ok: false, error: t('The game files in that folder can’t be opened. If the game is still being installed or updated, wait for that and choose the folder again.') }; }
+    if (end.error) { console.error(end.error); return { ok: false, error: t('The extraction stopped: {why}. What was finished is kept.', { why: end.error.split('\n')[0] }) }; }
     // A few sounds a newer game no longer has are no loss. Many mean a folder that isn't whole.
     if (end.failed.length || (lost.length > 5 && lost.length > count / 20)) {
       closeFolder();
       const kept = await keptItems();
       await drop(lost.map((id) => kept.get(id)!));
-      return { ok: false, error: `The game folder seems incomplete: ${end.failed.length + lost.length} things could not be made from it${end.failed.length ? `, such as ${end.failed.slice(0, 3).join(', ')}` : ''}.` };
+      return { ok: false, error: t(end.failed.length ? 'The game folder seems incomplete: {n} things could not be made from it, such as {some}.' : 'The game folder seems incomplete: {n} things could not be made from it.', { n: end.failed.length + lost.length, some: end.failed.slice(0, 3).join(', ') }) };
     }
     return { ok: true };
   }
@@ -140,4 +141,4 @@ export const gated = OWN_FILES_ONLY;
 export { ASSET_CACHE, essential, openFolder };
 
 export const inMB = (n: number): string => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(n / 1e6))} MB`);
-export const inTime = (s: number): string => (s < 50 ? `${Math.max(5, Math.ceil(s / 10) * 10)} seconds` : s < 90 ? '1 minute' : s < 5400 ? `${Math.round(s / 60)} minutes` : `${(s / 3600).toFixed(1)} hours`);
+export const inTime = (s: number): string => (s < 50 ? t('{n} seconds', { n: Math.max(5, Math.ceil(s / 10) * 10) }) : s < 90 ? t('1 minute') : s < 5400 ? t('{n} minutes', { n: Math.round(s / 60) }) : t('{n} hours', { n: (s / 3600).toFixed(1) }));

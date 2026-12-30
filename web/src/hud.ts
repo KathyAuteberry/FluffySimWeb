@@ -4,6 +4,9 @@ import { ROLES, ROLE_SHORT } from './roles';
 import { esc } from './escape';
 import { statusIconUrl, statusInfo } from './gamedata';
 import { timeLeft } from './plain';
+import { onLanguage, t } from './i18n';
+import { actionName, statusName } from './names';
+import { eventText } from './simtext';
 
 // DOM HUD: party list, the player's own statuses, event log. Boss casts show in the enemy list,
 // as in game.
@@ -26,7 +29,11 @@ export class Hud {
   private pointer: { x: number; y: number } | null = null;
   private tipShown = '';
 
+  // The lines as they came, to be said again in another language.
+  private readonly lines = new WeakMap<Element, string | (() => string)>();
+
   constructor() {
+    onLanguage(() => { for (const line of this.log.children) this.writeLine(line, this.lines.get(line) ?? ''); });
     for (const list of [this.party, this.self]) {
       list.addEventListener('pointermove', (e) => { this.pointer = { x: e.clientX, y: e.clientY }; });
       list.addEventListener('pointerleave', () => { this.pointer = null; });
@@ -42,8 +49,8 @@ export class Hud {
       if (this.tipShown) { this.tip.hidden = true; this.tipShown = ''; }
       return;
     }
-    const info = statusInfo(status.id), stacks = info && info.maxStacks > 0 && status.param > 0 ? `${status.param} ${status.param === 1 ? 'stack' : 'stacks'}` : '';
-    const parts = [info?.name || status.name || `Status ${status.id}`, info?.description ?? '', [stacks, timeLeft(status.remaining)].filter(Boolean).join(' · ')];
+    const info = statusInfo(status.id), stacks = info && info.maxStacks > 0 && status.param > 0 ? t(status.param === 1 ? '{n} stack' : '{n} stacks', { n: status.param }) : '';
+    const parts = [info?.name || statusName(status.id, status.name) || `Status ${status.id}`, info?.description ?? '', [stacks, timeLeft(status.remaining)].filter(Boolean).join(' · ')];
     const box = icon.getBoundingClientRect(), shown = [...parts, box.left, box.top].join('\n');
     if (shown === this.tipShown) return;
     this.tipShown = shown;
@@ -67,7 +74,7 @@ export class Hud {
     const talk = client?.talk?.text ?? '';
     if (this.talkEl.textContent !== talk) { this.talkEl.textContent = talk; this.talkEl.style.display = talk ? '' : 'none'; }
     const actors = snap.actors ?? [];
-    this.clock.textContent = snap.t !== undefined ? `${snap.status ?? ''} · t=${snap.t.toFixed(1)}s${snap.paused ? ' · paused' : ''}` : '';
+    this.clock.textContent = snap.t !== undefined ? `${t(snap.status ?? '')} · t=${snap.t.toFixed(1)}s${snap.paused ? ` · ${t('paused')}` : ''}` : '';
     this.renderParty(actors);
     const me = actors.find((a) => a.player);
     const selfHtml = me ? statusRow(me.statuses, true) : '';
@@ -77,18 +84,23 @@ export class Hud {
     const banner = snap.status === 'Succeeded' ? 'Cleared!' : snap.status === 'CompletedFailed' || snap.status === 'Frozen' ? 'Failed' : snap.status === 'RunningWithMistake' ? 'Mistake' : '';
     if (banner !== this.lastBanner) {
       this.lastBanner = banner;
-      this.banner.textContent = banner;
+      this.banner.textContent = t(banner);
       this.banner.className = banner ? `show ${snap.status}` : '';
     }
   }
 
   clearLog(): void { this.log.innerHTML = ''; }
 
-  addLog(line: string): void {
+  private writeLine(at: Element, line: string | (() => string)): void { at.textContent = typeof line === 'string' ? eventText(line) : line(); }
+
+  // FluffySim's line, or the page's own as something to ask in whichever language is on.
+  addLog(line: string | (() => string), bad = false): void {
     const div = document.createElement('div');
-    div.textContent = line;
-    if (line.includes('died') || line.startsWith('[ERROR]') || line.includes('failed')) div.className = 'bad';
-    else if (line.startsWith('[WARN]')) div.className = 'warn';
+    this.lines.set(div, line);
+    this.writeLine(div, line);
+    const said = typeof line === 'string' ? line : '';
+    if (bad || said.includes('died') || said.startsWith('[ERROR]') || said.includes('failed')) div.className = 'bad';
+    else if (said.startsWith('[WARN]')) div.className = 'warn';
     this.log.prepend(div);
     while (this.log.childElementCount > 60) this.log.lastElementChild!.remove();
   }
@@ -100,7 +112,7 @@ export class Hud {
       return `<div data-id="${a.id}" class="member ${a.id === this.target ? 'targeted' : ''} ${a.player ? 'me' : ''} ${a.hp === 0 ? 'dead' : ''} role-${roleClass(a.role!)}">
         <span class="role">${ROLE_SHORT[a.role!] ?? a.role}</span>
         <div class="bars"><div class="hp"><div style="width:${pct}%"></div></div>
-        ${a.cast ? `<div class="mini-cast"><div style="width:${(100 * a.cast.current) / Math.max(0.01, a.cast.bar ?? a.cast.total)}%"></div><span>${esc(a.cast.name)}</span></div>` : ''}</div>
+        ${a.cast ? `<div class="mini-cast"><div style="width:${(100 * a.cast.current) / Math.max(0.01, a.cast.bar ?? a.cast.total)}%"></div><span>${esc(actionName(a.cast.action, a.cast.name))}</span></div>` : ''}</div>
         <div class="statuses">${statusRow(a.statuses, false)}</div>
       </div>`;
     }).join('');
@@ -114,7 +126,7 @@ function statusRow(statuses: Status[], large: boolean): string {
     const info = statusInfo(s.id);
     const icon = statusIconUrl(s.id, s.param);
     const time = s.remaining > 0 ? (s.remaining >= 60 ? `${Math.ceil(s.remaining / 60)}m` : Math.ceil(s.remaining).toString()) : '';
-    return `<div class="status ${large ? 'large' : ''}" data-status="${s.id}:${s.source}" role="img" aria-label="${esc(info?.name || s.name || String(s.id))}">
+    return `<div class="status ${large ? 'large' : ''}" data-status="${s.id}:${s.source}" role="img" aria-label="${esc(info?.name || statusName(s.id, s.name) || String(s.id))}">
       ${icon ? `<img src="${icon}" onerror="this.replaceWith(Object.assign(document.createElement('b'),{textContent:${JSON.stringify(abbrev(s.name))}}))">` : `<b>${esc(abbrev(s.name))}</b>`}
       <span>${time}</span></div>`;
   }).join('');

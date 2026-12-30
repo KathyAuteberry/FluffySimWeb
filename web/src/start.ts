@@ -2,9 +2,11 @@
 // this browser holds what every fight shares, made from the visitor's own install, and asks for it until then.
 import { initAssets, OWN_FILES_ONLY } from './assets';
 import { registerAssetWorker } from './extract';
+import { language, languageMenu, live, onLanguage, t, translatePage } from './i18n';
 import { Library, type Trouble } from './library';
 import { Getter, fightMenus, openLibrary } from './library-ui';
 import { namedNotOffered, onMenu } from './offer';
+import { loadNames } from './names';
 import { params } from './resume';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -16,28 +18,33 @@ const TROUBLE: Record<Trouble, string> = {
 };
 
 async function start(): Promise<void> {
+  translatePage(document.body);
+  for (const id of ['language', 'need-language']) languageMenu($<HTMLSelectElement>(id));
+  let spoken = language();
+  onLanguage(() => { if (language() !== spoken) { spoken = language(); void loadNames(); } });
   if (OWN_FILES_ONLY) {
     const lib = await Library.open();
-    if (typeof lib === 'string') { show(TROUBLE[lib]); return; }
+    if (typeof lib === 'string') { show(() => t(TROUBLE[lib])); return; }
     if (lib.look([]).make.length) await first(lib);
     await initAssets(await registerAssetWorker());
   }
+  await loadNames();
   await import('./main');
 }
 
-function show(why: string): void {
+function show(why: () => string): void {
   document.body.classList.add('needs-files');
   $('need-files').hidden = false;
-  $('need-why').textContent = why;
+  live(() => { $('need-why').textContent = why(); });
 }
 
 // Until the chosen fight, and with it what all fights share, is here.
 function first(lib: Library): Promise<void> {
-  show(!lib.kept.size ? 'No game files have been read in this browser yet.'
+  const named = params.get('scenario'), missing = !!named && !lib.needs.scenarios.some((s) => s.id === named && onMenu(s, true, null));
+  const why = !lib.kept.size ? 'No game files have been read in this browser yet.'
     : ![...lib.kept.values()].some((k) => k.code !== lib.needs.code) ? 'The last extraction in this browser didn’t finish. It goes on where it stopped.'
-    : 'This page has been updated, and some of the files in this browser have to be made again. The rest stay.');
-  const named = params.get('scenario');
-  if (named && !lib.needs.scenarios.some((s) => s.id === named && onMenu(s, true, null))) $('need-why').textContent += ` ${namedNotOffered(named)}`;
+    : 'This page has been updated, and some of the files in this browser have to be made again. The rest stay.';
+  show(() => t(why) + (missing ? ` ${namedNotOffered(named!)}` : ''));
   $('need-intro').hidden = lib.kept.size > 0;
   $('need-pick').hidden = false;
   return new Promise((resolve) => {
@@ -52,7 +59,8 @@ function first(lib: Library): Promise<void> {
       params.set('autostart', '');
       done();
     });
-    fightMenus(lib, duty, fight, params.get('scenario'), () => getter.show());
+    const menus = fightMenus(lib, duty, fight, params.get('scenario'), () => getter.show());
+    onLanguage(() => { if ($('need-files').hidden) return; menus(); if (!lib.running) getter.retell(); });
     $('need-get').replaceWith(getter.box);
     $('need-more').addEventListener('click', () => void openLibrary(lib).then(() => { if (lib.look([]).make.length) getter.show(); else done(); }));
     getter.show();
