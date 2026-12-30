@@ -70,6 +70,9 @@ combine flags `TCCT`/`TCAT`, `Data`) reads `web/public/assets/vfx/**/<name>.json
 - Draw priority (`DwPr`) orders particles within one effect. Effects draw one after another, the one
   with the nearest particle last. By priority across effects, the Maelstrom's ring covered the
   Oracle's black ball; by distance alone, the black holes lost their blue eye.
+- Within one priority, decals go under the rest, then the file's `DwOT` decides. UNVERIFIED reading, from pictures: 0 (3,290 of
+  3,457 files) by emitter, then by the emitter's item list, then by birth; 1 the other way round; 2 farthest first. Tried and wrong:
+  by distance (white hourglass beams), by birth alone (the same), by the particle list (a tether's line over its dots).
 - A disc's width counts to both sides of its radius: radius 1 and width 1 span 0 to 2.
 - An item without an end creates particles until a step key ends it: the telegraph's arrows have
   their trails from that.
