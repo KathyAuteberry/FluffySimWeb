@@ -1,6 +1,8 @@
 // The player's keys: what each is for, saved in this browser. The hotbar's belong to the job, the rest
 // to every job. A key is written "Ctrl+Alt+Shift+KeyQ", by where it sits on the board (KeyboardEvent.code),
 // or "Mouse4" for a mouse button.
+import { t } from './i18n';
+
 const STORE = 'fsw.keys';
 
 export interface General { id: string; label: string; group: string; keys: string[] }
@@ -34,10 +36,10 @@ interface Saved { general: Bound; jobs: Record<string, Bound> }
 // Keys the page or the browser keeps for itself, and why.
 export function reserved(key: string): string | null {
   const base = key.split('+').at(-1)!;
-  if (base === 'Escape') return 'Esc always leaves: it closes this, lets a target go and opens the menu.';
-  if (key === 'F3') return 'F3 shows the frame rate.';
-  if (key.startsWith('Meta+') || /^(Ctrl|Alt)\+/.test(key) && base === 'Tab') return 'Your system keeps that one for itself.';
-  if (/^F(5|11|12)$/.test(base) || /^Ctrl\+(Shift\+)?Key[NTW]$/.test(key) || /^Ctrl\+(Shift\+)?Key[RLQ]$/.test(key) || key === 'Alt+F4') return 'Your browser keeps that one for itself.';
+  if (base === 'Escape') return t('Esc always leaves: it closes this, lets a target go and opens the menu.');
+  if (key === 'F3') return t('F3 shows the frame rate.');
+  if (key.startsWith('Meta+') || /^(Ctrl|Alt)\+/.test(key) && base === 'Tab') return t('Your system keeps that one for itself.');
+  if (/^F(5|11|12)$/.test(base) || /^Ctrl\+(Shift\+)?Key[NTW]$/.test(key) || /^Ctrl\+(Shift\+)?Key[RLQ]$/.test(key) || key === 'Alt+F4') return t('Your browser keeps that one for itself.');
   return null;
 }
 

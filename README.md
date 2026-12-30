@@ -76,6 +76,11 @@ movement type (also in the menu, remembered). Space pause, Enter restart, Esc me
   (never Release), optimized and with the wasm debugger off, which makes it about 7× faster.
 - `extract.sh [filter]` dumps the scenarios matching the filter (FRU Crystallize Time by default,
   `""` for all, about half an hour) and extracts what they use, game sheets included, into `web/public/assets`. The FRU arena alone is ~80 MB.
+- `texts.sh` plays the fights of the public version and collects everything FluffySim says in them.
+  `npm test` then lists what has no Japanese. Run it after FluffySim's texts have changed.
+
+The page speaks English and Japanese. Its own texts are in `web/src/ja.ts`, FluffySim's in `web/src/ja-sim.ts`,
+where `[Name]` stands for a name of the game's: those come from the visitor's files and are never written out.
 
 Paths: `FFXIV_SQPACK` overrides the game folder, `FLUFFYSIM_DIR` the FluffySim checkout.
 

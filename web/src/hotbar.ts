@@ -2,7 +2,10 @@ import type { Actor, Snapshot } from './types';
 import type { Keys } from './keys';
 import { actionIconUrl } from './gamedata';
 import { esc } from './escape';
+import { onLanguage, t } from './i18n';
+import { actionName } from './names';
 import { JOBS_OF_ROLE } from './roles';
+import { simText } from './simtext';
 import { ROW, arrange, move, readPlaces, type Places } from './slots';
 
 // A button the sim offers (SimHost.Hotbar): only what it acts on.
@@ -30,6 +33,7 @@ const AIM: Record<string, string> = {
   Enemy: 'Goes to the enemy you have targeted, or else to the nearest.',
 };
 
+const said = (b: Button): string => actionName(b.id, b.name);
 export const buttonKey = (b: Button): string => (b.kind === 'LimitBreak' ? 'bar.limit' : b.kind === 'Attack' ? 'bar.attack' : `bar.${b.id}`);
 
 interface Slot { button: Button; element: HTMLButtonElement; key: HTMLElement; time: HTMLElement; left: HTMLElement; charges: HTMLElement; shown: string }
@@ -53,6 +57,7 @@ export class Hotbar {
 
   constructor(private readonly element: HTMLElement, private readonly keys: Keys, private readonly use: (b: Button) => void) {
     keys.listen(() => this.label());
+    onLanguage(() => { this.label(); for (const s of this.slots) { const b = s.element.querySelector('.face > b'); if (b) b.textContent = face(s.button); } });
     // What sits above it moves up when it takes two rows.
     new ResizeObserver(() => document.documentElement.style.setProperty('--bar', `${element.offsetHeight}px`)).observe(element);
     // Not focused by a click: Space and Enter would press the button again.
@@ -79,7 +84,7 @@ export class Hotbar {
         element.tabIndex = -1;
         element.className = `slot kind-${button.kind}`;
         element.dataset.bind = buttonKey(button);
-        element.innerHTML = `<span class="face"><b>${esc(initials(button.name))}</b></span><i class="sweep"></i><span class="left"></span><span class="time"></span><span class="charges"></span><kbd></kbd>`;
+        element.innerHTML = `<span class="face"><b>${esc(face(button))}</b></span><i class="sweep"></i><span class="left"></span><span class="time"></span><span class="charges"></span><kbd></kbd>`;
         const icon = actionIconUrl(button.id);
         if (icon) {
           const img = new Image();
@@ -156,16 +161,16 @@ export class Hotbar {
     this.places[this.role] = move(this.slots.map((s) => buttonKey(s.button)), places, d.from, Number(d.over.dataset.place));
     localStorage.setItem(STORE, JSON.stringify(this.places));
     this.lay();
-    this.moved(other ? `“${d.slot.button.name}” and “${other.button.name}” have changed places. Their keys went with them.` : `“${d.slot.button.name}” has a new place. Its key went with it.`);
+    this.moved(other ? t('“{a}” and “{b}” have changed places. Their keys went with them.', { a: said(d.slot.button), b: said(other.button) }) : t('“{a}” has a new place. Its key went with it.', { a: said(d.slot.button) }));
   }
 
   private label(): void {
     for (const { button, element, key } of this.slots) {
       const bound = this.keys.keyOf(buttonKey(button));
       key.textContent = this.keys.label(bound, true);
-      const recast = button.recast > 0 ? `${button.recast} s cooldown${button.charges > 1 ? `, ${button.charges} charges` : ''}` : '';
-      element.title = [button.name + (bound ? ` (${this.keys.label(bound)})` : ''), WHAT[button.kind], AIM[button.target], [button.cast > 0 ? `${button.cast} s cast: stand still` : '', recast].filter(Boolean).join(' · ')].filter(Boolean).join('\n');
-      element.setAttribute('aria-label', button.name);
+      const recast = button.recast > 0 ? t(button.charges > 1 ? '{n} s cooldown, {charges} charges' : '{n} s cooldown', { n: button.recast, charges: button.charges }) : '';
+      element.title = [said(button) + (bound ? ` (${this.keys.label(bound)})` : ''), t(WHAT[button.kind] ?? ''), t(AIM[button.target] ?? ''), [button.cast > 0 ? t('{n} s cast: stand still', { n: button.cast }) : '', recast].filter(Boolean).join(' · ')].filter(Boolean).join('\n');
+      element.setAttribute('aria-label', said(button));
     }
   }
 
@@ -178,7 +183,7 @@ export class Hotbar {
   // Lights the buttons Learn Mode asks for.
   ask(asked: { bind: string }[]): void { for (const s of this.slots) s.element.classList.toggle('asked', asked.some((a) => a.bind === buttonKey(s.button))); }
 
-  nameOf(id: string): string | null { return this.slots.find((s) => buttonKey(s.button) === id)?.button.name ?? null; }
+  nameOf(id: string): string | null { const s = this.slots.find((x) => buttonKey(x.button) === id); return s ? said(s.button) : null; }
 
   // Whether the key was one of the bar's.
   pressKey(id: string): boolean {
@@ -216,7 +221,7 @@ export class Hotbar {
       slot.left.textContent = on > 0 && Number.isFinite(on) ? String(Math.ceil(on)) : '';
       slot.charges.textContent = button.charges > 1 ? String(Math.max(0, ready)) : '';
     }
-    const c = snap.casting, html = c ? `<div style="width:${((100 * c.current) / Math.max(0.01, c.total)).toFixed(1)}%"></div><span>${esc(c.name)}</span><em>${Math.max(0, c.total - c.current).toFixed(1)}</em>` : '';
+    const c = snap.casting, html = c ? `<div style="width:${((100 * c.current) / Math.max(0.01, c.total)).toFixed(1)}%"></div><span>${esc(simText(c.name))}</span><em>${Math.max(0, c.total - c.current).toFixed(1)}</em>` : '';
     if (html !== this.castShown) { this.cast.innerHTML = this.castShown = html; this.cast.hidden = !html; }
   }
 }
@@ -231,6 +236,7 @@ function lasting(b: Button, actors: Actor[], me: Actor | undefined): number {
 
 const count = (s: number): string => (s >= 100 ? `${Math.ceil(s / 60)}m` : String(Math.ceil(s)));
 
+const face = (b: Button): string => initials(b.kind === 'LimitBreak' ? b.name : said(b));
 function initials(name: string): string {
   const words = name.split(/[\s:]+/).filter((w) => !/^(of|the)$/i.test(w));
   return (words.length > 1 ? words.map((w) => w[0]).join('') : name.slice(0, 3)).slice(0, 3);

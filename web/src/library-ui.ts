@@ -3,7 +3,10 @@ import { esc } from './escape';
 import { OWN_FILES_ONLY } from './assets';
 import { canRemember, fromInput, fromMemory, openFolder, pickAndRemember, remembered, type GameFolder } from './folder';
 import { inMB, inTime, type Library } from './library';
+import { t } from './i18n';
+import { loadNames } from './names';
 import { onMenu } from './offer';
+import { dutyName, fightName } from './simtext';
 import { setMeta, getMeta } from './store';
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> = {}, ...children: (Node | string)[]): HTMLElementTagNameMap[K] => {
@@ -17,31 +20,30 @@ export class Getter {
   readonly box = el('div', { className: 'getter' });
   private readonly say = el('p', { className: 'estimate' });
   private readonly go = el('button', { type: 'button' });
-  private readonly again = el('button', { type: 'button', className: 'quiet', textContent: 'Choose another folder' });
-  private readonly keep = el('button', { type: 'button', className: 'quiet', textContent: 'Choose and remember the folder' });
-  private readonly stop = el('button', { type: 'button', textContent: 'Stop', hidden: true });
+  private readonly again = el('button', { type: 'button', className: 'quiet' });
+  private readonly keep = el('button', { type: 'button', className: 'quiet' });
+  private readonly stop = el('button', { type: 'button', hidden: true });
   private readonly bar = el('progress', { max: 1, value: 0, hidden: true });
   private readonly status = el('p', { className: 'outcome' });
+  private readonly note = el('p', { className: 'hint' });
   private readonly input = el('input', { type: 'file', hidden: true });
   private memory = false;
 
   constructor(private readonly lib: Library, private readonly verb: string, private readonly wanted: () => { ids: string[]; patched: boolean }, private readonly done: (replaced: boolean) => void) {
     this.input.webkitdirectory = true;
     this.status.setAttribute('role', 'status');
-    const note = el('p', { className: 'hint', textContent: canRemember()
-      ? '“Choose and remember” saves picking the folder again next time. The browser refuses it for folders under Program Files, ~/.local/share and macOS’s Library; the ordinary button works for all of them.'
-      : 'This browser can’t remember the folder, so it is asked for again on each visit that extracts something.' });
-    this.box.append(this.say, el('div', { className: 'buttons' }, this.go, this.keep, this.again, this.stop), this.input, this.bar, this.status, note);
+    this.box.append(this.say, el('div', { className: 'buttons' }, this.go, this.keep, this.again, this.stop), this.input, this.bar, this.status, this.note);
+    this.label();
     this.keep.hidden = !canRemember();
     this.go.addEventListener('click', () => {
       const ready = openFolder();
       if (ready) void this.run(ready);
-      else if (this.memory) { this.status.textContent = 'If the browser asks, let it read the folder.'; void fromMemory(true).then((f) => { if (f) void this.run(f); else { this.memory = false; this.show(); this.status.textContent = 'The remembered folder can’t be read any more. Please choose it again.'; } }); }
+      else if (this.memory) { this.status.textContent = t('If the browser asks, let it read the folder.'); void fromMemory(true).then((f) => { if (f) void this.run(f); else { this.memory = false; this.show(); this.status.textContent = t('The remembered folder can’t be read any more. Please choose it again.'); } }); }
       else this.input.click();
     });
     this.again.addEventListener('click', () => this.input.click());
     this.keep.addEventListener('click', () => void pickAndRemember().then((f) => {
-      if (f === 'refused') this.status.textContent = 'No folder was opened. If the browser refused it, use the ordinary button: it works for every folder.';
+      if (f === 'refused') this.status.textContent = t('No folder was opened. If the browser refused it, use the ordinary button: it works for every folder.');
       else this.opened(f);
     }));
     this.input.addEventListener('change', () => { if (this.input.files?.length) void fromInput(this.input.files).then((f) => { this.input.value = ''; this.opened(f); }); });
@@ -49,22 +51,34 @@ export class Getter {
     void remembered().then((r) => { this.memory = r; this.show(); });
   }
 
+  private label(): void {
+    this.again.textContent = t('Choose another folder');
+    this.keep.textContent = t('Choose and remember the folder');
+    this.stop.textContent = t('Stop');
+    this.note.textContent = t(canRemember()
+      ? '“Choose and remember” saves picking the folder again next time. The browser refuses it for folders under Program Files, ~/.local/share and macOS’s Library; the ordinary button works for all of them.'
+      : 'This browser can’t remember the folder, so it is asked for again on each visit that extracts something.');
+  }
+
+  // Says everything again in the page's language.
+  retell(): void { this.label(); this.status.textContent = ''; this.show(); }
+
   private opened(f: GameFolder | null): void {
-    if (f) void this.run(f); else this.status.textContent = 'There are no game files in that folder. Pick the “game” folder inside your FINAL FANTASY XIV folder.';
+    if (f) void this.run(f); else this.status.textContent = t('There are no game files in that folder. Pick the “game” folder inside your FINAL FANTASY XIV folder.');
   }
 
   private items(): number[] { const { ids, patched } = this.wanted(), l = this.lib.look(ids); return patched ? [...l.make, ...l.patched] : l.make; }
 
   show(): void {
     const items = this.items(), known = !!openFolder() || this.memory, busy = !!this.lib.running;
-    this.say.textContent = items.length ? `${inMB(this.lib.size(items))} to keep in this browser, about ${inTime(this.lib.time(items))}.` : 'Nothing to extract.';
-    this.go.textContent = known ? this.verb : `Choose the game folder, ${this.verb[0].toLowerCase()}${this.verb.slice(1)}`;
+    this.say.textContent = items.length ? t('{size} to keep in this browser, about {time}.', { size: inMB(this.lib.size(items)), time: inTime(this.lib.time(items)) }) : t('Nothing to extract.');
+    this.go.textContent = t(known ? this.verb : `Choose the game folder, ${this.verb[0].toLowerCase()}${this.verb.slice(1)}`);
     this.go.disabled = this.keep.disabled = this.again.disabled = !items.length;
     this.go.hidden = busy;
     this.keep.hidden = busy || !canRemember() || this.memory;
     this.again.hidden = busy || !known;
     this.stop.hidden = this.bar.hidden = !busy;
-    void this.lib.room().then((room) => { if (room !== null && items.length && room < this.lib.size(this.items()) * 1.05 && !this.lib.running) this.say.textContent += ` The browser has only ${inMB(room)} left.`; });
+    void this.lib.room().then((room) => { if (room !== null && items.length && room < this.lib.size(this.items()) * 1.05 && !this.lib.running) this.say.textContent += t(' The browser has only {size} left.', { size: inMB(room) }); });
   }
 
   private async run(from: GameFolder): Promise<void> {
@@ -72,19 +86,19 @@ export class Getter {
     this.lib.now = from.version || null;
     const { ids } = this.wanted(), items = this.items();
     if (!items.length) { this.show(); this.done(false); return; }
-    this.status.textContent = 'Starting the extractor…';
+    this.status.textContent = t('Starting the extractor…');
     this.bar.value = 0;
     const work = this.lib.extract(ids, items, from, (done, left, waiting) => {
       this.bar.value = done;
-      this.status.textContent = waiting ? 'Waiting until no fight is running in any tab of this page…' : `About ${inTime(left)} left. Keep this tab open and in front.`;
+      this.status.textContent = waiting ? t('Waiting until no fight is running in any tab of this page…') : t('About {time} left. Keep this tab open and in front.', { time: inTime(left) });
     });
     // extract() marks itself running once it holds its lock.
     const shown = setInterval(() => { if (this.lib.running) this.show(); }, 200);
     const end = await work;
     clearInterval(shown);
     this.show();
-    this.status.textContent = end.error ?? 'Done.';
-    if (end.ok) this.done(!!end.replaced);
+    this.status.textContent = end.error ?? t('Done.');
+    if (end.ok) { await loadNames(); this.done(!!end.replaced); }
   }
 }
 
@@ -102,23 +116,25 @@ function dialog(title: string, ...children: Node[]): { box: HTMLDialogElement; c
 export async function getFight(lib: Library, id: string): Promise<'ready' | 'reload' | 'no'> {
   await lib.refresh();
   const l = lib.look([id]), version = lib.now ?? lib.needs.game;
-  if (l.state === 'here' || (l.state === 'patched' && await getMeta<string>('declined') === version)) return 'ready';
+  const later = l.state === 'patched' ? 'declined' : l.state === 'names' ? 'declined-names' : null;
+  if (l.state === 'here' || (later && await getMeta<string>(later) === version)) return 'ready';
   return new Promise((resolve) => {
-    const text = l.state === 'patched' ? 'The game has been updated since this fight’s files were made. The old files still work, so you can start right away; new ones show what the update changed.'
+    const text = l.state === 'names' ? 'The names of attacks, debuffs and enemies in your language can be read from your game. Until then they are in English.'
+      : l.state === 'patched' ? 'The game has been updated since this fight’s files were made. The old files still work, so you can start right away; new ones show what the update changed.'
       : l.state === 'update' ? 'This page has been updated and this fight now needs files your browser doesn’t have yet. Only those are made.'
       : l.state === 'unfinished' ? 'The extraction of this fight wasn’t finished. It goes on where it stopped.'
       : 'This fight’s models, arena, effects and sounds aren’t in this browser yet. They are made from your own game, and nothing is uploaded.';
     const end = (r: 'ready' | 'reload' | 'no'): void => { lib.running?.cancel(); close(); resolve(r); };
-    const getter = new Getter(lib, l.state === 'patched' ? 'Update and start' : 'Extract and start', () => ({ ids: [id], patched: l.state === 'patched' }), (replaced) => end(replaced ? 'reload' : 'ready'));
-    const old = el('button', { type: 'button', textContent: 'Start with the old files', hidden: l.state !== 'patched' }), no = el('button', { type: 'button', className: 'quiet', textContent: 'Not now' });
-    old.addEventListener('click', () => { void setMeta('declined', version); end('ready'); });
+    const getter = new Getter(lib, l.state === 'patched' ? 'Update and start' : 'Extract and start', () => ({ ids: [id], patched: !!later }), (replaced) => end(replaced ? 'reload' : 'ready'));
+    const old = el('button', { type: 'button', textContent: t(l.state === 'names' ? 'Start with English names' : 'Start with the old files'), hidden: !later }), no = el('button', { type: 'button', className: 'quiet', textContent: t('Not now') });
+    old.addEventListener('click', () => { void setMeta(later!, version); end('ready'); });
     no.addEventListener('click', () => end('no'));
-    const { close } = dialog(lib.scenario(id)?.name ?? id, el('p', { textContent: text }), getter.box, el('div', { className: 'buttons' }, old, no));
+    const { close } = dialog(fightName(lib.scenario(id)?.name ?? id), el('p', { textContent: t(text) }), getter.box, el('div', { className: 'buttons' }, old, no));
     getter.show();
   });
 }
 
-const STATE = { here: 'here', patched: 'works, game updated since', update: 'needs an update', unfinished: 'unfinished', none: '' };
+const STATE = { here: 'here', names: 'here', patched: 'works, game updated since', update: 'needs an update', unfinished: 'unfinished', none: '' };
 
 // The list of all fights. Resolves when it is closed, telling whether files this page may already use were replaced.
 export async function openLibrary(lib: Library): Promise<boolean> {
@@ -126,7 +142,7 @@ export async function openLibrary(lib: Library): Promise<boolean> {
   const picked = new Set<string>();
   let replaced = false;
   const list = el('div', { className: 'fights' }), summary = el('p', { className: 'estimate' }), said = el('p', { className: 'outcome' });
-  const del = el('button', { type: 'button' }), wipe = el('button', { type: 'button', className: 'quiet', textContent: 'Delete everything' }), shut = el('button', { type: 'button', textContent: 'Close' });
+  const del = el('button', { type: 'button' }), wipe = el('button', { type: 'button', className: 'quiet', textContent: t('Delete everything') }), shut = el('button', { type: 'button', textContent: t('Close') });
   const getter = new Getter(lib, 'Extract the ticked fights', () => ({ ids: [...picked], patched: true }), (r) => { replaced ||= r; picked.clear(); draw(); });
   const fights = lib.needs.scenarios.filter((s) => onMenu(s, OWN_FILES_ONLY, null) || (!OWN_FILES_ONLY && lib.chosen.has(s.id)));
   const boxes = new Map<string, HTMLInputElement>(), states = new Map<string, HTMLElement>(), groups: [HTMLInputElement, string[]][] = [];
@@ -137,14 +153,14 @@ export async function openLibrary(lib: Library): Promise<boolean> {
     groups.push([tick, ids]);
     return el('label', {}, tick, el('b', { textContent: name }));
   };
-  list.append(group('Everything', fights.map((s) => s.id)));
+  list.append(group(t('Everything'), fights.map((s) => s.id)));
   for (const duty of new Set(fights.map((s) => s.duty))) {
-    const own = fights.filter((s) => s.duty === duty), part = el('details', { open: own.some((s) => lib.chosen.has(s.id)) }, el('summary', { textContent: duty }), group('The whole fight', own.map((s) => s.id)));
+    const own = fights.filter((s) => s.duty === duty), part = el('details', { open: own.some((s) => lib.chosen.has(s.id)) }, el('summary', { textContent: dutyName(duty) }), group(t('The whole fight'), own.map((s) => s.id)));
     for (const s of own) {
       const tick = el('input', { type: 'checkbox' }), state = el('span', { className: 'state' });
       tick.addEventListener('change', () => { if (tick.checked) picked.add(s.id); else picked.delete(s.id); update(); });
       boxes.set(s.id, tick); states.set(s.id, state);
-      part.append(el('label', {}, tick, el('span', { textContent: s.name }), state));
+      part.append(el('label', {}, tick, el('span', { textContent: fightName(s.name) }), state));
     }
     list.append(part);
   }
@@ -154,41 +170,44 @@ export async function openLibrary(lib: Library): Promise<boolean> {
     for (const [tick, ids] of groups) { const n = ids.filter((id) => picked.has(id)).length; tick.checked = n === ids.length; tick.indeterminate = n > 0 && n < ids.length; }
     const there = new Set([...picked].filter((id) => lib.chosen.has(id)));
     del.disabled = !there.size;
-    del.textContent = there.size ? `Delete ${there.size === 1 ? 'the ticked fight' : `${there.size} ticked fights`} (frees ${inMB(lib.frees(there))})` : 'Delete the ticked fights';
+    del.textContent = there.size ? t(there.size === 1 ? 'Delete the ticked fight (frees {size})' : 'Delete {n} ticked fights (frees {size})', { n: there.size, size: inMB(lib.frees(there)) }) : t('Delete the ticked fights');
     getter.show();
   };
   const draw = (): void => {
     for (const s of fights) {
       const l = lib.look([s.id]), all = inMB(lib.size(s.items));
-      states.get(s.id)!.textContent = l.state === 'none' ? (l.make.length < s.items.length ? `${inMB(lib.size(l.make))} more` : all) : `${STATE[l.state]} · ${all}`;
+      states.get(s.id)!.textContent = l.state === 'none' ? (l.make.length < s.items.length ? t('{size} more', { size: inMB(lib.size(l.make)) }) : all) : `${t(STATE[l.state])} · ${all}`;
       states.get(s.id)!.dataset.state = l.state;
     }
     const here = fights.filter((s) => lib.chosen.has(s.id)).length;
-    summary.textContent = `${here} ${here === 1 ? 'fight' : 'fights'} in this browser, ${inMB(lib.stored())}. Fights share files, so together they take less than their sizes add up to.`;
+    summary.textContent = t(here === 1 ? '{n} fight in this browser, {size}. Fights share files, so together they take less than their sizes add up to.' : '{n} fights in this browser, {size}. Fights share files, so together they take less than their sizes add up to.', { n: here, size: inMB(lib.stored()) });
     wipe.disabled = !lib.kept.size;
     update();
   };
 
   return new Promise((resolve) => {
-    const { close } = dialog('Fights in this browser', summary, list, getter.box, el('div', { className: 'buttons' }, del, wipe, shut), said);
-    const gone = (ok: boolean): void => { said.textContent = ok ? 'Deleted.' : 'Not deleted: a fight or an extraction is running in a tab of this page. Stop it first.'; if (ok) { replaced = true; picked.clear(); draw(); } };
+    const { close } = dialog(t('Fights in this browser'), summary, list, getter.box, el('div', { className: 'buttons' }, del, wipe, shut), said);
+    const gone = (ok: boolean): void => { said.textContent = t(ok ? 'Deleted.' : 'Not deleted: a fight or an extraction is running in a tab of this page. Stop it first.'); if (ok) { replaced = true; picked.clear(); draw(); } };
     del.addEventListener('click', () => void lib.remove(new Set([...picked].filter((id) => lib.chosen.has(id)))).then(gone));
     let sure = false;
-    wipe.addEventListener('click', () => { if (!sure) { sure = true; wipe.textContent = 'Really delete everything?'; return; } sure = false; wipe.textContent = 'Delete everything'; void lib.removeAll().then(gone); });
+    wipe.addEventListener('click', () => { if (!sure) { sure = true; wipe.textContent = t('Really delete everything?'); return; } sure = false; wipe.textContent = t('Delete everything'); void lib.removeAll().then(gone); });
     shut.addEventListener('click', () => { lib.running?.cancel(); close(); resolve(replaced); });
     draw();
   });
 }
 
 // The two menus of the first page: instance and mechanic.
-export function fightMenus(lib: Library, duty: HTMLSelectElement, fight: HTMLSelectElement, wanted: string | null, changed: () => void): void {
+export function fightMenus(lib: Library, duty: HTMLSelectElement, fight: HTMLSelectElement, wanted: string | null, changed: () => void): () => void {
   const fights = lib.needs.scenarios.filter((s) => onMenu(s, OWN_FILES_ONLY, wanted));
-  duty.innerHTML = [...new Set(fights.map((s) => s.duty))].map((d) => `<option>${esc(d)}</option>`).join('');
-  const fill = (): void => { fight.innerHTML = fights.filter((s) => s.duty === duty.value).map((s) => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join(''); };
+  const duties = (): void => { duty.innerHTML = [...new Set(fights.map((s) => s.duty))].map((d) => `<option value="${esc(d)}">${esc(dutyName(d))}</option>`).join(''); };
+  const fill = (): void => { fight.innerHTML = fights.filter((s) => s.duty === duty.value).map((s) => `<option value="${esc(s.id)}">${esc(fightName(s.name))}</option>`).join(''); };
+  duties();
   const first = fights.find((s) => s.id === wanted) ?? fights.find((s) => lib.chosen.has(s.id)) ?? fights.find((s) => s.name.includes('Crystallize Time'));
   if (first) duty.value = first.duty;
   fill();
   if (first) fight.value = first.id;
   duty.addEventListener('change', () => { fill(); changed(); });
   fight.addEventListener('change', changed);
+  // Says the menus again in the page's language, with the same fight chosen.
+  return () => { const [d, f] = [duty.value, fight.value]; duties(); duty.value = d; fill(); fight.value = f; };
 }

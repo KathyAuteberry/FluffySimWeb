@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import type { Actor, Packet } from './types';
 import { ROLES } from './roles';
 
@@ -129,8 +130,8 @@ export class PacketClient {
           this.turnArena(clock);
           break;
         case 'weather': if (this.weather.id !== p.WeatherId) this.weather = { id: p.WeatherId as number, since: clock }; break;
-        case 'battleTalk': this.talk = { text: `Battle talk #${p.TextId}`, until: clock + (p.DurationMs as number) / 1000 }; break;
-        case 'npcYell': this.talk = { text: `Yell #${p.YellId}`, until: clock + 4 }; break;
+        case 'battleTalk': this.talk = { text: t('Battle talk #{n}', { n: p.TextId as number }), until: clock + (p.DurationMs as number) / 1000 }; break;
+        case 'npcYell': this.talk = { text: t('Yell #{n}', { n: p.YellId as number }), until: clock + 4 }; break;
       }
     }
     for (const p of packets) if (p.k === 'setPos' || p.k === 'npc') this.turns.placed.add(p.Actor as number);

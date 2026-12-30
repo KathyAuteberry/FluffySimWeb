@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import type { ChatNews, SendResult } from './chat';
 import { PacketClient } from './client';
 import { omenPath } from './effects';
@@ -40,7 +41,7 @@ export abstract class Sim {
   // The sim runs in a worker, off the drawing thread. ?simpage runs it in the page, where a call
   // answers at once: for tools that step a clock of their own, and for browsers whose worker fails.
   static async load(progress: (text: string) => void): Promise<Sim> {
-    progress('Loading .NET runtime…');
+    progress(t('Loading .NET runtime…'));
     if (!new URLSearchParams(location.search).has('simpage')) {
       let worker: WorkerSim | undefined;
       try { return await Sim.boot(worker = new WorkerSim(), progress); } catch (err) {
@@ -57,9 +58,9 @@ export abstract class Sim {
       const response = await fetch(`${import.meta.env.BASE_URL}assets/sheets/${name}.csv`);
       if (!response.ok) throw new Error(`Sheet ${name}.csv missing (${response.status}); run tools/extract.sh`);
       await sim.call('AddSheet', name, await response.text());
-      progress(`Loading game data… ${++done}/${SHEETS.length}`);
+      progress(t('Loading game data… {n}/{all}', { n: ++done, all: SHEETS.length }));
     }));
-    progress('Booting simulator…');
+    progress(t('Booting simulator…'));
     await sim.call('Boot');
     await sim.call('SetVerbose', new URLSearchParams(location.search).has('verbose'));
     return sim;

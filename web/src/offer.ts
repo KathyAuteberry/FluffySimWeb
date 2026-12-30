@@ -1,3 +1,6 @@
+import { t } from './i18n.ts';
+import { dutyName } from './simtext.ts';
+
 // What a built copy offers. Development keeps every fight. ship.mjs reads this too.
 
 // FluffySim Native scenarios of these duties; a later version adds names here.
@@ -11,9 +14,7 @@ export const inPublicVersion = (f: Offerable): boolean => f.native && PUBLIC_DUT
 // The fights of a menu. In development a link may also name a scenario FluffySim has since remade.
 export const onMenu = (f: Offerable, built: boolean, named: string | null): boolean => (built ? inPublicVersion(f) : f.native || f.id === named);
 
-const duties = PUBLIC_DUTIES.join(' and ');
-
-export const namedNotOffered = (id: string): string => `This version of the page doesn’t have “${id}”. It has ${duties}.`;
+export const namedNotOffered = (id: string): string => t('This version of the page doesn’t have “{fight}”. It has {duties}.', { fight: id, duties: PUBLIC_DUTIES.map(dutyName).join(t(' and ')) });
 export const hostPickNotOffered = (id: string, left: boolean): string => left
-  ? `You left the session: the host started “${id}”, which this version of the page doesn’t have. Join again once they pick a ${PUBLIC_DUTIES.join(' or ')} mechanic.`
-  : `The host picked “${id}”, which this version of the page doesn’t have. Ask them for a ${PUBLIC_DUTIES.join(' or ')} mechanic, or you will leave the session when it starts.`;
+  ? t('You left the session: the host started “{fight}”, which this version of the page doesn’t have. Join again once they pick a {duties} mechanic.', { fight: id, duties: PUBLIC_DUTIES.map(dutyName).join(t(' or ')) })
+  : t('The host picked “{fight}”, which this version of the page doesn’t have. Ask them for a {duties} mechanic, or you will leave the session when it starts.', { fight: id, duties: PUBLIC_DUTIES.map(dutyName).join(t(' or ')) });

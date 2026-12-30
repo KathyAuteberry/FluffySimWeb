@@ -1,6 +1,8 @@
 // Client-side reads of the same sheets the sim uses, for what only the HUD needs (status icons,
 // descriptions). Icons come from public/assets/icons when tools/extract has produced them.
 import { assetUrl } from './assets';
+import { language } from './i18n';
+import { statusAbout, statusName } from './names';
 import { clean, plain } from './plain';
 
 interface StatusInfo { name: string; description: string; icon: number; visible: boolean; maxStacks: number; }
@@ -56,7 +58,11 @@ async function loadActions(): Promise<void> {
 
 export function actionIconUrl(id: number): string | null { return actions[id] ? iconUrl(actions[id]) : null; }
 
-export function statusInfo(id: number): StatusInfo | undefined { return statuses.get(id); }
+export function statusInfo(id: number): StatusInfo | undefined {
+  const info = statuses.get(id);
+  if (!info || language() === 'en') return info;
+  return { ...info, name: statusName(id, info.name), description: clean(statusAbout(id) ?? '') || info.description };
+}
 
 export function iconUrl(icon: number): string | null {
   if (!iconsAvailable || icon <= 0) return null;

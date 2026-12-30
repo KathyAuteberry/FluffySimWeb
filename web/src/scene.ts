@@ -1,3 +1,5 @@
+import { t } from './i18n';
+import { npcName } from './names';
 import * as THREE from 'three';
 import type { Actor, Snapshot, Waymark } from './types';
 import { buildOmen, disposeGroup, shapeForAction, shapeForVfx } from './omen';
@@ -1045,7 +1047,7 @@ export class SceneView {
       view.label.style.transform = `translate(-50%, -100%) translate(${((v.x + 1) / 2) * w}px, ${((1 - v.y) / 2) * h}px)`;
       // Only for a marker without an effect to show.
       const lockons = [...client?.lockons ?? []].filter(([key, l]) => l.actor === a.id && l.id !== undefined && !this.effects.has(key));
-      const text = (isParty ? (a.role ? shortRole(a.role) : 'You') : (a.displayName || a.name)) + lockons.map(([, l]) => ` ◎${l.id}`).join('');
+      const text = (isParty ? (a.role ? shortRole(a.role) : t('You')) : npcName(a.displayName || a.name)) + lockons.map(([, l]) => ` ◎${l.id}`).join('');
       let sign = -1;
       for (const [s, target] of client?.signs ?? []) if (target === a.id) sign = s;
       const key = `${text}|${sign}`;
