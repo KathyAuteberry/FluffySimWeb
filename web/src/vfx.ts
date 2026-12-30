@@ -686,9 +686,10 @@ interface Particle {
 interface Drawn extends Seen { particle: Particle; effect: Effect }
 // Effects draw after characters, floor markers and the target ring.
 const EFFECT_ORDER = 6;
-const STRIPS = [Kind.Polyline, Kind.Laser, Kind.Line];
+const STRIPS = [Kind.Polyline, Kind.Laser];
 // Not shapes of their own: they recolour or hide the character, weapon or floor the effect is on.
-const UNDRAWN: number[] = [Kind.ModelSkin, Kind.Dissolve];
+// UNVERIFIED: a line's count (LnCT) is 0 in all 150 of them, and the recording shows none where Banish III has one 12 m long.
+const UNDRAWN: number[] = [Kind.ModelSkin, Kind.Dissolve, Kind.Line];
 // Glows add up the same in any order, and so do screens.
 function commutes(a: number, b: number): boolean { return a === b && (a === DrawMode.Add || a === DrawMode.Screen); }
 
@@ -1253,7 +1254,7 @@ export class Effect {
       case Kind.Windmill: return new THREE.Mesh(windmill, material);
       case Kind.Disc: return new THREE.Mesh(def.disc ? discGeometry(def.disc) : wholeDisk, material);
       case Kind.DecalRing: return new THREE.Mesh(def.ring ? ringGeometry(def.ring.width?.value(0) ?? 0.5, def.ring.fan) : wholeDisk, material);
-      case Kind.Polyline: case Kind.Laser: case Kind.Line: return new THREE.Mesh(strip(), material);
+      case Kind.Polyline: case Kind.Laser: return new THREE.Mesh(strip(), material);
       // A quad stands upright until rotated: a waymark's letter floats upright, turning about Y.
       default: return new THREE.Mesh(quad, material);
     }
@@ -1291,7 +1292,7 @@ export class Effect {
     // Whatever the blend mode, nothing shows at zero opacity.
     o.visible = pt.material.opacity > 0;
     if (!o.visible && !pt.sprites) return;
-    if (def.kind === Kind.Polyline || def.kind === Kind.Laser || def.kind === Kind.Line) {
+    if (def.kind === Kind.Polyline || def.kind === Kind.Laser) {
       this.drawStrip(pt, f, camera, ownerPos);
       return;
     }
@@ -1430,7 +1431,7 @@ export class Effect {
 
   // Tethers, beams and lines: a camera-facing ribbon.
   private drawStrip(pt: Particle, f: number, camera: THREE.Camera, ownerPos: THREE.Vector3): void {
-    const { emitter: { binder }, def: { strip: d, kind } } = pt;
+    const { emitter: { binder }, def: { strip: d } } = pt;
     if (!d) return;
     const start = v4, goal = v5;
     if (d.tether) {
@@ -1452,7 +1453,7 @@ export class Effect {
     const long = path ? Math.min(d.length?.value(f) ?? Infinity, path.slice(1).reduce((sum, p, i) => sum + p.distanceTo(path[i]), 0)) : 0;
     if (path && long < 1e-3) { pt.object.visible = false; return; }
     pt.object.visible = true;
-    const width = kind === Kind.Line ? LINE_WIDTH : (d.width?.value(f) ?? 1);
+    const width = d.width?.value(f) ?? 1;
     const shares = d.shares.map((c) => c?.value(f) ?? 1);
     const mesh = pt.object as THREE.Mesh;
     const pos = mesh.geometry.getAttribute('position') as THREE.BufferAttribute, color = mesh.geometry.getAttribute('color') as THREE.BufferAttribute;
@@ -1486,7 +1487,6 @@ export class Effect {
   }
 }
 
-const LINE_WIDTH = 0.02; // The game draws lines a pixel wide.
 const STRIP_ROWS = 17;
 const STRIP_COLORS = Array.from({ length: 6 }, () => new THREE.Vector4());
 
