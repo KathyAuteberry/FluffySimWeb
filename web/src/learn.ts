@@ -29,6 +29,8 @@ const secs = (s: number): string => Math.max(0, s).toFixed(1);
 // How long a grade stays up, how long before a debuff goes off its row asks for attention, and how long
 // after it the row stays; and how many rows show.
 const GRADE_SECONDS = 2, SOON = 5, DONE = 4, ROWS = 5;
+// A row given longer ago than this is no news: the page was hidden meanwhile.
+const JUST_GIVEN = 2;
 
 // Learn Mode's interface. Every order, text, note, pause and grade is the sim's own (SimHost.Learn.cs).
 export class Learn {
@@ -40,6 +42,8 @@ export class Learn {
   private timeline: { time: number; name: string }[] = [];
   private sheet: LearnSheet | null = null;
   private celebrated = false;
+  // The debuff list as drawn: its rows, where they stand (from its lower edge, which stays put), and which are no news.
+  private readonly list = { rows: new Map<string, HTMLElement>(), tops: new Map<string, number>(), height: 0, order: '', known: new Set<string>(), since: 0, drawn: Infinity };
   // A bot plays the seat, to show how it goes.
   watching = false;
 
@@ -192,20 +196,70 @@ export class Learn {
 
   // What the player's debuffs mean, soonest first, as the sim's sheet has it.
   private drawSheet(learn: LearnState, now: number): void {
-    const part = this.parts.sheet, sheet = this.sheet;
-    const rows = (sheet?.rows ?? []).filter((r) => r.given <= now && r.resolves > now - DONE).sort((a, b) => a.resolves - b.resolves);
-    if (!sheet || !rows.length || learn.report || learn.paused) { this.put(part, ''); return; }
+    const part = this.parts.sheet, sheet = this.sheet, list = this.list;
+    // Another run: what is there as it starts is nothing new.
+    if (now < list.drawn) { list.known.clear(); list.since = now; }
+    list.drawn = now;
+    const rows = (sheet?.rows ?? []).map((r, i) => ({ ...r, key: `${i}|${r.given}|${r.status}` }))
+      .filter((r) => r.given <= now && r.resolves > now - DONE).sort((a, b) => a.resolves - b.resolves);
+    if (!sheet || !rows.length || learn.report || learn.paused) {
+      // A pause takes the list away just after a row came: what lights it up waits for the list to be back.
+      if (learn.paused && !part.hidden) for (const a of part.getAnimations({ subtree: true })) a.pause();
+      part.hidden = true;
+      if (!rows.length) { list.order = ''; list.height = 0; list.tops.clear(); }
+      return;
+    }
     // The last column says what to do about it, so that comes large; the others say what it is about.
-    const last = sheet.columns.length - 1, more = rows.length - ROWS;
-    this.put(part, `<ol>${rows.slice(0, ROWS).map((r) => {
+    const last = sheet.columns.length - 1, more = rows.length - ROWS, shown = rows.slice(0, ROWS);
+    if (!part.firstChild) part.innerHTML = '<ol></ol><p></p>';
+    const ol = part.firstElementChild as HTMLElement, rest = part.lastElementChild as HTMLElement;
+    const order = shown.map((r) => r.key).join();
+    // Where the rows stood, also before a pause took the list away.
+    const moves = order !== list.order;
+    if (moves && !part.hidden) this.measure(part);
+    if (part.hidden) for (const a of part.getAnimations({ subtree: true })) a.play();
+    part.hidden = false;
+    shown.forEach((r, i) => {
+      let li = list.rows.get(r.key);
+      if (!li) list.rows.set(r.key, li = document.createElement('li'));
       const url = r.status ? statusIconUrl(r.status, 0) : null;
-      return `<li>${url ? `<img src="${url}" alt="">` : '<i></i>'}<div><b>${esc(r.cells[last] ?? '')}</b><small>${r.cells.slice(0, last).map((c, i) => (c ? `<span title="${esc(sheet.columns[i] ?? '')}">${esc(c)}</span>` : '')).filter(Boolean).join(' · ')}</small></div><time></time></li>`;
-    }).join('')}</ol>${more > 0 ? `<p>${more} more later</p>` : ''}`);
-    part.querySelectorAll<HTMLElement>('li').forEach((li, i) => {
-      const left = rows[i].resolves - now;
+      this.put(li, `${url ? `<img src="${url}" alt="">` : '<i></i>'}<div><b>${esc(r.cells[last] ?? '')}</b><small>${r.cells.slice(0, last).map((c, n) => (c ? `<span title="${esc(sheet.columns[n] ?? '')}">${esc(c)}</span>` : '')).filter(Boolean).join(' · ')}</small></div><time></time>`);
+      const left = r.resolves - now;
       li.className = left < 0 ? 'done' : left <= SOON ? 'soon' : left > 17 ? 'far' : '';
       li.lastElementChild!.textContent = left < 0 ? 'done' : `${secs(left)} s`;
+      if (ol.children[i] !== li) ol.insertBefore(li, ol.children[i] ?? null);
     });
+    rest.hidden = more <= 0;
+    rest.textContent = more > 0 ? `${more} more later` : '';
+    if (moves) {
+      const here = new Set(shown.map((r) => r.key));
+      for (const [key, li] of list.rows) if (!here.has(key)) { li.remove(); list.rows.delete(key); this.written.delete(li); }
+      const before = new Map(list.tops), height = list.height;
+      this.measure(part);
+      this.settle(part, before, height, new Set(shown.filter((r) => !list.known.has(r.key) && r.given > list.since && r.given > now - JUST_GIVEN).map((r) => r.key)));
+      list.order = order;
+    }
+    for (const r of rows) list.known.add(r.key);
+  }
+
+  private measure(part: HTMLElement): void {
+    this.list.tops.clear();
+    for (const [key, li] of this.list.rows) if (li.isConnected) this.list.tops.set(key, li.offsetTop - part.offsetHeight);
+    this.list.height = part.offsetHeight;
+  }
+
+  // A row that has just come lights up and falls into its place; the others make room for it.
+  private settle(part: HTMLElement, before: Map<string, number>, height: number, fresh: Set<string>): void {
+    const still = matchMedia('(prefers-reduced-motion: reduce)').matches, glide = { duration: 280, easing: 'cubic-bezier(.2, .8, .3, 1)' };
+    const grown = part.offsetHeight - height;
+    if (!still && height && grown > 0) part.animate([{ clipPath: `inset(${grown}px 0 0 0 round 12px)` }, { clipPath: 'inset(0 0 0 0 round 12px)' }], glide);
+    for (const [key, li] of this.list.rows) {
+      if (fresh.has(key)) li.animate([{ backgroundColor: '#ffd140b0' }, { backgroundColor: '#ffd140b0', offset: 0.3 }, {}], { duration: 1200 });
+      if (still) continue;
+      const from = before.get(key), by = from === undefined ? 0 : from - this.list.tops.get(key)!;
+      if (fresh.has(key)) li.animate([{ transform: 'translateY(-22px) scale(1.06)', opacity: 0 }, { transform: 'none' }], glide);
+      else if (by) li.animate([{ transform: `translateY(${by}px)` }, { transform: 'none' }], glide);
+    }
   }
 
   private drawStop(learn: LearnState, mine: Status[]): void {
