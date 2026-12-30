@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { canJoin, farFirst, ParticleBatch, fitsBatch, type Seen } from './batch';
+import { canJoin, inOrder, ParticleBatch, fitsBatch, type Seen } from './batch';
 
 // The game's AVFX effects, from the chunk trees tools/Extract writes (assets/vfx/**.json).
 // A scheduler starts timelines; a timeline runs emitters over a frame window; an emitter spawns
@@ -424,6 +424,9 @@ class EffectDef {
   // rings count fiftieths of the radius, a waymark is drawn at 0.8.
   readonly revised: THREE.Matrix4;
   readonly softRange: number;
+  // Among particles of one priority that don't lie on the floor, UNVERIFIED: 0 in the order of the file's emitters and
+  // their items, then by birth (3,290 of 3,457 files), 1 the other way round, 2 farthest first.
+  readonly drawOrder: number;
   readonly tint: THREE.Color;
 
   constructor(tree: Tree, private readonly base: string, readonly omen = false) {
@@ -432,6 +435,7 @@ class EffectDef {
       new THREE.Vector3(num(root, 'RvPx'), num(root, 'RvPy'), num(root, 'RvPz')), new THREE.Quaternion(),
       new THREE.Vector3(num(root, 'RvSx', 1), num(root, 'RvSy', 1), num(root, 'RvSz', 1)));
     this.tint = new THREE.Color(num(root, 'RvR', 1), num(root, 'RvG', 1), num(root, 'RvB', 1));
+    this.drawOrder = num(root, 'DwOT');
     this.softRange = Math.max(0.01, num(root, 'SPFR', 1));
     const schd = all<Tree>(root, 'Schd')[0];
     this.starts = groups(all<Tree>(schd, 'Item'), 'bEna')
@@ -670,6 +674,7 @@ interface Particle {
   loose: boolean; // Let go of the loop inside its life (holds).
   origin: THREE.Vector3;
   onPoint: boolean;
+  listed: number; // The place of its emitter in the file, then of its item there.
   emitter: EmitterRun;
   object: THREE.Object3D;
   material: THREE.MeshBasicMaterial;
@@ -856,7 +861,7 @@ export class Effect {
   private stopped = false;
   private stoppedAt = 0;
 
-  constructor(private readonly def: EffectDef, private readonly anchor: Anchor) {
+  constructor(readonly def: EffectDef, private readonly anchor: Anchor) {
     this.tracks = def.starts.flatMap((s) => (def.timelines[s.timeline] ? [{ id: s.id, start: s.start, timeline: def.timelines[s.timeline], begun: new Set<string>() }] : []));
   }
 
@@ -1180,7 +1185,7 @@ export class Effect {
       withSprites(material, def.simple.cells);
       group.add(spriteMesh);
     }
-    this.particles.push({ def, flips, flip: def.flips?.random ? Math.floor(Math.random() * def.flips.list.length) : 0, age: 0, life, pace: stretched ? def.life / given : 1, loose: !holds(def, life), origin, onPoint: point !== undefined, emitter: run, object, material, masks, sprites: def.simple ? [] : undefined, spriteMesh, nextSprite: 0, released: 0, scaled: item.scaled, turned: item.turned, injected: injected(item, nth, run.def.order), placed: item.placed, soft, distort, joined: false, spread: { pos: def.pos.spread(), rot: def.rot.spread(), scl: def.scl.spread(), uv: def.uvSets.map((u) => ({ scale: u.scale.spread(), scroll: u.scroll.spread(), turn: u.turn?.() ?? 0 })) }, middle: new THREE.Vector3(), reach: 0, seen: null });
+    this.particles.push({ def, flips, flip: def.flips?.random ? Math.floor(Math.random() * def.flips.list.length) : 0, age: 0, life, pace: stretched ? def.life / given : 1, loose: !holds(def, life), origin, onPoint: point !== undefined, listed: this.def.emitters.indexOf(run.def) * 256 + run.def.particles.indexOf(item), emitter: run, object, material, masks, sprites: def.simple ? [] : undefined, spriteMesh, nextSprite: 0, released: 0, scaled: item.scaled, turned: item.turned, injected: injected(item, nth, run.def.order), placed: item.placed, soft, distort, joined: false, spread: { pos: def.pos.spread(), rot: def.rot.spread(), scl: def.scl.spread(), uv: def.uvSets.map((u) => ({ scale: u.scale.spread(), scroll: u.scroll.spread(), turn: u.turn?.() ?? 0 })) }, middle: new THREE.Vector3(), reach: 0, seen: null });
   }
 
   // A particle's mesh and shader.
@@ -1247,7 +1252,7 @@ export class Effect {
         pt.reach = g.boundingSphere!.radius * Math.max(Math.abs(o.scale.x), Math.abs(o.scale.y), Math.abs(o.scale.z));
       }
       if (!pt.emitter.lens) v1.applyMatrix4(view);
-      const seen = pt.seen ??= { order: pt.def.priority, depth: 0, x: 0, y: 0, reach: 0, mode: pt.def.drawMode, batch: -1, particle: pt, effect: this };
+      const seen = pt.seen ??= { order: pt.def.priority, depth: 0, x: 0, y: 0, reach: 0, mode: pt.def.drawMode, batch: -1, made: 0, above: GROUND.includes(pt.def.kind) ? 0 : 1, particle: pt, effect: this };
       const depth = seen.depth = -v1.z, near = depth - pt.reach;
       seen.batch = -1;
       seen.x = v1.x / depth; seen.y = v1.y / depth;
@@ -1969,7 +1974,8 @@ export class VfxSystem {
     const nearest = new Map<Effect, number>();
     for (const d of drawn) nearest.set(d.effect, Math.min(nearest.get(d.effect) ?? Infinity, d.depth));
     const rank = new Map([...nearest].sort((a, b) => b[1] - a[1]).map(([e], i) => [e, i]));
-    drawn.sort((a, b) => rank.get(a.effect)! - rank.get(b.effect)! || farFirst(a, b));
+    drawn.forEach((d, i) => { d.made = d.particle.listed * 65536 + i; });
+    drawn.sort((a, b) => rank.get(a.effect)! - rank.get(b.effect)! || inOrder(a, b, a.effect.def.drawOrder));
     const groups: { first: number; members: Drawn[] }[] = [], open = new Map<ParticleDef, number>();
     drawn.forEach((d, i) => {
       const pt = d.particle;
