@@ -6,6 +6,7 @@ import { inMB, inTime, type Library } from './library';
 import { t } from './i18n';
 import { loadNames } from './names';
 import { onMenu } from './offer';
+import { HOW_TO_PASTE, PLACES, SYSTEM_NAMES, systemOf, type System } from './places';
 import { dutyName, fightName } from './simtext';
 import { setMeta, getMeta } from './store';
 
@@ -14,6 +15,23 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLEl
   e.append(...children);
   return e;
 };
+
+// Where the game usually is, the visitor's own system first.
+function places(): Node[] {
+  const own = systemOf((navigator as { userAgentData?: { platform: string } }).userAgentData?.platform || navigator.platform), body = el('div');
+  const tell = (system: System): void => {
+    body.replaceChildren(...PLACES[system].map(({ name, path }) => {
+      const at = el('code', { textContent: path }), copy = el('button', { type: 'button', textContent: t('Copy') });
+      copy.addEventListener('click', () => void navigator.clipboard.writeText(path).then(() => { copy.textContent = t('Copied'); }, () => { getSelection()?.selectAllChildren(at); }));
+      return el('div', { className: 'place' }, el('b', { textContent: t(name) }), at, copy);
+    }), el('p', { textContent: t(HOW_TO_PASTE[system]) }),
+    el('p', { textContent: t('Not there? In Steam, right-click the game and choose Manage, then Browse local files. In XIVLauncher and XIV on Mac, the settings show the game’s path.') }));
+  };
+  const choose = el('select', { ariaLabel: t('Your system') }, ...[own, ...(Object.keys(PLACES) as System[]).filter((s) => s !== own)].map((s) => el('option', { value: s, textContent: SYSTEM_NAMES[s] })));
+  choose.addEventListener('change', () => tell(choose.value as System));
+  tell(own);
+  return [choose, body];
+}
 
 // Estimate, folder buttons, progress and outcome for whatever `wanted` names at the moment.
 export class Getter {
@@ -26,15 +44,17 @@ export class Getter {
   private readonly bar = el('progress', { max: 1, value: 0, hidden: true });
   private readonly status = el('p', { className: 'outcome' });
   private readonly note = el('p', { className: 'hint' });
+  private readonly where = el('details', { className: 'where' });
+  // Most installations can't be remembered, so the button for it doesn't stand beside the one that always works.
+  private readonly memo = el('details', { className: 'where' });
   private readonly input = el('input', { type: 'file', hidden: true });
   private memory = false;
 
   constructor(private readonly lib: Library, private readonly verb: string, private readonly wanted: () => { ids: string[]; patched: boolean }, private readonly done: (replaced: boolean) => void) {
     this.input.webkitdirectory = true;
     this.status.setAttribute('role', 'status');
-    this.box.append(this.say, el('div', { className: 'buttons' }, this.go, this.keep, this.again, this.stop), this.input, this.bar, this.status, this.note);
+    this.box.append(this.say, el('div', { className: 'buttons' }, this.go, this.again, this.stop), this.input, this.bar, this.status, this.where, this.memo);
     this.label();
-    this.keep.hidden = !canRemember();
     this.go.addEventListener('click', () => {
       const ready = openFolder();
       if (ready) void this.run(ready);
@@ -43,7 +63,7 @@ export class Getter {
     });
     this.again.addEventListener('click', () => this.input.click());
     this.keep.addEventListener('click', () => void pickAndRemember().then((f) => {
-      if (f === 'refused') this.status.textContent = t('No folder was opened. If the browser refused it, use the ordinary button: it works for every folder.');
+      if (f === 'refused') this.status.textContent = t('No folder was opened. If the browser said that it contains system files, use the button above: it works for every folder.');
       else this.opened(f);
     }));
     this.input.addEventListener('change', () => { if (this.input.files?.length) void fromInput(this.input.files).then((f) => { this.input.value = ''; this.opened(f); }); });
@@ -56,15 +76,21 @@ export class Getter {
     this.keep.textContent = t('Choose and remember the folder');
     this.stop.textContent = t('Stop');
     this.note.textContent = t(canRemember()
-      ? '“Choose and remember” saves picking the folder again next time. The browser refuses it for folders under Program Files, ~/.local/share and macOS’s Library; the ordinary button works for all of them.'
+      ? 'The browser doesn’t allow this for folders under Program Files, ~/.local/share or the Mac’s Library. There it says that the folder contains system files; the button above works for every folder.'
       : 'This browser can’t remember the folder, so it is asked for again on each visit that extracts something.');
+    this.where.replaceChildren(el('summary', { textContent: t('Where is my game folder?') }), ...places(),
+      el('p', { textContent: t('Pick the “game” folder; the “sqpack” folder inside it works too. If the browser asks whether to upload the files, say yes: they stay on your computer.') }));
+    this.memo.replaceChildren(el('summary', { textContent: t('Don’t want to choose the folder every time?') }), this.note, this.keep);
   }
 
   // Says everything again in the page's language.
   retell(): void { this.label(); this.status.textContent = ''; this.show(); }
 
   private opened(f: GameFolder | null): void {
-    if (f) void this.run(f); else this.status.textContent = t('There are no game files in that folder. Pick the “game” folder inside your FINAL FANTASY XIV folder.');
+    if (f) { void this.run(f); return; }
+    this.status.textContent = t('There are no game files in that folder. Pick the “game” folder inside your FINAL FANTASY XIV folder.');
+    this.where.open = true;
+    this.show();
   }
 
   private items(): number[] { const { ids, patched } = this.wanted(), l = this.lib.look(ids); return patched ? [...l.make, ...l.patched] : l.make; }
@@ -75,7 +101,9 @@ export class Getter {
     this.go.textContent = t(known ? this.verb : `Choose the game folder, ${this.verb[0].toLowerCase()}${this.verb.slice(1)}`);
     this.go.disabled = this.keep.disabled = this.again.disabled = !items.length;
     this.go.hidden = busy;
-    this.keep.hidden = busy || !canRemember() || this.memory;
+    this.keep.hidden = !canRemember();
+    this.where.hidden = busy || (known && !this.where.open);
+    this.memo.hidden = busy || this.memory;
     this.again.hidden = busy || !known;
     this.stop.hidden = this.bar.hidden = !busy;
     void this.lib.room().then((room) => { if (room !== null && items.length && room < this.lib.size(this.items()) * 1.05 && !this.lib.running) this.say.textContent += t(' The browser has only {size} left.', { size: inMB(room) }); });

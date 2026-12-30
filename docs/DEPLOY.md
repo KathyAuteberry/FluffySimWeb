@@ -82,4 +82,5 @@ On a FAIL, note the text on the page and the red lines in the browser's console 
 
 **Browsers.** Every desktop browser can hand over a folder for one visit (Chrome, Edge, Vivaldi, Brave, Opera, Firefox,
 Safari). Only Chrome, Edge and their relatives may remember it, and not where the launcher usually puts the game
-(`Program Files`, `~/.local/share`, macOS's Library). Only Chromium has been tried. Phones and tablets have no game to pick.
+(`Program Files`, `~/.local/share`, macOS's Library): there they say that the folder “contains system files”, whatever is in it.
+`web/src/places.ts` holds the paths the page shows; they come from the launchers' own source code. Only Chromium has been tried. Phones and tablets have no game to pick.

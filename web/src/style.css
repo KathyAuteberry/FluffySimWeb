@@ -132,6 +132,13 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0d1020; col
 .getter .outcome, .files .outcome { color: #ffb86b; min-height: 1.5em; margin: 6px 0; }
 .getter .hint { color: #99a; font-size: 12px; margin: 6px 0; }
 .getter [hidden], .files [hidden] { display: none; }
+.getter .where { margin: 6px 0; font-size: 13px; }
+.getter .where summary { cursor: pointer; color: #8fa6ff; }
+.getter .where p { margin: 6px 0; color: #b9c0d6; }
+.getter .where select { margin: 8px 0 2px; }
+.getter .place { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; align-items: center; margin: 8px 0; }
+.getter .place b { grid-column: 1 / -1; font-weight: 600; }
+.getter .place code { overflow-wrap: anywhere; user-select: all; background: #0d1120; border-radius: 4px; padding: 5px 7px; font-size: 12px; }
 .files { width: min(620px, calc(100vw - 32px)); max-height: calc(100vh - 32px); overflow: auto; box-sizing: border-box; background: #151a2e; color: #e8ecf5; border: 1px solid #3b4670; border-radius: 10px; padding: 18px 22px; line-height: 1.5; }
 .files::backdrop { background: #05070fb0; }
 .files h2 { margin: 0 0 8px; font-size: 18px; }
