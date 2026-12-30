@@ -9,7 +9,7 @@ import { check } from './ship.mjs';
 import { inPublicVersion } from './src/offer.ts';
 
 const root = import.meta.dirname, dist = join(root, 'dist'), box = mkdtempSync(join(tmpdir(), 'ship-')), copy = join(box, 'dist');
-before(() => { for (const part of ['index.html', '404.html', 'asset-sw.js', 'licenses.txt', 'app', 'data']) cpSync(join(dist, part), join(copy, part), { recursive: true }); });
+before(() => { for (const part of ['index.html', '404.html', 'asset-sw.js', 'licenses.txt', '_headers', 'app', 'data']) cpSync(join(dist, part), join(copy, part), { recursive: true }); });
 after(() => { rmSync(box, { recursive: true, force: true }); });
 
 const nowhere = join(box, 'none');

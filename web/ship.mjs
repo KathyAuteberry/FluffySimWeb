@@ -13,11 +13,25 @@ export const CODE_DIR = "app";
 
 const NOT_FOUND = `<!doctype html><html lang="en"><meta charset="UTF-8"><title>Not found</title><p>Nothing here. <a href="/">FluffySim Web</a></p></html>\n`;
 
+// Read by the host, never served. Files named after their contents can be kept for good; the host has a browser ask
+// again for the rest. Nobody may put the page into a frame on another site.
+const HEADERS = `/*
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Referrer-Policy: strict-origin-when-cross-origin
+/${CODE_DIR}/*
+  Cache-Control: public, max-age=31536000, immutable
+/_framework/*.wasm
+  Cache-Control: public, max-age=31536000, immutable
+/extract/_framework/*.wasm
+  Cache-Control: public, max-age=31536000, immutable
+`;
+
 // Cloudflare's free static hosting takes no more.
 const MAX_FILE = 25 * 1024 * 1024, MAX_FILES = 20000;
 
 const ALLOWED = [
-  /^index\.html$/, /^404\.html$/, /^asset-sw\.js$/, /^licenses\.txt$/,
+  /^index\.html$/, /^404\.html$/, /^asset-sw\.js$/, /^licenses\.txt$/, /^_headers$/,
   new RegExp(`^${CODE_DIR}/[\\w.-]+\\.(js|css|wasm)$`),
   /^(extract\/)?_framework\/[\w.-]+\.(js|wasm)$/,
   /^data\/dump\/[\p{L}\p{N}_.-]+\.json$/u, /^data\/needs\.json$/,
@@ -33,6 +47,7 @@ export function ship(publicDir, dist, notices) {
   writeFileSync(join(dist, "licenses.txt"), `${notices}\nSource code of this copy:\n${sources(resolve(publicDir, "../..")).map((s) => `  ${s.name}: ${at(s)}`).join("\n")}\n`);
   // Without one, Cloudflare Pages answers a missing file with the page itself and a 200.
   writeFileSync(join(dist, "404.html"), NOT_FOUND);
+  writeFileSync(join(dist, "_headers"), HEADERS);
 }
 
 const START = "/*json-start*/", END = "/*json-end*/";

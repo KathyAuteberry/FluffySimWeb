@@ -117,8 +117,8 @@ commit isn't on a branch or tag of its GitHub repository. `npm run build:local` 
 computer.
 
 The build is made for Cloudflare's free static hosting: it stays under 25 MiB a file and 20,000 files,
-which `ship.mjs` checks, has a `404.html` so that a missing file is not answered with the page, and needs
-no `_headers` or `_redirects`. The relay has to allow the page's address (`--allow-origin`).
+which `ship.mjs` checks, has a `404.html` so that a missing file is not answered with the page, and brings its
+own `_headers`. [docs/DEPLOY.md](docs/DEPLOY.md) says how it gets there, what the relay needs and what to test.
 
 ## What a built copy offers
 
