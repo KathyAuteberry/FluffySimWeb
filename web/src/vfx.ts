@@ -288,7 +288,15 @@ interface SimpleSprite { pos: THREE.Vector3; vel: THREE.Vector3; age: number; si
 // every interval. UNVERIFIED, but no endless particle in the data has 0, and a burst otherwise
 // repeats on its emitter's default 30-frame interval. An emitter left at that interval creates the
 // whole number at once: made one by one, a cannon's second glow whitened its closing beam a second late.
-interface EmitterItem { enabled: boolean; target: number; probability: number; limit: number; delay: number; scaled: boolean; turned: boolean; placed: boolean; life: number; lifeRandom: number }
+interface EmitterItem { enabled: boolean; target: number; probability: number; limit: number; delay: number; scaled: boolean; turned: boolean; placed: boolean; life: number; lifeRandom: number; inject: [number, number, number] | null }
+
+// UNVERIFIED reading of the injection angles (BIAX, BIAY, BIAZ): what an item makes is turned about its emitter by
+// that much more than the one before it. Counts and angles go together (3 at 120 degrees, 4 at 90, 6 at 60), and Light
+// Rampant's bolts leave their caster 120 degrees apart. Unread, all of them lay in one place, as many times too bright.
+function injected(item: EmitterItem, nth: number, order: THREE.EulerOrder): THREE.Quaternion | null {
+  const a = item.inject;
+  return a && nth ? new THREE.Quaternion().setFromEuler(new THREE.Euler(a[0] * nth, a[1] * nth, a[2] * nth, order)) : null;
+}
 
 // Whether an item's particle or child emitter takes its emitters' own scale, by its influence type (PICd,
 // VFXEditor's ParentInfluenceCoordOptions): the "all" types do, the two "with options" types when
@@ -446,6 +454,7 @@ class EffectDef {
         enabled: num(g, 'bEnb') !== 0, target: num(g, 'TgtB', -1), probability: num(g, 'CrPr', 100), limit: num(g, 'CrTm', 1) === 0 ? Infinity : num(g, 'CrCn', 1), delay: num(g, 'GenD'), scaled: takesEmitterScale(g), turned: takesEmitterTurn(g), placed: num(g, 'PICd', 1) !== 6,
         // An item may replace its particle's own lifetime, and the particle's curves stretch to it.
         life: num(g, 'bOvr') !== 0 ? num(g, 'OvrV') : -1, lifeRandom: num(g, 'OvrR'),
+        inject: num(g, 'BIAX') || num(g, 'BIAY') || num(g, 'BIAZ') ? [num(g, 'BIAX'), num(g, 'BIAY'), num(g, 'BIAZ')] as [number, number, number] : null,
       }));
       const particles = items('ItPr');
       return {
@@ -674,6 +683,7 @@ interface Particle {
   released: number;
   scaled: boolean;
   turned: boolean;
+  injected: THREE.Quaternion | null;
   placed: boolean; // Takes something from its emitter; otherwise it stands at its owner's feet.
   soft: { value: number } | null;
   distort: { texture: THREE.Texture; power: { value: number } } | null;
@@ -709,7 +719,7 @@ interface EmitterRun {
   created: Map<EmitterItem, number>;
   pending: { at: number; start: (frame: number) => void }[];
   // A child emitter rides its parent, from one of the parent model's emit points.
-  parent?: { run: EmitterRun; at: THREE.Vector3; scaled: boolean };
+  parent?: { run: EmitterRun; at: THREE.Vector3; scaled: boolean; injected: THREE.Quaternion | null };
 }
 
 // A curve's first value: a disc's shape and colours are read as constants. Keys are
@@ -977,6 +987,7 @@ export class Effect {
   // as large).
   private parentMatrix(parent: NonNullable<EmitterRun['parent']>): THREE.Matrix4 {
     m1.copy(parent.run.matrix).multiply(m2.makeTranslation(parent.at));
+    if (parent.injected) m1.multiply(m2.makeRotationFromQuaternion(parent.injected));
     if (parent.scaled) return m1;
     m1.decompose(v9, q3, v10);
     return m1.compose(v9, q3, parent.run.lens ? v10.setScalar(LENS_SCALE) : v10.copy(this.ownerScale).multiplyScalar(parent.run.size));
@@ -1081,19 +1092,18 @@ export class Effect {
       // lights up (a numbered waymark's stacked squares). UNVERIFIED.
       if (!def.additive && /\/dist_[^/]*$/.test(this.def.textures[def.texture] ?? '')) continue;
       const points = run.def.kind === 5 && run.def.model >= 0 ? this.def.emitPoints[run.def.model]?.length / 6 || 0 : 0;
-      const send = (at: number, point?: number) => run.pending.push({ at: run.age + at, start: (f) => { if (this.particles.length < MAX_PARTICLES) this.spawn(def, run, f, point, item); } });
+      const send = (at: number, nth: number, point?: number) => run.pending.push({ at: run.age + at, start: (f) => { if (this.particles.length < MAX_PARTICLES) this.spawn(def, run, f, point, item, nth); } });
       for (let total = allowed(item), n = total; n > 0; n--) {
         // Each one delay after the one before: five flashes of 8 frames come 8 frames apart, and the black balls
         // of Kefka's charges run across the arena.
-        const at = item.delay * (total - n + 1);
+        const at = item.delay * (total - n + 1), nth = run.created.get(item)! - n;
         // UNVERIFIED: a model emitter sends each particle from its next emit point: the arena's change
         // makes 2 rings a frame for 12 frames on a model with 24 points. One whose particles are numbered
         // (as many as it has points, on a count of 1) sends them from every point at once.
         if (points && (item.limit === Infinity || (steady && item.limit > 1))) {
-          const next = run.created.get(item)! - n;
-          send(at, next % points);
-        } else if (points) for (let i = 0; i < points; i++) send(at, i);
-        else send(at);
+          send(at, nth, nth % points);
+        } else if (points) for (let i = 0; i < points; i++) send(at, nth, i);
+        else send(at, nth);
       }
     }
     // UNVERIFIED: a model emitter hands its count of child emitters to its emit points in turn:
@@ -1103,10 +1113,11 @@ export class Effect {
       const def = this.def.emitters[item.target];
       if (!item.enabled || !def || Math.random() * 100 >= item.probability) continue;
       for (let n = 0, total = allowed(item); n < total; n++) {
+        const nth = run.created.get(item)! - total + n;
         const start = (f: number): void => {
           if (this.runs.length >= MAX_RUNS) return;
           const at = points ? new THREE.Vector3().fromArray(this.def.emitPoints[run.def.model], (n % points) * 6) : born(run.def, f, new THREE.Vector3());
-          const child: EmitterRun = { def, age: 0, life: def.life, track: run.track, next: 0, matrix: new THREE.Matrix4(), rotation: new THREE.Quaternion(), binder: null, lens: run.lens, size: run.size, done: false, created: new Map(), pending: [], spread: { pos: def.pos.spread(), rot: def.rot.spread(), scl: def.scl.spread() }, parent: { run, at, scaled: item.scaled } };
+          const child: EmitterRun = { def, age: 0, life: def.life, track: run.track, next: 0, matrix: new THREE.Matrix4(), rotation: new THREE.Quaternion(), binder: null, lens: run.lens, size: run.size, done: false, created: new Map(), pending: [], spread: { pos: def.pos.spread(), rot: def.rot.spread(), scl: def.scl.spread() }, parent: { run, at, scaled: item.scaled, injected: injected(item, nth, run.def.order) } };
           this.runs.push(child);
           this.sound(def);
           this.startEffector(child, -1);
@@ -1121,7 +1132,7 @@ export class Effect {
     const def = this.def.emitters[0];
     if (def) {
       const run: EmitterRun = { def, age: 0, life: 0, next: 0, matrix: new THREE.Matrix4(), rotation: new THREE.Quaternion(), binder: null, lens: false, size: 1, done: false, created: new Map(), pending: [], spread: { pos: def.pos.spread(), rot: def.rot.spread(), scl: def.scl.spread() } };
-      const item: EmitterItem = { enabled: true, target: 0, probability: 100, limit: 1, delay: 0, scaled: true, turned: true, placed: true, life: -1, lifeRandom: 0 };
+      const item: EmitterItem = { enabled: true, target: 0, probability: 100, limit: 1, delay: 0, scaled: true, turned: true, placed: true, life: -1, lifeRandom: 0, inject: null };
       for (const particle of this.def.particles) this.spawn(particle, run, 0, undefined, item);
     }
     this.group.userData.textures = this.particles.flatMap((p) => [...(p.flips ?? []), ...p.masks.map((m) => m.texture), ...(p.distort ? [p.distort.texture] : [])]);
@@ -1136,7 +1147,7 @@ export class Effect {
     if (pt.spriteMesh) { pt.spriteMesh.removeFromParent(); pt.spriteMesh.geometry.dispose(); pt.spriteMesh.dispose(); }
   }
 
-  private spawn(def: ParticleDef, run: EmitterRun, frame: number, point: number | undefined, item: EmitterItem): void {
+  private spawn(def: ParticleDef, run: EmitterRun, frame: number, point: number | undefined, item: EmitterItem, nth = 0): void {
     const origin = born(run.def, frame, new THREE.Vector3());
     if (point !== undefined) origin.fromArray(this.def.emitPoints[run.def.model], point * 6);
     else if (run.def.kind === 5 && run.def.model >= 0) {
@@ -1167,7 +1178,7 @@ export class Effect {
       withSprites(material, def.simple.cells);
       group.add(spriteMesh);
     }
-    this.particles.push({ def, flips, flip: def.flips?.random ? Math.floor(Math.random() * def.flips.list.length) : 0, age: 0, life, pace: stretched ? def.life / given : 1, loose: !holds(def, life), origin, onPoint: point !== undefined, emitter: run, object, material, masks, sprites: def.simple ? [] : undefined, spriteMesh, nextSprite: 0, released: 0, scaled: item.scaled, turned: item.turned, placed: item.placed, soft, distort, joined: false, spread: { pos: def.pos.spread(), rot: def.rot.spread(), scl: def.scl.spread(), uv: def.uvSets.map((u) => ({ scale: u.scale.spread(), scroll: u.scroll.spread(), turn: u.turn?.() ?? 0 })) }, middle: new THREE.Vector3(), reach: 0, seen: null });
+    this.particles.push({ def, flips, flip: def.flips?.random ? Math.floor(Math.random() * def.flips.list.length) : 0, age: 0, life, pace: stretched ? def.life / given : 1, loose: !holds(def, life), origin, onPoint: point !== undefined, emitter: run, object, material, masks, sprites: def.simple ? [] : undefined, spriteMesh, nextSprite: 0, released: 0, scaled: item.scaled, turned: item.turned, injected: injected(item, nth, run.def.order), placed: item.placed, soft, distort, joined: false, spread: { pos: def.pos.spread(), rot: def.rot.spread(), scl: def.scl.spread(), uv: def.uvSets.map((u) => ({ scale: u.scale.spread(), scroll: u.scroll.spread(), turn: u.turn?.() ?? 0 })) }, middle: new THREE.Vector3(), reach: 0, seen: null });
   }
 
   // A particle's mesh and shader.
@@ -1287,6 +1298,7 @@ export class Effect {
     if (pt.spread.scl) scale.add(pt.spread.scl);
     if (pt.spread.rot) rot.add(pt.spread.rot);
     if (def.shift) shifted(local, scale, q1.setFromEuler(e1.set(rot.x, rot.y, rot.z, def.order)), def.shift);
+    if (pt.injected) local.applyQuaternion(pt.injected);
     local.add(pt.origin);
     const o = pt.object;
     // Whatever the blend mode, nothing shows at zero opacity.
@@ -1304,13 +1316,14 @@ export class Effect {
     const facing = pt.emitter.lens ? UPRIGHT : camera.quaternion;
     if (def.kind === Kind.Powder) {
       o.quaternion.copy(facing);
-      o.rotateZ(rot.z);
+      o.rotateZ(rot.z + (pt.injected ? e1.setFromQuaternion(pt.injected, 'YXZ').z : 0));
     } else if (def.billboard) {
       // A camera-facing particle ignores its emitter's rotation: the Quicken clock's emitter turns
       // 90° about X, and with it the clock face lay flat instead of facing the camera.
       // A model shows its +Z side, the front of nearly all of them: the clock hands over a player turn
       // clockwise, and the release's ribbon passes close by the camera, as in the game.
       o.quaternion.copy(facing);
+      if (pt.injected) o.quaternion.multiply(pt.injected);
       o.quaternion.multiply(q1.setFromEuler(e1.set(rot.x, rot.y, rot.z, def.order)));
     } else {
       o.quaternion.copy(pt.turned || pt.emitter.lens ? q2 : this.ownerTurn);
@@ -1327,6 +1340,7 @@ export class Effect {
         o.quaternion.premultiply(q1.setFromAxisAngle(UP, Math.atan2(v8.x, v8.z)));
       }
       q3.copy(o.quaternion);
+      if (pt.injected) o.quaternion.multiply(pt.injected);
       o.quaternion.multiply(q1.setFromEuler(e1.set(rot.x, rot.y, rot.z, def.order)));
       if (def.tree) {
         camera.getWorldPosition(v8).sub(world).applyQuaternion(q1.copy(o.quaternion).invert());
@@ -1443,7 +1457,7 @@ export class Effect {
       pt.emitter.matrix.decompose(v5, q2, v6);
       if (!pt.scaled) v6.copy(this.ownerScale).multiplyScalar(pt.placed ? pt.emitter.size : 1);
       goal.copy(d.axis).multiplyScalar(d.length?.value(f) ?? 1).multiply(scale)
-        .applyEuler(e1.set(rot.x, rot.y, rot.z, pt.def.order)).multiply(v6).applyQuaternion(pt.turned ? q2 : this.ownerTurn).add(start);
+        .applyEuler(e1.set(rot.x, rot.y, rot.z, pt.def.order)).applyQuaternion(pt.injected ?? UPRIGHT).multiply(v6).applyQuaternion(pt.turned ? q2 : this.ownerTurn).add(start);
     }
     const path = d.trail ? pt.trail ??= [] : null;
     if (path) {
