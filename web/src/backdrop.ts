@@ -13,12 +13,14 @@ const time = { value: 0 };
 export function runBackdrop(dt: number): void { time.value = (time.value + dt / 1000) % 1; }
 
 // The weather's part. strength: of a fog plane's even part and of its clouds. The haze is the arena's own.
-// UNVERIFIED: that is all that lies before the clouds. In Dancing Mad's P3 and P4 the game's are a purer blue.
 const weather = {
   high: { value: new THREE.Color() }, low: { value: new THREE.Color() }, strength: { value: new THREE.Vector2() },
   haze: { value: new THREE.Color() }, reach: { value: new THREE.Vector2(0, 1) },
 };
-export function lightBackdrop(look: { skyHigh: number[]; skyLow: number[]; veil?: number[] }, haze: THREE.Fog): void {
+// UNVERIFIED: under a weather with mist (Dancing Mad's P3 to P5) their clouds come out too pale; there the sky draws its own.
+const fogs = new Set<THREE.ShaderMaterial>();
+export function lightBackdrop(look: { skyHigh: number[]; skyLow: number[]; veil?: number[] }, haze: THREE.Fog, planes: boolean): void {
+  for (const m of fogs) m.visible = planes;
   const shown = (target: THREE.Color, c: number[]) => target.setRGB(c[0] / 255, c[1] / 255, c[2] / 255, THREE.LinearSRGBColorSpace);
   shown(weather.high.value, look.skyHigh).multiplyScalar(look.skyHigh[3]);
   shown(weather.low.value, look.skyLow).multiplyScalar(look.skyLow[3]);
@@ -63,7 +65,7 @@ export function fogMaterial(name: string, data: BackdropData, picture: THREE.Tex
   picture.colorSpace = THREE.NoColorSpace;
   picture.wrapS = picture.wrapT = THREE.RepeatWrapping;
   const color = data.color ?? [1, 1, 1, 1], scroll = data.cloudScroll ?? [0, 0], density = data.fogDensity?.[0] ?? 0;
-  return new THREE.ShaderMaterial({
+  const material = new THREE.ShaderMaterial({
     name, side: THREE.DoubleSide, transparent: true, depthWrite: false, forceSinglePass: true, toneMapped: false,
     uniforms: {
       picture: { value: picture }, time, ...weather, even: { value: vec3(color) }, most: { value: color[3] ?? 1 }, cloud: { value: vec3(data.cloudColor) },
@@ -102,6 +104,9 @@ void main() {
   gl_FragColor = vec4(mix(c, haze, far), clouds + rest);
 }`,
   });
+  fogs.add(material);
+  material.addEventListener('dispose', () => fogs.delete(material));
+  return material;
 }
 
 function roundEven(v: number): number { const r = Math.round(v); return Math.abs(v % 1) === 0.5 && r % 2 !== 0 ? r - 1 : r; }

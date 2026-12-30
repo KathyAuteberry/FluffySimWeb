@@ -38,6 +38,7 @@ static class Arena
         var groups = new Dictionary<uint, string>();
         var weathered = new SortedDictionary<uint, SortedSet<uint>>();
         var weathers = new SortedSet<uint>();
+        string? ambient = null;
         foreach (var lgbName in new[] { "bg", "planmap", "planevent", "planlive", "vfx" })
         {
             var lgb = game.GetFile<LgbFile>($"{bgRoot}/level/{lgbName}.lgb");
@@ -47,6 +48,7 @@ static class Arena
                 var key = $"{lgbName}:{layer.LayerId}:{layer.Name}";
                 Env.Follow(game, layer, weathered, weathers);
                 foreach (var obj in layer.InstanceObjects) if (obj.Object is SharedGroupInstanceObject sg) groups[obj.InstanceId] = sg.AssetPath;
+                foreach (var obj in layer.InstanceObjects) if (obj.Object is EnvLocationInstanceObject place) ambient ??= place.SHAmbientLightAssetPath;
                 var before = placed.Count;
                 foreach (var obj in layer.InstanceObjects) Collect(game, obj, Matrix4x4.Identity, key, placed, 0, obj.InstanceId, 0);
                 if (opts.List && placed.Count > before)
@@ -83,7 +85,7 @@ static class Arena
             if (mesh is { } m) { glb.Node($"{p.Layer}|{Path.GetFileNameWithoutExtension(p.Mdl)}|{p.Group}|{p.Sub}{(p.Motions is { } moves ? "|" + string.Join('_', moves) : "")}", m, p.World); n++; }
         }
         // What the weather shows, and how it lights the arena.
-        var looks = Env.Looks(game, $"bg/{bg}.lvb");
+        var looks = Env.Looks(game, $"bg/{bg}.lvb", ambient);
         foreach (var sky in looks.Values.Select(l => l.Sky).Where(s => s != 0).Distinct())
             if (game.GetFile<TexFile>($"bgcommon/nature/sky/texture/sky_{sky:D3}.tex") is { } picture)
                 File.WriteAllBytes(Path.Combine(dir, $"sky-{sky}.png"), Png.FromBgra(picture.ImageData, picture.Header.Width, picture.Header.Height));

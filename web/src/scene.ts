@@ -150,6 +150,15 @@ const SUN = 1.9, AMBIENT = 0.8, MIST_SKY = 0.35, MIST = [40, 500];
 // A colour written past the shaders' encoding, given as the display value it should show as.
 const shownAs = (hex: number): THREE.Color => new THREE.Color().setHex(hex, THREE.LinearSRGBColorSpace);
 
+// The weathers lit with the game's own values: Futures Rewritten's P2 and Dancing Mad's P1. UNVERIFIED, a list of our
+// own: nothing in the weathers' values sets these apart, and each arena has one ambient light for all of them. Under the
+// others the same values make most floors too bright, so they keep the light matched to pictures.
+const GAME_LIT: Record<string, number[]> = { 1238: [35], 1363: [78] };
+// The game multiplies a surface's colour by the light on it, where three.js also divides by pi. Its lights are their
+// colour, linear, times their strength.
+const GAME_LIGHT = Math.PI;
+const squared = (c: number[], out: THREE.Color): THREE.Color => out.setRGB((c[0] / 255) ** 2, (c[1] / 255) ** 2, (c[2] / 255) ** 2, THREE.LinearSRGBColorSpace);
+
 type MapPlay = PacketClient['mapPlays'][number];
 interface Judged { key: string; pieces: { o: THREE.Object3D; switched: boolean; shown: boolean }[] }
 interface ArenaState { phase: string | undefined; weather: number; layers: Map<number, boolean>; mapEffects: Map<number, number> | 'any'; }
@@ -642,13 +651,18 @@ export class SceneView {
 
   private lightArena(): void {
     const { phase, weather } = this.shownState, look = this.weather?.looks[weather], own = FILLS[`${this.arenaTerritory} ${phase}`];
+    const around = GAME_LIT[this.arenaTerritory]?.includes(weather) ? look?.around : undefined;
+    this.arena?.traverse((o) => { if (o.userData.light) lightLamp(o as THREE.SpotLight, !!around); });
     const lit = !!look || this.dimLights() >= FLOOR_LIGHT / 4, fill = own ?? (lit ? FILL : UNLIT_FILL);
     this.arenaFill.color.setHex(fill.sky); this.arenaFill.groundColor.setHex(fill.ground); this.arenaFill.intensity = fill.strength;
     this.arenaSun.color.setHex(0xffffff); this.arenaSun.intensity = PLAIN_SUN;
     this.sky.mesh.visible = !!look;
     this.screen.filter.fromArray(look?.filter ?? [0, 0, 0, 1]);
     if (!look) { this.haze.color.copy(shownAs(NIGHT)); this.haze.near = 60; this.haze.far = 160; return; }
-    if (!own) {
+    if (around) {
+      this.arenaFill.color.fromArray(around); this.arenaFill.groundColor.copy(this.arenaFill.color); this.arenaFill.intensity = GAME_LIGHT;
+      squared(look.sun, this.arenaSun.color); this.arenaSun.intensity = GAME_LIGHT * look.sun[3];
+    } else if (!own) {
       const [above, , below] = look.ambient;
       this.arenaFill.color.setRGB(above[0] / 255, above[1] / 255, above[2] / 255, THREE.SRGBColorSpace);
       this.arenaFill.groundColor.setRGB(below[0] / 255, below[1] / 255, below[2] / 255, THREE.SRGBColorSpace);
@@ -661,8 +675,8 @@ export class SceneView {
     this.haze.near = look.fogNear;
     this.haze.far = look.fogNear + (look.fogFar - look.fogNear) / Math.max(0.001, look.fogMost);
     if (mist) { this.haze.near = MIST[0]; this.haze.far = MIST[1]; }
-    lightBackdrop(look, this.haze);
-    this.sky.show(look.sky ? `${import.meta.env.BASE_URL}assets/territory/${this.arenaTerritory}/sky-${look.sky}.png` : null, this.haze.color, look.fogOnSky * Math.min(1, look.fogMost), mist ? 1 : 0);
+    lightBackdrop(look, this.haze, !mist);
+    this.sky.show(look.sky ? `${import.meta.env.BASE_URL}assets/territory/${this.arenaTerritory}/sky-${look.sky}.png` : null, this.haze.color, new THREE.Color().setRGB(mist * high[0], mist * high[1], mist * high[2], THREE.LinearSRGBColorSpace), look.fogOnSky * Math.min(1, look.fogMost), mist ? 1 : 0);
   }
 
   // Where nobody knows which layers belong to a phase, the lights of every phase shine at once (46 in
@@ -763,6 +777,7 @@ export class SceneView {
     this.simClock = snap.clock;
     scrollMasks(dt);
     runBackdrop(dt);
+    this.sky.update(this.camera.position, dt);
     // Not by the packets' own clock: that stands still between packets.
     if (client?.weather.id !== PULSING_WEATHER) this.pulsingSince = null; else this.pulsingSince = Math.min(this.pulsingSince ?? Infinity, this.runTime);
     tintSkies(this.pulsingSince, this.runTime);
@@ -1384,6 +1399,10 @@ function shadeAsGame(material: THREE.Material): THREE.Material {
 // A light placed in the territory's layout (tools/Extract), named like the models so the layer
 // filter switches it with its piece. Only the spotlights over the arena are kept: each light costs
 // every lit material a shader pass, and those carry the floor's colour.
+function lightLamp(lamp: THREE.SpotLight, asGame: boolean): void {
+  const { color, intensity, decay } = (lamp.userData.lamps as { color: THREE.Color; intensity: number; decay: number }[])[asGame ? 1 : 0];
+  lamp.color.copy(color); lamp.intensity = intensity; lamp.decay = decay;
+}
 type LayoutLight = { name: string; type: string; position: number[]; direction: number[]; color: number[]; intensity: number; cone: number };
 const FLOOR_LIGHT = 8, MOST_LIGHTS = 6;
 const FLOOR_POINTS = [[0, 0], ...Array.from({ length: 8 }, (_, i) => [12 * Math.sin(i * Math.PI / 4), 12 * Math.cos(i * Math.PI / 4)])];
@@ -1396,6 +1415,7 @@ function layoutLight(l: LayoutLight, origin: THREE.Vector3): THREE.Object3D | nu
   spot.name = THREE.PropertyBinding.sanitizeNodeName(l.name);
   spot.userData.light = true;
   spot.userData.full = spot.intensity;
+  spot.userData.lamps = [{ color, intensity: spot.intensity, decay: 0 }, { color: squared(l.color, new THREE.Color()), intensity: l.intensity * GAME_LIGHT, decay: 2 }];
   const aim = new THREE.Vector3().fromArray(l.direction).normalize(), way = new THREE.Vector3();
   spot.userData.floor = FLOOR_POINTS.map(([x, z]) => {
     way.set(origin.x + x - l.position[0], origin.y - l.position[1], origin.z + z - l.position[2]).normalize();
