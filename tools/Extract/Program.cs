@@ -17,6 +17,7 @@ using static Lumina.Data.Parsing.Layer.LayerCommon;
 //   extract [--game <sqpack>] [--out <dir>] human <ClassJob id,...>
 //   extract [--game <sqpack>] [--out <dir>] binds <skeleton,...>   only their bind points, as m0640 or c0801
 //   extract [--game <sqpack>] [--out <dir>] sheets   the game sheets the simulator reads
+//   extract [--game <sqpack>] [--out <dir>] names   the game's Japanese names
 //   extract [--game <sqpack>] [--out <dir>] music <BGM id,...>
 //   extract [--game <sqpack>] [--out <dir>] dump <FluffySim.Dump output dir> [--filter text]
 //   extract [--list] debug <game path>...
@@ -44,6 +45,7 @@ Directory.CreateDirectory(opts.Out);
 switch (opts.Command)
 {
     case "sheets": Sheets.Run(game, opts.Out); break;
+    case "names": Names.Run(game, opts, "ja"); break;
     case "icons": Icons.Run(game, opts); break;
     case "arena": Arena.Run(game, opts); break;
     case "mapstates": Arena.Run(game, opts, statesOnly: true); break;
