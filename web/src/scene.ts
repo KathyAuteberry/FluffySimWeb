@@ -1303,18 +1303,19 @@ diffuseColor *= mix(layer0, layer1, vSecond.z);`)
   material.customProgramCacheKey = () => 'layers';
 }
 
-// crystal.shpk's surroundings, seen in the surface: six faces below each other in one picture.
-// UNVERIFIED: added at the full emissive colour.
-function drawReflection(material: THREE.MeshStandardMaterial, tint: number[]): void {
+// crystal.shpk (ice, mirrors): its picture mixed with its surroundings, which it both reflects and glows by. The
+// surroundings are six faces below each other in one picture. UNVERIFIED: which way up its normal map is.
+function drawCrystal(material: THREE.MeshStandardMaterial, glow: number[], tint: number[], mirror: number, bumps: number): void {
   const faces = material.aoMap!;
-  faces.colorSpace = THREE.SRGBColorSpace;
+  for (const t of [faces, material.map!]) t.colorSpace = THREE.NoColorSpace;
   faces.wrapS = faces.wrapT = THREE.ClampToEdgeWrapping;
   material.aoMap = null;
-  const uniforms = { second: { value: faces }, reflectTint: { value: new THREE.Color(...rgb(tint)) } };
+  material.normalScale.setScalar(bumps);
+  const uniforms = { second: { value: faces }, glow: { value: new THREE.Vector3(...rgb(glow)) }, tint: { value: new THREE.Vector3(...rgb(tint)) }, mirror: { value: mirror } };
   material.userData.layerUniforms = uniforms;
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
-    shader.fragmentShader = `uniform sampler2D second;\nuniform vec3 reflectTint;
+    shader.fragmentShader = `uniform sampler2D second;\nuniform vec3 glow, tint;\nuniform float mirror;
 vec3 surroundings(vec3 d) {
   vec3 a = abs(d); vec2 at; float face;
   if (a.x >= a.y && a.x >= a.z) { face = d.x > 0.0 ? 0.0 : 1.0; at = vec2(d.x > 0.0 ? -d.z : d.z, -d.y) / a.x; }
@@ -1323,8 +1324,10 @@ vec3 surroundings(vec3 d) {
   return texture2D(second, vec2(at.x * 0.5 + 0.5, (face + clamp(at.y * 0.5 + 0.5, 0.01, 0.99)) / 6.0), -4.0).rgb;
 }
 ${shader.fragmentShader}`
-      .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
-totalEmissiveRadiance += reflectTint * surroundings(inverseTransformDirection(reflect(-normalize(vViewPosition), normal), viewMatrix));`);
+      .replace('#include <emissivemap_fragment>', `vec3 around = surroundings(inverseTransformDirection(reflect(-normalize(vViewPosition), normal), viewMatrix));
+vec3 ice = mix(texture2D(map, vMapUv).rgb, around * around, mirror);
+diffuseColor.rgb = ice * tint * ice * tint;
+totalEmissiveRadiance += ice * ice * glow;`);
   };
   material.customProgramCacheKey = () => 'crystal';
 }
@@ -1334,7 +1337,7 @@ function shadeAsGame(material: THREE.Material): THREE.Material {
   // Seen at a slant, the floor's fine lines blur into bands without it.
   if (material instanceof THREE.MeshStandardMaterial)
     for (const t of [material.map, material.emissiveMap, material.normalMap]) if (t) t.anisotropy = 8;
-  const data = material.userData as { shader?: string; diffuse?: number[]; emissive?: number[]; scroll?: number[]; layers?: number[]; multiDiffuse?: number[]; multiEmissive?: number[]; uvScale?: number[] } & BackdropData;
+  const data = material.userData as { shader?: string; diffuse?: number[]; emissive?: number[]; scroll?: number[]; layers?: number[]; multiDiffuse?: number[]; multiEmissive?: number[]; uvScale?: number[]; mirror?: number[]; normalScale?: number[] } & BackdropData;
   if (!(material instanceof THREE.MeshStandardMaterial) || !data.shader) return material;
   if ((data.shader === 'lightshaft.shpk' || data.shader === 'verticalfog.shpk') && material.map) {
     const drawn = data.shader === 'verticalfog.shpk' ? fogMaterial(material.name, data, material.map) : shaftMaterial(material.name, data, material.map, material.emissiveMap ?? material.map);
@@ -1367,9 +1370,12 @@ function shadeAsGame(material: THREE.Material): THREE.Material {
     material.dispose();
     return sky;
   }
+  if (data.shader === 'crystal.shpk' && material.map && material.aoMap && data.emissive) {
+    drawCrystal(material, data.emissive, data.diffuse ?? [1, 1, 1], data.mirror?.[0] ?? 1, data.normalScale?.[0] ?? 1);
+    return material;
+  }
   // bg.shpk's emissive colour glows only through its mask (the extractor writes it as the
   // emissive map): unmasked, the floors came out far brighter and greener than retail.
-  if (data.shader === 'crystal.shpk' && material.aoMap && data.emissive) drawReflection(material, data.emissive);
   // A blank second picture (4×4, white) stands for no layer: drawn, it made the edge of Dancing Mad's P1 floor a white
   // ring, which the game doesn't show. Its nebulae have one too.
   const layered = !!data.layers && !(material.aoMap && Number(material.aoMap.userData.bytes) < BLANK);

@@ -40,7 +40,7 @@ sealed class Glb
     }
 
     public int Material(string key, byte[]? png, bool alphaMask, Vector4? factor = null, string? shader = null,
-        IReadOnlyDictionary<string, float[]>? constants = null, byte[]? mask = null, byte[]? second = null)
+        IReadOnlyDictionary<string, float[]>? constants = null, byte[]? mask = null, byte[]? second = null, byte[]? normal = null)
     {
         if (materialIndex.TryGetValue(key, out var existing)) return existing;
         var pbr = new JsonObject { ["metallicFactor"] = 0.0, ["roughnessFactor"] = 0.9 };
@@ -69,6 +69,12 @@ sealed class Glb
             images.Add(new JsonObject { ["bufferView"] = View(second), ["mimeType"] = "image/png" });
             textures.Add(new JsonObject { ["source"] = images.Count - 1 });
             m["occlusionTexture"] = new JsonObject { ["index"] = textures.Count - 1 };
+        }
+        if (normal is not null)
+        {
+            images.Add(new JsonObject { ["bufferView"] = View(normal), ["mimeType"] = "image/png" });
+            textures.Add(new JsonObject { ["source"] = images.Count - 1 });
+            m["normalTexture"] = new JsonObject { ["index"] = textures.Count - 1 };
         }
         if (shader is not null)
         {

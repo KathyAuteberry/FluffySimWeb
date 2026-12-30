@@ -8,7 +8,7 @@ using Lumina.Data.Files;
 static class Materials
 {
     public sealed record Baked(byte[]? Png, bool Cutout, string Key, Vector4? Factor, string? Shader = null,
-        IReadOnlyDictionary<string, float[]>? Constants = null, byte[]? Mask = null, byte[]? Second = null);
+        IReadOnlyDictionary<string, float[]>? Constants = null, byte[]? Mask = null, byte[]? Second = null, byte[]? Normal = null);
 
     // The shader constants the page applies, by name. IDs are CRC32s of the names.
     private static readonly Dictionary<uint, string> Named = new()
@@ -19,6 +19,8 @@ static class Materials
         [0xAA676D0F] = "multiEmissive", // g_MultiEmissiveColor
         [0xA5D02C52] = "uvScale", // g_ColorUVScale: the first layer's, then the second's
         [0x9A696A17] = "scroll", // bguvscroll.shpk: UNVERIFIED, read as each layer's scroll in texture widths a second
+        [0xB5545FBB] = "normalScale", // g_NormalScale
+        [0xEEF5665F] = "mirror", // crystal.shpk: how much of its colour is its surroundings
         [0xD27C58B9] = "color", // lightshaft.shpk's tint, verticalfog.shpk's for its even part, with the most it covers
         [0x5926A043] = "shaftU", // lightshaft.shpk: the axes, in the piece's own frame, that lay its second texture over the world
         [0xC02FF1F9] = "shaftV",
@@ -73,8 +75,24 @@ static class Materials
         // emissive constant. Written as the six faces below each other: +X, -X, +Y, -Y, +Z, -Z.
         if (mtrl.Shader == "crystal.shpk" && mtrl.Textures.FirstOrDefault(t => t.EndsWith("_e.tex")) is { } env && Cube(game, env) is { } faces)
             second = Png.FromBgra(faces.Bgra, faces.W, faces.H);
+        byte[]? normal = null;
+        if (mtrl.Shader == "crystal.shpk" && mtrl.Textures.FirstOrDefault(t => t.EndsWith("_n.tex")) is { } bumps && Texture(game, bumps, maxTexture) is { } n)
+            normal = Png.FromBgra(Upright(n.Bgra), n.W, n.H);
         var baked = BakeTextures(game, materialPath, mtrl, maxTexture);
-        return baked with { Shader = mtrl.Shader, Constants = constants, Mask = mask ?? baked.Mask, Second = second };
+        return baked with { Shader = mtrl.Shader, Constants = constants, Mask = mask ?? baked.Mask, Second = second, Normal = normal };
+    }
+
+    // The game reads two directions of a normal map (red, green) and works out the third.
+    private static byte[] Upright(byte[] bgra)
+    {
+        var full = (byte[])bgra.Clone();
+        for (var i = 0; i < full.Length; i += 4)
+        {
+            float x = full[i + 2] / 255f - 0.5f, y = full[i + 1] / 255f - 0.5f;
+            full[i] = (byte)MathF.Round(255 * (0.5f + MathF.Sqrt(MathF.Max(0.25f - x * x - y * y, 0))));
+            full[i + 3] = 255;
+        }
+        return full;
     }
 
     private static (byte[] Bgra, int W, int H)? Cube(GameData game, string path)
