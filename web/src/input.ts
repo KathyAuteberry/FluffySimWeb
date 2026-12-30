@@ -5,7 +5,9 @@ import { turned } from './walk';
 // FFXIV's two movement types (Character Configuration › Control Settings › Movement Settings):
 //  - standard: character-based. W runs where the character faces, S backpedals at reduced speed
 //    still facing forward, A/D turn the character (the camera turns with it), Q/E strafe sideways.
-//    Holding the right mouse button turns the character to face where the camera looks.
+//    Holding the right mouse button turns the character to face where the camera looks, and A/D
+//    strafe. Moving brings the camera back behind the character, unless a mouse button or a
+//    camera key holds it elsewhere.
 //  - legacy: camera-based. W/A/S/D and Q/E run in that direction relative to the camera, and the
 //    character turns to face where it runs. The camera never turns on its own.
 // Both: drag orbits the camera, wheel zooms, both mouse buttons together run forward.
@@ -14,6 +16,9 @@ export type MovementType = 'standard' | 'legacy';
 // UNVERIFIED against retail: backpedal speed as a share of run speed, and the keyboard turn rate.
 const BACKPEDAL_SCALE = 0.4;
 const TURN_RATE = Math.PI; // radians per second
+// How fast the camera comes back behind a moving character, the share of the angle left that goes each
+// second. The game does it by default too (Standard Type Camera Auto-Adjustment); its rate is UNVERIFIED.
+const BEHIND_RATE = 3;
 // How fast the camera keys turn it; the game's own rate is UNVERIFIED.
 const CAMERA_RATE = 2.2;
 
@@ -169,7 +174,8 @@ export class Controls {
     if (!Number.isNaN(current) && (Number.isNaN(this.facing) || ![this.facing, ...this.given].some((f) => Math.abs(turned(f, current)) < 0.01))) this.facing = current;
     if (Number.isNaN(this.facing)) this.facing = this.yaw;
     // Right mouse button (alone or with the left) points the character where the camera looks.
-    if (this.buttons & 2) this.facing = this.yaw;
+    const steered = (this.buttons & 2) !== 0;
+    if (steered) this.facing = this.yaw;
     else {
       const turn = ((left ? 1 : 0) - (right ? 1 : 0)) * TURN_RATE * dt;
       this.facing += turn;
@@ -178,8 +184,10 @@ export class Controls {
     this.given.unshift(this.facing);
     this.given.length = Math.min(this.given.length, GIVEN);
     const fwd = (forward ? 1 : 0) - (back && !forward ? 1 : 0);
-    const side = (strafeRight ? 1 : 0) - (strafeLeft ? 1 : 0);
+    const side = (strafeRight || (steered && right) ? 1 : 0) - (strafeLeft || (steered && left) ? 1 : 0);
     if (fwd === 0 && side === 0) return { x: 0, z: 0, facing: this.facing };
+    if (!this.pinned && !this.buttons && !this.keys.held('camera.left') && !this.keys.held('camera.right'))
+      this.yaw += turned(this.yaw, this.facing) * (1 - Math.exp(-BEHIND_RATE * dt));
     const dir = along(this.facing, fwd, side).normalize();
     // Backpedalling, straight or diagonal, is slow; strafing alone is a full-speed run.
     if (fwd < 0) dir.multiplyScalar(BACKPEDAL_SCALE);
