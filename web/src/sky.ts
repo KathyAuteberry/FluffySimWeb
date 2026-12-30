@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
 // How a weather lights its arena (tools/Extract/Env.cs). Colours are 0-255, with a strength after them.
-export interface WeatherLook { sun: number[]; ambient: number[][]; fog: number[]; fogNear: number; fogMost: number; fogFar: number; fogOnSky: number; mist: number; skyHigh: number[]; skyLow: number[]; sky: number }
+export interface WeatherLook { sun: number[]; ambient: number[][]; fog: number[]; fogNear: number; fogMost: number; fogFar: number; fogOnSky: number; mist: number; skyHigh: number[]; skyLow: number[]; sky: number; veil?: number[]; filter?: number[]; around?: number[] }
 
 // The mist's level is the height its weather gives (-400 for Dancing Mad). UNVERIFIED: that it is patchy there and only there;
 // the patches' size, contrast and drift (units a second) are measured in a recording of Dancing Mad P4.

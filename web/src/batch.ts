@@ -98,10 +98,12 @@ transformed = (batchMatrix * vec4(transformed, 1.0)).xyz;\n#include <project_ver
 }
 
 // One particle as the sorter sees it: how far off, and the circle it covers on the view plane.
-export interface Seen { order: number; depth: number; x: number; y: number; reach: number; mode: number; batch: number }
+export interface Seen { order: number; depth: number; x: number; y: number; reach: number; mode: number; batch: number; made: number; above: number }
 
-// Farther first within an order, as three.js sorts, ties as they come.
-export function farFirst(a: Seen, b: Seen): number { return a.order - b.order || b.depth - a.depth; }
+// By priority, what lies on the floor under the rest (a floor's lightning covered the balls above it), then as the
+// effect's file asks. By distance throughout, or by birth alone (its second core is made a frame after the lava), a
+// laser's white core covered its lava; by the list of particles, a tether's dark line covered its dots.
+export function inOrder(a: Seen, b: Seen, by: number): number { return a.order - b.order || a.above - b.above || (by === 2 ? b.depth - a.depth : by === 1 ? b.made - a.made : 0) || a.made - b.made; }
 
 // Whether the particle at `i` can be drawn along with its batch, whose first member is at `from`:
 // nothing it would skip past may overlap it, unless the two come out alike in either order.

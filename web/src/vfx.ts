@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { canJoin, farFirst, ParticleBatch, fitsBatch, type Seen } from './batch';
+import { canJoin, inOrder, ParticleBatch, fitsBatch, type Seen } from './batch';
 
 // The game's AVFX effects, from the chunk trees tools/Extract writes (assets/vfx/**.json).
 // A scheduler starts timelines; a timeline runs emitters over a frame window; an emitter spawns
@@ -13,6 +13,7 @@ type Key = [number, number, number, number, number];
 const FPS = 30; // UNVERIFIED: AVFX frames per second.
 // Viewer aid: draw only these particle indices.
 export const debug: { only: Set<number> | null } = { only: null };
+// How many of one particle, and of one child emitter, an effect holds at a time.
 const MAX_PARTICLES = 160;
 const MAX_RUNS = 64;
 const MIN_SCALE = 1e-4;
@@ -242,7 +243,7 @@ interface ParticleDef {
   loop: [number, number];
   pos: Vec3Curve; rot: Vec3Curve; scl: Vec3Curve;
   color: ColorCurve;
-  texture: number; uvSet: number; uvSets: UvSet[]; wrap: [THREE.Wrapping, THREE.Wrapping]; border: [boolean, boolean]; colorToAlpha: boolean;
+  texture: number; uvSet: number; uvSets: UvSet[]; wrap: [THREE.Wrapping, THREE.Wrapping]; colorToAlpha: boolean;
   tint: boolean; cutout: boolean; // Whether the first texture gives its colour and its opacity.
   distort: DistortDef | null;
   depthOffset: number;
@@ -350,6 +351,7 @@ interface EmitterDef {
   pos: Vec3Curve; rot: Vec3Curve; scl: Vec3Curve;
   color: ColorCurve | null;
   radius: Curve | null; length: Curve | null; model: number;
+  ring: number; // Its divisions, if it sends what it makes round them in turn.
   particles: EmitterItem[];
   emitters: EmitterItem[];
   effector: number;
@@ -424,6 +426,9 @@ class EffectDef {
   // rings count fiftieths of the radius, a waymark is drawn at 0.8.
   readonly revised: THREE.Matrix4;
   readonly softRange: number;
+  // Among particles of one priority that don't lie on the floor, UNVERIFIED: 0 in the order of the file's emitters and
+  // their items, then by birth (3,290 of 3,457 files), 1 the other way round, 2 farthest first.
+  readonly drawOrder: number;
   readonly tint: THREE.Color;
 
   constructor(tree: Tree, private readonly base: string, readonly omen = false) {
@@ -432,6 +437,7 @@ class EffectDef {
       new THREE.Vector3(num(root, 'RvPx'), num(root, 'RvPy'), num(root, 'RvPz')), new THREE.Quaternion(),
       new THREE.Vector3(num(root, 'RvSx', 1), num(root, 'RvSy', 1), num(root, 'RvSz', 1)));
     this.tint = new THREE.Color(num(root, 'RvR', 1), num(root, 'RvG', 1), num(root, 'RvB', 1));
+    this.drawOrder = num(root, 'DwOT');
     this.softRange = Math.max(0.01, num(root, 'SPFR', 1));
     const schd = all<Tree>(root, 'Schd')[0];
     this.starts = groups(all<Tree>(schd, 'Item'), 'bEna')
@@ -467,6 +473,7 @@ class EffectDef {
         pos: new Vec3Curve(get(e, 'Pos'), 0), rot: new Vec3Curve(get(e, 'Rot'), 0), scl: new Vec3Curve(get(e, 'Scl'), 1),
         color: get(e, 'Col') ? new ColorCurve(get(e, 'Col')) : null,
         radius: Curve.of(get(data, 'Rads')) ?? Curve.of(get(data, 'Rad')), length: Curve.of(get(data, 'Len')), model: num(data, 'MdNo', -1),
+        ring: num(e, 'EVT') === 4 && num(data, 'GeMT') === 3 ? num(data, 'DivX') : 0,
         // The emitter items come after a repeat of the particle items.
         particles, emitters: items('ItEm').slice(particles.length), effector: num(e, 'EfNo', -1),
         // UNVERIFIED: a sound number other than 0 names a later sound of the file, which is not extracted.
@@ -507,17 +514,16 @@ class EffectDef {
         masks: ['TC2', 'TC3', 'TC4'].map((name) => get<Tree>(p, name))
           .filter((t) => num(t, 'bEna') && num(t, 'TxNo', -1) >= 0)
           .map((t) => ({
-            texture: num(t, 'TxNo'), uvSet: num(t, 'UvSN'), wrap: wraps(t, omen),
+            texture: num(t, 'TxNo'), uvSet: num(t, 'UvSN'), wrap: wraps(t),
             colorToAlpha: num(t, 'bC2A') !== 0, color: num(t, 'TCCT'), alpha: num(t, 'TCAT'),
           })),
-        distort: distortOf(get<Tree>(p, 'TD'), omen),
+        distort: distortOf(get<Tree>(p, 'TD')),
         // UNVERIFIED: culling 1 keeps a model's outer faces, 2 its inner ones (a release's dark
         // sphere is a backdrop, not a ball over the arena).
         side: num(p, 'CulT') === 1 ? THREE.FrontSide : num(p, 'CulT') === 2 ? THREE.BackSide : THREE.DoubleSide,
         depthOffset: num(p, 'DpOf'),
         centerOffset: num(p, 'PrVT') === Kind.Powder ? num(data, 'CnOf') : 0,
-        wrap: wraps(tc1, omen),
-        border: [omen && num(tc1, 'TBUT') === 2, omen && num(tc1, 'TBVT') === 2] as [boolean, boolean],
+        wrap: wraps(tc1),
         colorToAlpha: num(tc1, 'bC2A') !== 0, tint: num(tc1, 'TCCT', 1) !== 0, cutout: num(tc1, 'TCAT', 1) !== 0,
         uvSet: num(tc1, 'UvSN'),
         uvSets: all<Tree>(p, 'UvSt').map((u) => ({ scale: new Vec3Curve(get(u, 'Scl'), 1), scroll: new Vec3Curve(get(u, 'Scr'), 0), rot: Curve.of(get(u, 'Rot')) ?? Curve.of(get(get<Tree>(u, 'Rot'), 'X')), turn: spreadOf(u, 'RotR') }))
@@ -644,8 +650,14 @@ const pictures = new Map<string, { source: THREE.Texture; copies: THREE.Texture[
 export interface ActionFx { castVfx?: string; cast?: string; release?: string; hit?: string }
 export interface TimelineFx { time: number; duration: number; path: string; origin: number; bind: number; origin2: number; bind2: number; scale: number[]; rotation: number[]; position: number[] }
 // A timeline fading its actor: from `time`, over `frames`, between two visibilities.
+export interface Part { time: number; frames: number; number: number; shown: boolean }
 export interface Fade { time: number; frames: number; from: number; to: number }
 function timelinePath(key: string, skeleton: string | null): string { return `chara/action/${key.replace('[SKL_ID]', skeleton ?? '')}.tmb`; }
+// Where a list by timeline keeps what an actor plays: the timeline's own, and what its skeleton's motion adds to one all share.
+function timelinePlaces(key: string, skeleton: string | null): string[] {
+  const path = timelinePath(key, skeleton);
+  return skeleton && !key.includes('[SKL_ID]') ? [path, `${path}@${skeleton}`] : [path];
+}
 const ONE_SHOT_LIMIT = 20;
 const OMEN_FADE = 7; // Frames, as the exaline's strips leave in the recording.
 
@@ -670,6 +682,7 @@ interface Particle {
   loose: boolean; // Let go of the loop inside its life (holds).
   origin: THREE.Vector3;
   onPoint: boolean;
+  listed: number; // The place of its emitter in the file, then of its item there.
   emitter: EmitterRun;
   object: THREE.Object3D;
   material: THREE.MeshBasicMaterial;
@@ -704,6 +717,7 @@ const UNDRAWN: number[] = [Kind.ModelSkin, Kind.Dissolve, Kind.Line];
 function commutes(a: number, b: number): boolean { return a === b && (a === DrawMode.Add || a === DrawMode.Screen); }
 
 interface EmitterRun {
+  turns?: Map<EmitterItem, number>; // How many each item has sent round a ring.
   def: EmitterDef;
   age: number;
   life: number;
@@ -850,13 +864,14 @@ export class Effect {
   readonly lens = new THREE.Group();
   private frame = 0;
   private readonly runs: EmitterRun[] = [];
+  private readonly crowds = new Map<ParticleDef | EmitterDef, number>();
   private readonly effectorRuns: EffectorRun[] = [];
   private readonly particles: Particle[] = [];
   private readonly tracks: Track[];
   private stopped = false;
   private stoppedAt = 0;
 
-  constructor(private readonly def: EffectDef, private readonly anchor: Anchor) {
+  constructor(readonly def: EffectDef, private readonly anchor: Anchor) {
     this.tracks = def.starts.flatMap((s) => (def.timelines[s.timeline] ? [{ id: s.id, start: s.start, timeline: def.timelines[s.timeline], begun: new Set<string>() }] : []));
   }
 
@@ -909,12 +924,14 @@ export class Effect {
       if (run.track?.killed) run.done = true;
       if (run.done) continue;
       run.age += step;
-      if (run.life >= 0 && run.age > run.life && (this.stopped || !held(run.def))) {
+      // One with a life of 0 still makes its first round.
+      const spent = run.life >= 0 && run.age > run.life && run.next > 0;
+      if (spent && (this.stopped || !held(run.def))) {
         // What it has promised for later still comes: a release's emitter lives 10 frames and its
         // clock faces appear 18 to 28 frames in.
         if (this.stopped || !run.pending.length) { run.done = true; continue; }
       }
-      const over = run.life >= 0 && run.age > run.life && !held(run.def);
+      const over = spent && !held(run.def);
       const f = loopFrame(run.age, run.def.loop);
       const p = run.def.pos.sample(f, v1), r = run.def.rot.sample(f, v2), s = run.def.scl.sample(f, v3);
       if (run.spread.pos) p.add(run.spread.pos);
@@ -968,7 +985,7 @@ export class Effect {
       if (this.stopped || fx.run.track?.killed || fx.age > fx.life) this.effectorRuns.splice(i, 1);
     }
 
-    for (let i = this.runs.length - 1; i >= 0; i--) if (this.runs[i].done && this.runs[i].parent) this.runs.splice(i, 1);
+    for (let i = this.runs.length - 1; i >= 0; i--) if (this.runs[i].done && this.runs[i].parent) { this.crowds.set(this.runs[i].def, this.crowds.get(this.runs[i].def)! - 1); this.runs.splice(i, 1); }
 
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const pt = this.particles[i];
@@ -978,6 +995,7 @@ export class Effect {
       // the arena rim's chain is emitted in the first 60 frames and stays.
       if ((pt.life >= 0 && pt.age > pt.life) || this.left(pt.emitter.track) === 0 || (this.stopped && (this.def.omen ? this.leaving === 0 : pt.life < 0))) {
         this.discard(pt); this.particles.splice(i, 1);
+        this.crowds.set(pt.def, this.crowds.get(pt.def)! - 1);
         continue;
       }
       this.draw(pt, camera, origin);
@@ -1022,6 +1040,8 @@ export class Effect {
     }
   }
 
+  // Among effects of one shared group on one spot: which, and its place in the drawing order.
+  stack: { on: string; turn: number } | null = null;
   heard: ((path: string, from: THREE.Vector3) => void) | null = null;
   private sound(def: EmitterDef): void { if (def.sound) this.heard?.(def.sound, this.anchor.position(new THREE.Vector3())); }
 
@@ -1094,7 +1114,7 @@ export class Effect {
       // lights up (a numbered waymark's stacked squares). UNVERIFIED.
       if (!def.additive && /\/dist_[^/]*$/.test(this.def.textures[def.texture] ?? '')) continue;
       const points = run.def.kind === 5 && run.def.model >= 0 ? this.def.emitPoints[run.def.model]?.length / 6 || 0 : 0;
-      const send = (at: number, nth: number, point?: number) => run.pending.push({ at: run.age + at, start: (f) => { if (this.particles.length < MAX_PARTICLES) this.spawn(def, run, f, point, item, nth); } });
+      const send = (at: number, nth: number, point?: number) => run.pending.push({ at: run.age + at, start: (f) => { if ((this.crowds.get(def) ?? 0) < MAX_PARTICLES) this.spawn(def, run, f, point, item, nth); } });
       for (let total = allowed(item), n = total; n > 0; n--) {
         // Each one delay after the one before: five flashes of 8 frames come 8 frames apart, and the black balls
         // of Kefka's charges run across the arena.
@@ -1117,8 +1137,9 @@ export class Effect {
       for (let n = 0, total = allowed(item); n < total; n++) {
         const nth = run.created.get(item)! - total + n;
         const start = (f: number): void => {
-          if (this.runs.length >= MAX_RUNS) return;
-          const at = points ? new THREE.Vector3().fromArray(this.def.emitPoints[run.def.model], (n % points) * 6) : born(run.def, f, new THREE.Vector3());
+          if ((this.crowds.get(def) ?? 0) >= MAX_RUNS) return;
+          this.crowds.set(def, (this.crowds.get(def) ?? 0) + 1);
+          const at = points ? new THREE.Vector3().fromArray(this.def.emitPoints[run.def.model], (n % points) * 6) : born(run, item, f, new THREE.Vector3());
           const child: EmitterRun = { def, age: 0, life: def.life, track: run.track, next: 0, matrix: new THREE.Matrix4(), rotation: new THREE.Quaternion(), binder: null, lens: run.lens, size: run.size, done: false, created: new Map(), pending: [], spread: { pos: def.pos.spread(), rot: def.rot.spread(), scl: def.scl.spread() }, parent: { run, at, scaled: item.scaled, injected: injected(item, nth, run.def.order) } };
           this.runs.push(child);
           this.sound(def);
@@ -1150,7 +1171,7 @@ export class Effect {
   }
 
   private spawn(def: ParticleDef, run: EmitterRun, frame: number, point: number | undefined, item: EmitterItem, nth = 0): void {
-    const origin = born(run.def, frame, new THREE.Vector3());
+    const origin = born(run, item, frame, new THREE.Vector3());
     if (point !== undefined) origin.fromArray(this.def.emitPoints[run.def.model], point * 6);
     else if (run.def.kind === 5 && run.def.model >= 0) {
       const v = this.def.modelVertices[run.def.model];
@@ -1180,7 +1201,8 @@ export class Effect {
       withSprites(material, def.simple.cells);
       group.add(spriteMesh);
     }
-    this.particles.push({ def, flips, flip: def.flips?.random ? Math.floor(Math.random() * def.flips.list.length) : 0, age: 0, life, pace: stretched ? def.life / given : 1, loose: !holds(def, life), origin, onPoint: point !== undefined, emitter: run, object, material, masks, sprites: def.simple ? [] : undefined, spriteMesh, nextSprite: 0, released: 0, scaled: item.scaled, turned: item.turned, injected: injected(item, nth, run.def.order), placed: item.placed, soft, distort, joined: false, spread: { pos: def.pos.spread(), rot: def.rot.spread(), scl: def.scl.spread(), uv: def.uvSets.map((u) => ({ scale: u.scale.spread(), scroll: u.scroll.spread(), turn: u.turn?.() ?? 0 })) }, middle: new THREE.Vector3(), reach: 0, seen: null });
+    this.crowds.set(def, (this.crowds.get(def) ?? 0) + 1);
+    this.particles.push({ def, flips, flip: def.flips?.random ? Math.floor(Math.random() * def.flips.list.length) : 0, age: 0, life, pace: stretched ? def.life / given : 1, loose: !holds(def, life), origin, onPoint: point !== undefined, listed: this.def.emitters.indexOf(run.def) * 256 + run.def.particles.indexOf(item), emitter: run, object, material, masks, sprites: def.simple ? [] : undefined, spriteMesh, nextSprite: 0, released: 0, scaled: item.scaled, turned: item.turned, injected: injected(item, nth, run.def.order), placed: item.placed, soft, distort, joined: false, spread: { pos: def.pos.spread(), rot: def.rot.spread(), scl: def.scl.spread(), uv: def.uvSets.map((u) => ({ scale: u.scale.spread(), scroll: u.scroll.spread(), turn: u.turn?.() ?? 0 })) }, middle: new THREE.Vector3(), reach: 0, seen: null });
   }
 
   // A particle's mesh and shader.
@@ -1247,7 +1269,7 @@ export class Effect {
         pt.reach = g.boundingSphere!.radius * Math.max(Math.abs(o.scale.x), Math.abs(o.scale.y), Math.abs(o.scale.z));
       }
       if (!pt.emitter.lens) v1.applyMatrix4(view);
-      const seen = pt.seen ??= { order: pt.def.priority, depth: 0, x: 0, y: 0, reach: 0, mode: pt.def.drawMode, batch: -1, particle: pt, effect: this };
+      const seen = pt.seen ??= { order: pt.def.priority, depth: 0, x: 0, y: 0, reach: 0, mode: pt.def.drawMode, batch: -1, made: 0, above: GROUND.includes(pt.def.kind) ? 0 : 1, particle: pt, effect: this };
       const depth = seen.depth = -v1.z, near = depth - pt.reach;
       seen.batch = -1;
       seen.x = v1.x / depth; seen.y = v1.y / depth;
@@ -1662,14 +1684,12 @@ function patchMap(material: THREE.MeshBasicMaterial, def: ParticleDef, map: bool
   // texels: green and orange blocks along a sky's smoke.
   const toAlpha = (v: string) => `${v} = vec4(vec3(1.0), dot(${v}.rgb, vec3(0.298912, 0.586611, 0.114478)));`;
   const bent = (set: number) => (distort && def.distort!.targets[set] ? ' + bend' : '');
-  const edges = [def.border[0] ? 'vMapUv.x < 0.0 || vMapUv.x > 1.0' : '', def.border[1] ? 'vMapUv.y < 0.0 || vMapUv.y > 1.0' : ''].filter(Boolean).join(' || ');
   const body = [
     'vec4 c = vec4(1.0), m;',
     distort ? 'vec2 bend = (texture2D(bendMap, vBendUv).rg - 0.5) * vec2(1.0, -1.0) * bendPower;' : '',
     map ? `c = texture2D(map, vMapUv${bent(def.uvSet)});` : '',
     map && def.colorToAlpha ? toAlpha('c') : '',
     map && !def.tint ? 'c.rgb = vec3(1.0);' : '', map && !def.cutout ? 'c.a = 1.0;' : '',
-    map && edges ? `if (${edges}) c.a = 0.0;` : '',
     ...masks.map((k, i) => `m = texture2D(mask${i}, vMask${i}Uv${bent(k.def.uvSet)}); ${k.def.colorToAlpha ? toAlpha('m') : ''} ${COLOR_JOIN[k.def.color] ?? ''} ${ALPHA_JOIN[k.def.alpha] ?? ''}`),
     'diffuseColor *= c;',
   ].filter(Boolean).join('\n');
@@ -1707,19 +1727,16 @@ if (mvPosition.z < -0.11) gl_Position.z = nearer.z / nearer.w * gl_Position.w;`)
   material.customProgramCacheKey = () => [body, layout(def.uvSet), ...extra.map((e) => e.layout)].join('\n');
 }
 
-function wraps(t: Tree | undefined, omen: boolean): [THREE.Wrapping, THREE.Wrapping] { return [wrapMode(num(t, 'TBUT'), omen), wrapMode(num(t, 'TBVT'), omen)]; }
+function wraps(t: Tree | undefined): [THREE.Wrapping, THREE.Wrapping] { return [wrapMode(num(t, 'TBUT')), wrapMode(num(t, 'TBVT'))]; }
 
-function distortOf(t: Tree | undefined, omen: boolean): DistortDef | null {
+function distortOf(t: Tree | undefined): DistortDef | null {
   if (!num(t, 'bEna') || num(t, 'TxNo', -1) < 0) return null;
-  return { texture: num(t, 'TxNo'), uvSet: num(t, 'UvSN'), wrap: wraps(t, omen), targets: ['bT1', 'bT2', 'bT3', 'bT4'].map((n) => num(t, n) !== 0), power: Curve.of(get(t, 'DPow')) };
+  return { texture: num(t, 'TxNo'), uvSet: num(t, 'UvSN'), wrap: wraps(t), targets: ['bT1', 'bT2', 'bT3', 'bT4'].map((n) => num(t, n) !== 0), power: Curve.of(get(t, 'DPow')) };
 }
 
-// The format's border types are 0 repeat, 1 clamp, 2 mirror. Mirrored, a circle omen grows extra
-// rings the game doesn't draw, so the page's texture transform likely overshoots; until that is
-// found, an omen's 2 is drawn as a clear border, which matches the game's omens. Elsewhere 2
-// mirrors: a status clock's ring of spikes runs its texture several times around.
-function wrapMode(type: number, omen: boolean): THREE.Wrapping {
-  return type === 0 ? THREE.RepeatWrapping : type === 3 || (type === 2 && !omen) ? THREE.MirroredRepeatWrapping : THREE.ClampToEdgeWrapping;
+// The format's border types are 0 repeat, 1 clamp, 2 mirror. Many telegraphs hold half a picture and mirror it.
+function wrapMode(type: number): THREE.Wrapping {
+  return type === 0 ? THREE.RepeatWrapping : type === 2 || type === 3 ? THREE.MirroredRepeatWrapping : THREE.ClampToEdgeWrapping;
 }
 
 // Each point is a position, a normal and a packed colour, 28 bytes.
@@ -1772,12 +1789,19 @@ function holds(def: ParticleDef, life: number): boolean { return def.loop[1] > d
 
 function held(def: EmitterDef): boolean { return def.loop[1] > def.loop[0]; }
 
-// Where a sphere's or a cylinder's emitter sends its next particle or child, by chance.
-function born(def: EmitterDef, frame: number, out: THREE.Vector3): THREE.Vector3 {
+// Where a sphere's or a cylinder's emitter sends its next particle or child, by chance or in turn.
+function born(run: EmitterRun, item: EmitterItem, frame: number, out: THREE.Vector3): THREE.Vector3 {
+  const def = run.def;
   const radius = def.radius?.value(frame) ?? 0;
   if (radius <= 0) return out;
   if (def.kind === 3) return out.randomDirection().multiplyScalar(radius * Math.cbrt(Math.random()));
   if (def.kind !== 4) return out;
+  if (def.ring) {
+    const turns = run.turns ??= new Map(), nth = turns.get(item) ?? 0, a = nth / def.ring * Math.PI * 2;
+    turns.set(item, nth + 1);
+    // The first stands on Z. UNVERIFIED: which way round they go, and that they start at the foot.
+    return out.set(Math.sin(a) * radius, 0, Math.cos(a) * radius);
+  }
   const a = Math.random() * Math.PI * 2;
   return out.set(Math.cos(a) * radius, (Math.random() - 0.5) * (def.length?.value(frame) ?? 0), Math.sin(a) * radius);
 }
@@ -1822,7 +1846,7 @@ export class VfxSystem {
   private actions: Record<string, ActionFx> = {};
   private timelines: Record<string, TimelineFx[]> = {};
   private sounds: Record<string, { time: number; path: string }[]> = {};
-  private played: { played: Record<string, string>; fades: Record<string, Fade[]>; states?: Record<string, number> } = { played: {}, fades: {} };
+  private played: { played: Record<string, string>; fades: Record<string, Fade[]>; parts?: Record<string, Part[]>; states?: Record<string, number>; warps?: number[] } = { played: {}, fades: {} };
   private readonly oneShots = new Map<Effect, number>();
   private index: { channeling: Record<string, { path: string }>; lockon: Record<string, string>; vfx: Record<string, string>; statusLoop: Record<string, string[]>; absent?: string[] } | null = null;
   private readonly base = `${import.meta.env.BASE_URL}assets/`;
@@ -1849,17 +1873,19 @@ export class VfxSystem {
   // A timeline key's effect entries, its [SKL_ID] filled with the actor's skeleton.
   // The timeline a scenario plays by number, and how it fades its actor in or out.
   modelState(row: number): number { return this.played.states?.[row] ?? 0; }
+  warpsOut(row: number): boolean { return this.played.warps?.includes(row) ?? false; }
   playedKey(id: number): string | undefined { return this.played.played[id]; }
-  fades(key: string, skeleton: string | null): Fade[] { return this.played.fades[timelinePath(key, skeleton)] ?? []; }
+  parts(key: string | undefined, skeleton: string | null): Part[] { return (key && this.played.parts?.[timelinePath(key, skeleton)]) || []; }
+  fades(key: string, skeleton: string | null): Fade[] { return timelinePlaces(key, skeleton).flatMap((at) => this.played.fades[at] ?? []); }
 
   timeline(key: string | undefined, skeleton: string | null): TimelineFx[] {
     if (!key) return [];
     if (key.includes('[SKL_ID]') && !skeleton) return [];
-    return this.timelines[timelinePath(key, skeleton)] ?? [];
+    return timelinePlaces(key, skeleton).flatMap((at) => this.timelines[at] ?? []);
   }
 
   timelineSounds(key: string | undefined, skeleton: string | null): { time: number; path: string }[] {
-    return key && (skeleton || !key.includes('[SKL_ID]')) ? this.sounds[timelinePath(key, skeleton)] ?? [] : [];
+    return key && (skeleton || !key.includes('[SKL_ID]')) ? timelinePlaces(key, skeleton).flatMap((at) => this.sounds[at] ?? []) : [];
   }
 
   // An effect that ends by itself: when every part has run out, or after `hold` seconds for one
@@ -1966,10 +1992,13 @@ export class VfxSystem {
     for (const e of this.live) e.see(camera.matrixWorldInverse, drawn);
     // Effect by effect, the one with the nearest particle last: priorities hold within an effect only.
     // Across effects, the Maelstrom's ring would cover the black ball that swallows the Oracle.
-    const nearest = new Map<Effect, number>();
-    for (const d of drawn) nearest.set(d.effect, Math.min(nearest.get(d.effect) ?? Infinity, d.depth));
+    // A shared group's effects on one spot count as one, in the group's order: by nearness, a tower's plain ring
+    // covered the one that lights up over it. UNVERIFIED: that the game goes by the group's order.
+    const nearest = new Map<Effect | string, number>(), whole = (e: Effect) => e.stack?.on ?? e;
+    for (const d of drawn) nearest.set(whole(d.effect), Math.min(nearest.get(whole(d.effect)) ?? Infinity, d.depth));
     const rank = new Map([...nearest].sort((a, b) => b[1] - a[1]).map(([e], i) => [e, i]));
-    drawn.sort((a, b) => rank.get(a.effect)! - rank.get(b.effect)! || farFirst(a, b));
+    drawn.forEach((d, i) => { d.made = d.particle.listed * 65536 + i; });
+    drawn.sort((a, b) => rank.get(whole(a.effect))! - rank.get(whole(b.effect))! || (a.effect.stack?.turn ?? 0) - (b.effect.stack?.turn ?? 0) || inOrder(a, b, a.effect.def.drawOrder));
     const groups: { first: number; members: Drawn[] }[] = [], open = new Map<ParticleDef, number>();
     drawn.forEach((d, i) => {
       const pt = d.particle;

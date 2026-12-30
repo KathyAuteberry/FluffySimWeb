@@ -5,7 +5,7 @@ using Lumina.Data.Files;
 // One .mdl as a glTF mesh: its LOD 0 meshes in bind pose, each with its base-colour texture.
 static class MeshExport
 {
-    public static int? Build(GameData game, Glb glb, string path, int variant, Dictionary<string, byte[]?> textures, int maxTexture, IReadOnlyDictionary<string, int>? skeletonBones = null, Func<string, Matrix4x4>? deform = null, int[]? bodyRaces = null, Func<Materials.Baked, Vector4?>? tint = null)
+    public static int? Build(GameData game, Glb glb, string path, int variant, Dictionary<string, byte[]?> textures, int maxTexture, IReadOnlyDictionary<string, int>? skeletonBones = null, Func<string, Matrix4x4>? deform = null, int[]? bodyRaces = null, Func<Materials.Baked, Vector4?>? tint = null, Func<string[], bool>? shows = null)
     {
         MdlReader model;
         try
@@ -20,6 +20,7 @@ static class MeshExport
         foreach (var mesh in model.Meshes)
         {
             if (mesh.Positions.Length == 0 || mesh.Indices.Length == 0) continue;
+            if (shows is not null && mesh.Parts.Count > 0 && !Keep(mesh, shows)) continue;
             var materialPath = ResolveMaterial(path, mesh.Material, variant);
             // Skin shows the wearer's body, whichever race's model the gear borrowed.
             if (bodyRaces is not null && System.Text.RegularExpressions.Regex.IsMatch(mesh.Material, @"^/mt_c\d{4}b"))
@@ -28,7 +29,7 @@ static class MeshExport
             if (!game.FileExists(materialPath)) materialPath = System.Text.RegularExpressions.Regex.Replace(materialPath, @"mt_c\d{4}", "mt_c0101");
             var baked = Materials.Bake(game, materialPath, maxTexture);
             var factor = tint?.Invoke(baked) ?? baked.Factor ?? (baked.Png is null ? new Vector4(0.55f, 0.58f, 0.65f, 1f) : null);
-            var material = glb.Material(baked.Key, baked.Png, baked.Cutout, factor, baked.Shader, baked.Constants, baked.Mask, baked.Second);
+            var material = glb.Material(baked.Key, baked.Png, baked.Cutout, factor, baked.Shader, baked.Constants, baked.Mask, baked.Second, baked.Normal);
             var (joints, weights) = skeletonBones is null ? (null, null) : Skinning(mesh, model.BoneNames, skeletonBones);
             var (positions, normals) = deform is null ? (mesh.Positions, mesh.Normals) : Deform(mesh, model.BoneNames, deform);
             // A light shaft is painted by its vertices; elsewhere their colours steer the shader instead.
@@ -38,6 +39,24 @@ static class MeshExport
             prims.Add(new(positions, normals, mesh.Uvs, colors, mesh.Indices, material, joints, weights, blend is null ? null : mesh.Uvs2, blend));
         }
         return prims.Count == 0 ? null : glb.Mesh(Path.GetFileName(path), prims);
+    }
+
+    // Only the runs that show, and only their vertices. False when nothing is left.
+    private static bool Keep(MdlReader.MeshData mesh, Func<string[], bool> shows)
+    {
+        if (mesh.Parts.All(p => shows(p.Attributes))) return true;
+        uint[] indices = [.. mesh.Parts.Where(p => shows(p.Attributes)).SelectMany(p => mesh.Indices.AsSpan(p.Start, p.Count).ToArray())];
+        if (indices.Length == 0) return false;
+        int[] kept = [.. indices.Distinct().Order().Select(i => (int)i)];
+        var to = kept.Select((v, i) => (v, i)).ToDictionary(x => (uint)x.v, x => (uint)x.i);
+        T[] Pick<T>(T[] all) => all.Length == 0 ? all : [.. kept.Select(i => all[i])];
+        mesh.Indices = [.. indices.Select(i => to[i])];
+        mesh.Positions = Pick(mesh.Positions); mesh.Normals = Pick(mesh.Normals); mesh.Uvs = Pick(mesh.Uvs);
+        if (mesh.Uvs2 is not null) mesh.Uvs2 = Pick(mesh.Uvs2);
+        if (mesh.Colors is not null) mesh.Colors = Pick(mesh.Colors);
+        if (mesh.Joints is not null) mesh.Joints = Pick(mesh.Joints);
+        if (mesh.Weights is not null) mesh.Weights = Pick(mesh.Weights);
+        return true;
     }
 
     // Each vertex moved by its bones' deforms, blended by weight.

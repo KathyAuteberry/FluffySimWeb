@@ -102,6 +102,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0d1020; col
 #menu.together:not(.hidden) { display: flex; flex-direction: column; } #menu.together > * { flex: none; } #menu.together > h1 { order: -3; }
 #menu.together > #mp-box { order: -2; } #menu.together > .buttons { order: -1; margin-bottom: 14px; }
 #menu.guest > label:has(#duty, #scenario, #strat, #seed), #menu.guest > .mode, #menu.guest > #learn-options, #menu.guest > .buttons { display: none; }
+#menu.guest > #load-bar:not([hidden]), #menu.guest > #load-bar:not([hidden]) + #load-status { order: -1; }
 #mp-box .buttons, #mp-box .session { align-items: center; }
 #mp-box .session { display: flex; gap: 8px; margin: 10px 0; } #mp-session { font: 700 20px ui-monospace, monospace; letter-spacing: 3px; } #mp-leave { margin-left: auto; }
 #mp-box .session [hidden] { display: none; }

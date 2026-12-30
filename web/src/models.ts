@@ -93,7 +93,7 @@ export class ModelLibrary {
     let template = this.loading.get(file);
     if (!template) {
       template = this.loader.loadAsync(`${import.meta.env.BASE_URL}assets/${file}`)
-        .then((gltf) => { gltf.scene.traverse(shadeCharacter); shareSkeletons(gltf.scene); joinPieces(gltf.scene); gltf.scene.traverse(makeFadable); return gltf; })
+        .then((gltf) => { gltf.scene.traverse(shadeCharacter); shareSkeletons(gltf.scene); showParts(gltf.scene, []); joinPieces(gltf.scene); gltf.scene.traverse(makeFadable); return gltf; })
         .catch((e) => { console.warn(`model ${file}`, e); return null; });
       this.loading.set(file, template);
     }
@@ -106,6 +106,14 @@ export class ModelLibrary {
     object.traverse((o) => { if ((o as THREE.Bone).isBone && !holdsMesh(o)) o.visible = false; });
     return { object, clips: gltf.animations };
   }
+}
+
+// The parts of a boss a timeline switches on (the blades Shiva kicks with), by their number.
+export function showParts(object: THREE.Object3D, shown: number[]): void {
+  for (const o of partsOf(object)) o.traverse((m) => { if ((m as THREE.Mesh).isMesh) m.visible = shown.includes(Number(o.name.slice(4))); });
+}
+function partsOf(object: THREE.Object3D): THREE.Object3D[] {
+  return object.children.flatMap((o) => (/^part\d$/.test(o.name) ? [o] : partsOf(o)));
 }
 
 function holdsMesh(o: THREE.Object3D): boolean { return (o as THREE.Mesh).isMesh || o.children.some(holdsMesh); }
@@ -197,7 +205,8 @@ function joinPieces(scene: THREE.Object3D): void {
   const first = pieces[0];
   const alike = pieces.filter((p) => p.skeleton === first.skeleton && p.matrixWorld.equals(first.matrixWorld) && p.bindMatrix.equals(first.bindMatrix)
     && Object.keys(p.geometry.attributes).sort().join() === Object.keys(first.geometry.attributes).sort().join());
-  const materials = [...new Set(alike.map((p) => p.material as THREE.MeshStandardMaterial))].slice(0, MAX_MAPS);
+  let maps = 0;
+  const materials = [...new Set(alike.map((p) => p.material as THREE.MeshStandardMaterial))].filter((m) => (maps += m.emissiveMap ? 2 : 1) <= MAX_MAPS);
   const joined = alike.filter((p) => materials.includes(p.material as THREE.MeshStandardMaterial));
   if (joined.length < 2) return;
   const geometry = mergeGeometries(joined.map((p) => {
@@ -221,16 +230,19 @@ function joinedMaterial(materials: THREE.MeshStandardMaterial[]): THREE.MeshStan
   const material = new THREE.MeshStandardMaterial({ roughness, metalness, side, map: materials[0].map, alphaTest: 0.5 });
   material.onBeforeCompile = (shader) => {
     materials.forEach((m, i) => { shader.uniforms[`map${i}`] = { value: m.map }; });
+    materials.forEach((m, i) => { if (m.emissiveMap) shader.uniforms[`glow${i}`] = { value: m.emissiveMap }; });
     shader.uniforms.pieceTint = { value: materials.map((m) => m.color) };
     shader.uniforms.pieceCut = { value: materials.map((m) => m.alphaTest) };
     shader.vertexShader = `attribute float piece;\nflat varying int vPiece;\n${shader.vertexShader}`
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPiece = int(piece + 0.5);');
     const pick = materials.map((_, i) => `${i ? 'else ' : ''}if (vPiece == ${i}) texel = textureGrad(map${i}, vMapUv, across, down);`).join('\n');
-    shader.fragmentShader = `flat varying int vPiece;\n${materials.map((_, i) => `uniform sampler2D map${i};`).join('\n')}
+    const glows = materials.flatMap((m, i) => (m.emissiveMap ? [i] : []));
+    shader.fragmentShader = `flat varying int vPiece;\n${glows.map((i) => `uniform sampler2D glow${i};`).join('\n')}\n${materials.map((_, i) => `uniform sampler2D map${i};`).join('\n')}
 uniform vec3 pieceTint[${materials.length}];\nuniform float pieceCut[${materials.length}];\n${shader.fragmentShader}`
       .replace('#include <map_fragment>', `vec2 across = dFdx(vMapUv), down = dFdy(vMapUv);\nvec4 texel = vec4(1.0);\n${pick}\ndiffuseColor *= vec4(texel.rgb * pieceTint[vPiece], texel.a);`)
+      .replace('#include <emissivemap_fragment>', glows.map((i) => `if (vPiece == ${i}) totalEmissiveRadiance += textureGrad(glow${i}, vMapUv, across, down).rgb;`).join('\n'))
       .replace('#include <alphatest_fragment>', 'if (diffuseColor.a < pieceCut[vPiece]) discard;\ndiffuseColor.a = 1.0;');
   };
-  material.customProgramCacheKey = () => `pieces${materials.length}`;
+  material.customProgramCacheKey = () => `pieces${materials.map((m) => (m.emissiveMap ? 'g' : 'p')).join('')}`;
   return material;
 }

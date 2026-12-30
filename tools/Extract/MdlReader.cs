@@ -15,6 +15,7 @@ sealed class MdlReader
         public ushort[][]? Joints;
         public float[][]? Weights;
         public uint[] Indices = [];
+        public List<(int Start, int Count, string[] Attributes)> Parts = [];
         public string Material = "";
     }
 
@@ -22,13 +23,13 @@ sealed class MdlReader
     public string[] BoneNames { get; }
 
     // Some background parts list no regular LOD 0 meshes; the game still draws their meshes that
-    // aren't water, shadow or vertical-fog ones.
+    // aren't water or shadow ones.
     private static IEnumerable<int> MeshIndices(Mdl mdl)
     {
         var lod = mdl.Lods[0];
         if (lod.MeshCount > 0) return Enumerable.Range(lod.MeshIndex, lod.MeshCount);
         var special = new HashSet<int>();
-        for (var k = 0; k < 8; k += 2)
+        for (var k = 0; k < 6; k += 2)
             for (var i = 0; i < lod.Extra[k + 1]; i++) special.Add(lod.Extra[k] + i);
         return Enumerable.Range(0, mdl.Meshes.Length).Where(i => !special.Contains(i));
     }
@@ -90,6 +91,7 @@ sealed class MdlReader
             var indexBase = (int)(lod.IndexDataOffset + mesh.StartIndex * 2);
             md.Indices = new uint[mesh.IndexCount];
             for (var i = 0; i < mesh.IndexCount; i++) md.Indices[i] = BitConverter.ToUInt16(data, indexBase + i * 2);
+            foreach (var s in mdl.Submeshes.Skip(mesh.SubmeshIndex).Take(mesh.SubmeshCount)) md.Parts.Add(((int)(s.StartIndex - mesh.StartIndex), (int)s.IndexCount, s.Attributes));
             Meshes.Add(md);
         }
     }

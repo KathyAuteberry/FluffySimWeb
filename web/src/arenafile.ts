@@ -108,8 +108,8 @@ export class ArenaParts {
   // What a mesh still lacks.
   missing(mesh: THREE.Mesh): Item[] {
     const material = mesh.material as THREE.Material;
-    const second = (material.userData.layerUniforms as { second?: { value: THREE.Texture } } | undefined)?.second?.value;
-    const pictures = [...Object.values(material), second].filter((t): t is THREE.Texture => t instanceof THREE.Texture && this.pictures.has(t));
+    const uniforms = { ...(material as THREE.ShaderMaterial).uniforms, ...material.userData.layerUniforms as Record<string, THREE.IUniform> };
+    const pictures = [...new Set([...Object.values(material), ...Object.values(uniforms).map((u) => u.value)])].filter((t): t is THREE.Texture => t instanceof THREE.Texture && this.pictures.has(t));
     return [...pictures, ...(this.shapes.has(mesh.geometry) ? [mesh.geometry] : [])].filter((i) => !this.ready.has(i));
   }
 

@@ -38,6 +38,7 @@ static class Arena
         var groups = new Dictionary<uint, string>();
         var weathered = new SortedDictionary<uint, SortedSet<uint>>();
         var weathers = new SortedSet<uint>();
+        string? ambient = null;
         foreach (var lgbName in new[] { "bg", "planmap", "planevent", "planlive", "vfx" })
         {
             var lgb = game.GetFile<LgbFile>($"{bgRoot}/level/{lgbName}.lgb");
@@ -47,6 +48,7 @@ static class Arena
                 var key = $"{lgbName}:{layer.LayerId}:{layer.Name}";
                 Env.Follow(game, layer, weathered, weathers);
                 foreach (var obj in layer.InstanceObjects) if (obj.Object is SharedGroupInstanceObject sg) groups[obj.InstanceId] = sg.AssetPath;
+                foreach (var obj in layer.InstanceObjects) if (obj.Object is EnvLocationInstanceObject place) ambient ??= place.SHAmbientLightAssetPath;
                 var before = placed.Count;
                 foreach (var obj in layer.InstanceObjects) Collect(game, obj, Matrix4x4.Identity, key, placed, 0, obj.InstanceId, 0);
                 if (opts.List && placed.Count > before)
@@ -64,7 +66,7 @@ static class Arena
             if (opts.SkipLayers.Any(l => p.Layer.Contains(l))) return false;
             if (opts.Centers.Length == 0) return true;
             var pos = new Vector2(p.World.M41, p.World.M43);
-            return p.Layer == "terrain" || opts.Centers.Any(c => Vector2.Distance(pos, c) <= opts.Radius);
+            return p.Layer == "terrain" || IsBackdrop(p.Mdl) || opts.Centers.Any(c => Vector2.Distance(pos, c) <= opts.Radius);
         }).ToList();
         Console.WriteLine($"{placed.Count} model placements, {selected.Count} selected");
         if (opts.List) return [];
@@ -83,7 +85,7 @@ static class Arena
             if (mesh is { } m) { glb.Node($"{p.Layer}|{Path.GetFileNameWithoutExtension(p.Mdl)}|{p.Group}|{p.Sub}{(p.Motions is { } moves ? "|" + string.Join('_', moves) : "")}", m, p.World); n++; }
         }
         // What the weather shows, and how it lights the arena.
-        var looks = Env.Looks(game, $"bg/{bg}.lvb");
+        var looks = Env.Looks(game, $"bg/{bg}.lvb", ambient);
         foreach (var sky in looks.Values.Select(l => l.Sky).Where(s => s != 0).Distinct())
             if (game.GetFile<TexFile>($"bgcommon/nature/sky/texture/sky_{sky:D3}.tex") is { } picture)
                 File.WriteAllBytes(Path.Combine(dir, $"sky-{sky}.png"), Png.FromBgra(picture.ImageData, picture.Header.Width, picture.Header.Height));
@@ -124,6 +126,9 @@ static class Arena
         return effects.Select(p => p.Mdl).Distinct().ToList();
     }
 
+    // Light shafts and fog planes make up the background, so they stand far outside the arena.
+    private static bool IsBackdrop(string model) => System.Text.RegularExpressions.Regex.IsMatch(model, @"_(lsf|vfog|vfg)\d*\.mdl$");
+
     private static List<GroupMotion> motions = [];
 
     private static float[] Elements(Matrix4x4 m) => [m.M11, m.M12, m.M13, m.M14, m.M21, m.M22, m.M23, m.M24, m.M31, m.M32, m.M33, m.M34, m.M41, m.M42, m.M43, m.M44];
@@ -142,8 +147,7 @@ static class Arena
         var world = ToMatrix(obj.Transform) * parent;
         switch (obj.Object)
         {
-            // Light shafts and fog volumes are additive effects, not geometry.
-            case BGInstanceObject bgObj when bgObj.AssetPath.EndsWith(".mdl") && !System.Text.RegularExpressions.Regex.IsMatch(bgObj.AssetPath, @"_(lsf|vfog|vfg)\d*\.mdl$"):
+            case BGInstanceObject bgObj when bgObj.AssetPath.EndsWith(".mdl"):
                 placed.Add(new(bgObj.AssetPath, world, layer, depth == 0 ? 0 : group, depth == 0 ? obj.InstanceId : sub, Motions: moves));
                 break;
             case LightInstanceObject light:

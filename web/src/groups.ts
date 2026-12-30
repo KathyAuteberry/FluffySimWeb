@@ -1,3 +1,4 @@
+import * as THREE from 'three';
 import type { Anchor, Effect, VfxSystem } from './vfx';
 
 // What a shared group's timeline tells an effect: its place in the group, the frame, what, and which trigger.
@@ -28,7 +29,7 @@ export class EffectGroups {
     const steps = bits.flatMap((bit) => plays[bit]?.Do ?? []).sort((a, b) => a[1] - b[1]);
     // UNVERIFIED: of an earlier timeline only what it would still have started is dropped.
     for (let i = this.waiting.length - 1; i >= 0; i--) if (this.waiting[i].group === group && this.waiting[i].step[2] === BEGIN) this.waiting.splice(i, 1);
-    const begin = (sub: number) => (): Held | null => { const e = place(sub); return e && new Held(this.vfx, e.path, e.anchor); };
+    const begin = (sub: number) => (): Held | null => { const e = place(sub); return e && new Held(this.vfx, e.path, e.anchor, group, sub); };
     if (!settled) { for (const step of steps) this.waiting.push({ at: this.clock + step[1] / 30, group, step, begin: begin(step[0]) }); this.update(0); return; }
     for (const sub of new Set(steps.map((s) => s[0]))) {
       const own = steps.filter((s) => s[0] === sub), last = own.map((s) => s[2]).lastIndexOf(END);
@@ -74,11 +75,12 @@ class Held {
   private stopped = false;
   private readonly fired: number[] = [];
 
-  constructor(vfx: VfxSystem, readonly path: string, anchor: Anchor) {
+  constructor(vfx: VfxSystem, readonly path: string, anchor: Anchor, group: string, sub: number) {
     void vfx.spawn(path, anchor).then((e) => {
       if (!e) return;
       if (this.stopped) { vfx.remove(e); return; }
       this.effect = e;
+      e.stack = { on: `${group}@${anchor.position(new THREE.Vector3()).toArray().map((v) => v.toFixed(2)).join()}`, turn: sub };
       for (const n of this.fired) e.fire(n);
     });
   }

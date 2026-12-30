@@ -6,7 +6,9 @@ sealed class Mdl
 {
     public readonly record struct Element(byte Stream, byte Offset, byte Type, byte Usage, byte UsageIndex);
     public readonly record struct Lod(ushort MeshIndex, ushort MeshCount, uint VertexDataOffset, uint IndexDataOffset, ushort[] Extra);
-    public readonly record struct Mesh(ushort VertexCount, uint IndexCount, ushort MaterialIndex, ushort BoneTableIndex, uint StartIndex, uint[] VertexBufferOffset, byte[] VertexBufferStride);
+    public readonly record struct Mesh(ushort VertexCount, uint IndexCount, ushort MaterialIndex, ushort BoneTableIndex, uint StartIndex, uint[] VertexBufferOffset, byte[] VertexBufferStride, ushort SubmeshIndex, ushort SubmeshCount);
+    // A run of a mesh's indices, and what must be switched on for it to show.
+    public sealed record Submesh(uint StartIndex, uint IndexCount, string[] Attributes);
 
     public uint Version;
     public byte[] Data = [];
@@ -14,6 +16,7 @@ sealed class Mdl
     public Lod[] Lods = [];
     public Mesh[] Meshes = [];
     public string[] Materials = [];
+    public Submesh[] Submeshes = [];
     public string[] Bones = [];
     public ushort[][] BoneTables = [];
 
@@ -82,17 +85,23 @@ sealed class Mdl
             var vertexCount = r.ReadUInt16(); r.ReadUInt16();
             var indexCount = r.ReadUInt32();
             var material = r.ReadUInt16();
-            r.ReadUInt16(); r.ReadUInt16();
+            var submeshIndex = r.ReadUInt16(); var submeshes = r.ReadUInt16();
             var boneTable = r.ReadUInt16();
             var startIndex = r.ReadUInt32();
             uint[] offsets = [r.ReadUInt32(), r.ReadUInt32(), r.ReadUInt32()];
             byte[] strides = [r.ReadByte(), r.ReadByte(), r.ReadByte()];
             r.ReadByte();
-            m.Meshes[i] = new Mesh(vertexCount, indexCount, material, boneTable, startIndex, offsets, strides);
+            m.Meshes[i] = new Mesh(vertexCount, indexCount, material, boneTable, startIndex, offsets, strides, submeshIndex, submeshes);
         }
-        r.ReadBytes(attributeCount * 4);
+        var attributes = Enumerable.Range(0, attributeCount).Select(_ => Str(strings, r.ReadUInt32())).ToArray();
         r.ReadBytes(terrainShadowMeshCount * 20);
-        r.ReadBytes(submeshCount * 16);
+        m.Submeshes = new Submesh[submeshCount];
+        for (var i = 0; i < submeshCount; i++)
+        {
+            var (start, count, mask) = (r.ReadUInt32(), r.ReadUInt32(), r.ReadUInt32());
+            r.ReadUInt16(); r.ReadUInt16();
+            m.Submeshes[i] = new Submesh(start, count, [.. attributes.Where((_, k) => k < 32 && (mask >> k & 1) != 0)]);
+        }
         r.ReadBytes(terrainShadowSubmeshCount * 10);
         m.Materials = Enumerable.Range(0, materialCount).Select(_ => Str(strings, r.ReadUInt32())).ToArray();
         m.Bones = Enumerable.Range(0, boneCount).Select(_ => Str(strings, r.ReadUInt32())).ToArray();

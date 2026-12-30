@@ -8,7 +8,7 @@ using Lumina.Data.Files;
 static class Materials
 {
     public sealed record Baked(byte[]? Png, bool Cutout, string Key, Vector4? Factor, string? Shader = null,
-        IReadOnlyDictionary<string, float[]>? Constants = null, byte[]? Mask = null, byte[]? Second = null);
+        IReadOnlyDictionary<string, float[]>? Constants = null, byte[]? Mask = null, byte[]? Second = null, byte[]? Normal = null);
 
     // The shader constants the page applies, by name. IDs are CRC32s of the names.
     private static readonly Dictionary<uint, string> Named = new()
@@ -19,9 +19,22 @@ static class Materials
         [0xAA676D0F] = "multiEmissive", // g_MultiEmissiveColor
         [0xA5D02C52] = "uvScale", // g_ColorUVScale: the first layer's, then the second's
         [0x9A696A17] = "scroll", // bguvscroll.shpk: UNVERIFIED, read as each layer's scroll in texture widths a second
-        [0xD27C58B9] = "color", // lightshaft.shpk's tint
-        [0x5926A043] = "scroll0", // lightshaft.shpk: UNVERIFIED, read as its first texture's scroll
-        [0xC02FF1F9] = "scroll1", // lightshaft.shpk: UNVERIFIED, read as its second texture's scroll
+        [0xB5545FBB] = "normalScale", // g_NormalScale
+        [0xEEF5665F] = "mirror", // crystal.shpk: how much of its colour is its surroundings
+        [0xD27C58B9] = "color", // lightshaft.shpk's tint, verticalfog.shpk's for its even part, with the most it covers
+        [0x5926A043] = "shaftU", // lightshaft.shpk: the axes, in the piece's own frame, that lay its second texture over the world
+        [0xC02FF1F9] = "shaftV",
+        [0x14D8E13D] = "shaftScroll", // and how that glides
+        [0x17A52926] = "shaftNear", // lightshaft.shpk: fades out near the camera
+        [0x71DBDA81] = "shaftFacing", // lightshaft.shpk: 1 shows it from every side alike, 0 only face on
+        [0x35DC0B6F] = "cloudColor", // verticalfog.shpk, all below
+        [0x72181E22] = "cloudScroll",
+        [0xBCBA70E1] = "fogDensity",
+        [0x94B40EEE] = "fogFalloff",
+        [0xD04CB491] = "cloudDensity",
+        [0xA9295FEF] = "cloudDepth",
+        [0x0A00B0A1] = "cloudSpread",
+        [0xBFCC6602] = "cloudScale",
     };
 
     private static readonly Dictionary<string, Baked> cache = new();
@@ -37,7 +50,7 @@ static class Materials
         var raw = game.GetFile(materialPath)?.Data;
         if (raw is null) return new(null, false, materialPath, null);
         var mtrl = Parse(raw);
-        // A light shaft's second texture masks its first: the game lights only where both are bright.
+        // A light shaft shows its two textures multiplied; with one, that one twice.
         byte[]? mask = null;
         if (mtrl.Shader == "lightshaft.shpk" && mtrl.Textures.Length > 1 && Texture(game, mtrl.Textures[1], maxTexture) is { } m)
             mask = Png.FromBgra(m.Bgra, m.W, m.H);
@@ -62,7 +75,24 @@ static class Materials
         // emissive constant. Written as the six faces below each other: +X, -X, +Y, -Y, +Z, -Z.
         if (mtrl.Shader == "crystal.shpk" && mtrl.Textures.FirstOrDefault(t => t.EndsWith("_e.tex")) is { } env && Cube(game, env) is { } faces)
             second = Png.FromBgra(faces.Bgra, faces.W, faces.H);
-        return BakeTextures(game, materialPath, mtrl, maxTexture) with { Shader = mtrl.Shader, Constants = constants, Mask = mask, Second = second };
+        byte[]? normal = null;
+        if (mtrl.Shader == "crystal.shpk" && mtrl.Textures.FirstOrDefault(t => t.EndsWith("_n.tex")) is { } bumps && Texture(game, bumps, maxTexture) is { } n)
+            normal = Png.FromBgra(Upright(n.Bgra), n.W, n.H);
+        var baked = BakeTextures(game, materialPath, mtrl, maxTexture);
+        return baked with { Shader = mtrl.Shader, Constants = constants, Mask = mask ?? baked.Mask, Second = second, Normal = normal };
+    }
+
+    // The game reads two directions of a normal map (red, green) and works out the third.
+    private static byte[] Upright(byte[] bgra)
+    {
+        var full = (byte[])bgra.Clone();
+        for (var i = 0; i < full.Length; i += 4)
+        {
+            float x = full[i + 2] / 255f - 0.5f, y = full[i + 1] / 255f - 0.5f;
+            full[i] = (byte)MathF.Round(255 * (0.5f + MathF.Sqrt(MathF.Max(0.25f - x * x - y * y, 0))));
+            full[i + 3] = 255;
+        }
+        return full;
     }
 
     private static (byte[] Bgra, int W, int H)? Cube(GameData game, string path)
@@ -108,7 +138,7 @@ static class Materials
     private static Baked BakeTextures(GameData game, string materialPath, Mtrl mtrl, int maxTexture)
     {
         string? Find(params string[] suffixes) => mtrl.Textures.FirstOrDefault(t => suffixes.Any(t.EndsWith));
-        var diffusePath = Find("_d.tex", "_base.tex")
+        var diffusePath = mtrl.Shader is "lightshaft.shpk" or "verticalfog.shpk" ? mtrl.Textures.FirstOrDefault() : Find("_d.tex", "_base.tex")
                           ?? mtrl.Textures.FirstOrDefault(t => !new[] { "_n.tex", "_norm.tex", "_s.tex", "_m.tex", "_mask.tex", "_id.tex" }.Any(t.EndsWith) && !t.Contains("dummy") && !t.EndsWith("_e.tex"));
         var character = mtrl.Shader.StartsWith("character");
         var idPath = character ? Find("_id.tex") : null;
@@ -127,9 +157,12 @@ static class Materials
         // Their own base texture is one the install holds without its beginning. White in its place would drown the glow.
         var bare = scroll is not null && diffusePath is not null && diffuse is null;
         if (diffuse is null && !useTable) return new(null, false, materialPath, null);
+        // These two keep a surface's opacity in the blue of its normal map: feathers are cut out of plain cards by it.
+        var opacity = mtrl.Shader is "character.shpk" or "characterlegacy.shpk" && Find("_n.tex", "_norm.tex") is { } normal ? Texture(game, normal, maxTexture) : null;
         var (w, h) = diffuse is { } d ? (d.W, d.H) : scroll is { } sc ? (sc.W, sc.H) : (index!.Value.W, index!.Value.H);
         var outBgra = new byte[w * h * 4];
-        var transparent = 0;
+        var glowing = new byte[w * h * 4];
+        int transparent = 0, cut = 0, lit = 0;
         for (var y = 0; y < h; y++)
         for (var x = 0; x < w; x++)
         {
@@ -142,17 +175,22 @@ static class Materials
                 // An id map's red picks a pair of rows and its green mixes them, full green being the first.
                 var (row, glow) = idPath is not null ? Row(mtrl, px.Z /* red, BGRA order */, 1 - px.Y) : Row(mtrl, px.W, 0);
                 if (scroll is { } over) { var o4 = Sample(over, x * over.W / w, y * over.H / h); glow *= new Vector3(o4.X, o4.Y, o4.Z); }
-                c = new Vector4(c.X * row.X + glow.X, c.Y * row.Y + glow.Y, c.Z * row.Z + glow.Z, c.W);
+                c = new Vector4(c.X * row.X, c.Y * row.Y, c.Z * row.Z, c.W);
+                // Light of its own, which the game adds after lighting the surface.
+                for (var k = 0; k < 3; k++) glowing[o + k] = (byte)Math.Clamp(glow[k] * 255, 0, 255);
+                glowing[o + 3] = 255;
+                if (glow.X + glow.Y + glow.Z > 0.05f) lit++;
                 if (diffuse is null) c.W = 1;
             }
+            if (opacity is { } op && Sample(op, x * op.W / w, y * op.H / h).X is var solid && solid < 0.996f) { c.W = Math.Min(c.W, solid); if (solid < 0.5f) cut++; }
             outBgra[o] = (byte)Math.Clamp(c.X * 255, 0, 255);
             outBgra[o + 1] = (byte)Math.Clamp(c.Y * 255, 0, 255);
             outBgra[o + 2] = (byte)Math.Clamp(c.Z * 255, 0, 255);
             outBgra[o + 3] = (byte)Math.Clamp(c.W * 255, 0, 255);
             if (outBgra[o + 3] < 128) transparent++;
         }
-        var cutout = transparent > w * h / 50;
-        return new(Png.FromBgra(outBgra, w, h), cutout, materialPath, null);
+        var cutout = transparent > w * h / 50 || cut > w * h / 1000;
+        return new(Png.FromBgra(outBgra, w, h), cutout, materialPath, null, Mask: lit > 0 ? Png.FromBgra(glowing, w, h) : null);
     }
 
     // Hair, brows and lashes have no colour texture: the hair colour tints them. The normal map's
@@ -184,8 +222,7 @@ static class Materials
         return new Vector4(t.Bgra[o], t.Bgra[o + 1], t.Bgra[o + 2], t.Bgra[o + 3]) / 255f;
     }
 
-    // The table's diffuse, BGR to match the texel order. The table stores colour squared.
-    // UNVERIFIED: the row's glow is added to the baked colour, standing in for emission.
+    // The table's diffuse and glow, BGR to match the texel order. The table stores colour squared.
     private static (Vector3 Diffuse, Vector3 Glow) Row(Mtrl m, float key, float mix)
     {
         var pair = Math.Clamp((int)MathF.Round(key * 15f), 0, 15);
@@ -202,7 +239,9 @@ static class Materials
         try
         {
             var file = Locked.File<TexFile>(game, path);
-            t = file is null ? null : Png.Downscale(file.ImageData, file.Header.Width, file.Header.Height, max);
+            t = file is null ? null : Png.Downscale(file.ImageData, file.Header.Width, file.Header.Height,
+                // A character's oblong picture is two square ones: halving it would blur both.
+                path.StartsWith("chara/") && file.Header.Width * file.Header.Height <= 2 * max * max ? Math.Max(file.Header.Width, file.Header.Height) : max);
         }
         catch (Exception e) { Console.Error.WriteLine($"  texture {path}: {e.Message}"); t = null; }
         return textures[path] = t;

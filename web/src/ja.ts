@@ -58,6 +58,7 @@ export const JA: Record<string, string> = {
   'The fight is on. Stop it to change seats.': 'シミュレーション中です。枠を変えるには Stop を押してください。', 'The fight is on. Seats can be changed once the host stops it.': 'シミュレーション中です。枠はホストが終了したあとに変えられます。',
   'Waiting for {who}…': '{who} を待っています…', 'Asking everyone if they are ready…': '全員の準備を確認中…', 'Click a free seat to take it.': '空いている枠をクリックして選んでください。',
   'Waiting for {who} to take a seat.': '{who} さんが枠を選ぶのを待っています。', 'Everyone has a seat. Press Start when you are ready; bots play the free ones.': '全員が枠を選びました。準備ができたら Start を押してください。空いている枠はボットが入ります。',
+  'Your browser is still preparing the fight. The host can already start it.': 'ブラウザがまだ戦闘を準備中です。ホストはもう開始できます。',
   'Ready. {host} starts the fight.': '準備完了。{host} さんが開始します。', 'Ready. The host starts the fight.': '準備完了。ホストが開始します。',
   'Your seat. Click to give it up.': '自分の枠です。クリックで取り消します。', '{name} sits here': '{name} さんの枠です', 'Take this seat': 'この枠を選ぶ', 'Free': '空き', 'a bot plays it': 'ボットが担当',
   'No seat yet: {who}': '枠が未定：{who}', '{name} (you)': '{name}（自分）', '{name} (host)': '{name}（ホスト）', 'Take a seat under “Play together”': '「マルチプレイ」で枠を選んでください', 'Multiplayer: {what}': 'マルチプレイ：{what}',

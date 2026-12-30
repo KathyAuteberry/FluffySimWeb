@@ -7,12 +7,13 @@ import { JOBS_OF_ROLE, ROLES, ROLE_SHORT, roleColor } from './roles';
 import type { PacketClient } from './client';
 import { played, type GroupPlays } from './groups';
 import { Warmer } from './warm';
-import { BodyFade, type ModelLibrary } from './models';
+import { BodyFade, showParts, type ModelLibrary } from './models';
 import { iconUrl, markerIconUrl } from './gamedata';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { type ArenaParts, loadArenaFile } from './arenafile';
 import { otherPhase, phaseWeathers, NEVER_SHOWN } from './arenas';
 import { poseLikeHavok } from './bones';
+import { fogMaterial, lightBackdrop, runBackdrop, shaftMaterial, type BackdropData } from './backdrop';
 import { Sky, type WeatherLook } from './sky';
 import { SceneEffects, tethers } from './effects';
 import { ScreenPipeline } from './screenfx';
@@ -27,6 +28,7 @@ interface ActorView {
   marker: HTMLImageElement | null;
   anim: ActorAnimation | null;
   fade?: BodyFade;
+  model: THREE.Object3D | null; parts: string; // The switched parts it shows.
   speed: number; thrown: number;
   measured?: { height: number; at: number };
   bones?: { mesh: THREE.SkinnedMesh; byName: Map<string, THREE.Bone> };
@@ -148,6 +150,15 @@ const PLAIN_SUN = 0.18, NIGHT = 0x0d1020;
 const SUN = 1.9, AMBIENT = 0.8, MIST_SKY = 0.35, MIST = [40, 500];
 // A colour written past the shaders' encoding, given as the display value it should show as.
 const shownAs = (hex: number): THREE.Color => new THREE.Color().setHex(hex, THREE.LinearSRGBColorSpace);
+
+// The weathers lit with the game's own values: Futures Rewritten's P2 and Dancing Mad's P1. UNVERIFIED, a list of our
+// own: nothing in the weathers' values sets these apart, and each arena has one ambient light for all of them. Under the
+// others the same values make most floors too bright, so they keep the light matched to pictures.
+const GAME_LIT: Record<string, number[]> = { 1238: [35], 1363: [78] };
+// The game multiplies a surface's colour by the light on it, where three.js also divides by pi. Its lights are their
+// colour, linear, times their strength.
+const GAME_LIGHT = Math.PI;
+const squared = (c: number[], out: THREE.Color): THREE.Color => out.setRGB((c[0] / 255) ** 2, (c[1] / 255) ** 2, (c[2] / 255) ** 2, THREE.LinearSRGBColorSpace);
 
 type MapPlay = PacketClient['mapPlays'][number];
 interface Judged { key: string; pieces: { o: THREE.Object3D; switched: boolean; shown: boolean }[] }
@@ -293,6 +304,8 @@ export class SceneView {
           let m = shaded.get(mesh.material);
           if (!m) shaded.set(mesh.material, m = shadeAsGame(mesh.material));
           mesh.material = m;
+          // Behind everything else that is see-through. UNVERIFIED: the game's own order.
+          if (m.userData.shader === 'verticalfog.shpk') mesh.renderOrder = -1;
         });
         group.add(gltf.scene);
         this.arenaTerritory = territory;
@@ -426,8 +439,10 @@ export class SceneView {
     return played(plays, p.timeline, p.state).flatMap((bit) => plays[bit].Do.flatMap(([sub]) => this.groupEffects.get(`${group}|${sub}`)?.path ?? []));
   }
 
+  private readonly forms = new Map<number, number | undefined>();
   // The ModelState a BNpcState row sets.
   modelState(row: number): number { return this.effects.vfx.modelState(row); }
+  warpsOut(row: number): boolean { return this.effects.vfx.warpsOut(row); }
 
   // Tenths of a second the client adds to an action's cast bar.
   castExtra(action: number): number | undefined { return (this.effects.vfx.action(action) as { extra?: number } | null)?.extra; }
@@ -467,15 +482,18 @@ export class SceneView {
   }
 
   // For a fight that was not rehearsed: everything its phase could show, whatever the map effects. Its arena
-  // may be still to come.
-  private expectedPhase: { phase: string | undefined } | null = null;
-  expectPhase(phase: string | undefined): void {
-    this.expectedPhase = { phase };
-    this.preparePhase();
+  // may be still to come, and until then another duty's stands there, whose phases have the same names.
+  private expectedPhase: { phase: string | undefined; territory?: number } | null = null;
+  expectPhase(scenario: string, phase: string | undefined): void {
+    const expected: NonNullable<typeof this.expectedPhase> = this.expectedPhase = { phase };
+    this.also(this.warmer.place(scenario).then((place) => {
+      expected.territory = place?.territory;
+      if (this.expectedPhase === expected) this.preparePhase();
+    }));
   }
 
   private preparePhase(): void {
-    if (!this.expectedPhase) return;
+    if (!this.expectedPhase || this.expectedPhase.territory !== this.arenaTerritory) return;
     const { phase } = this.expectedPhase;
     for (const weather of phaseWeathers(this.arenaTerritory, phase)) this.prepareParts({ phase, weather, layers: new Map(), mapEffects: 'any' });
   }
@@ -639,12 +657,18 @@ export class SceneView {
 
   private lightArena(): void {
     const { phase, weather } = this.shownState, look = this.weather?.looks[weather], own = FILLS[`${this.arenaTerritory} ${phase}`];
+    const around = GAME_LIT[this.arenaTerritory]?.includes(weather) ? look?.around : undefined;
+    this.arena?.traverse((o) => { if (o.userData.light) lightLamp(o as THREE.SpotLight, !!around); });
     const lit = !!look || this.dimLights() >= FLOOR_LIGHT / 4, fill = own ?? (lit ? FILL : UNLIT_FILL);
     this.arenaFill.color.setHex(fill.sky); this.arenaFill.groundColor.setHex(fill.ground); this.arenaFill.intensity = fill.strength;
     this.arenaSun.color.setHex(0xffffff); this.arenaSun.intensity = PLAIN_SUN;
     this.sky.mesh.visible = !!look;
+    this.screen.filter.fromArray(look?.filter ?? [0, 0, 0, 1]);
     if (!look) { this.haze.color.copy(shownAs(NIGHT)); this.haze.near = 60; this.haze.far = 160; return; }
-    if (!own) {
+    if (around) {
+      this.arenaFill.color.fromArray(around); this.arenaFill.groundColor.copy(this.arenaFill.color); this.arenaFill.intensity = GAME_LIGHT;
+      squared(look.sun, this.arenaSun.color); this.arenaSun.intensity = GAME_LIGHT * look.sun[3];
+    } else if (!own) {
       const [above, , below] = look.ambient;
       this.arenaFill.color.setRGB(above[0] / 255, above[1] / 255, above[2] / 255, THREE.SRGBColorSpace);
       this.arenaFill.groundColor.setRGB(below[0] / 255, below[1] / 255, below[2] / 255, THREE.SRGBColorSpace);
@@ -657,6 +681,7 @@ export class SceneView {
     this.haze.near = look.fogNear;
     this.haze.far = look.fogNear + (look.fogFar - look.fogNear) / Math.max(0.001, look.fogMost);
     if (mist) { this.haze.near = MIST[0]; this.haze.far = MIST[1]; }
+    lightBackdrop(look, this.haze, !mist);
     this.sky.show(look.sky ? `${import.meta.env.BASE_URL}assets/territory/${this.arenaTerritory}/sky-${look.sky}.png` : null, this.haze.color, new THREE.Color().setRGB(mist * high[0], mist * high[1], mist * high[2], THREE.LinearSRGBColorSpace), look.fogOnSky * Math.min(1, look.fogMost), mist ? 1 : 0);
   }
 
@@ -757,12 +782,14 @@ export class SceneView {
     const played = Math.max(0, snap.clock - this.simClock);
     this.simClock = snap.clock;
     scrollMasks(dt);
+    runBackdrop(dt);
     this.sky.update(this.camera.position, dt);
     // Not by the packets' own clock: that stands still between packets.
     if (client?.weather.id !== PULSING_WEATHER) this.pulsingSince = null; else this.pulsingSince = Math.min(this.pulsingSince ?? Infinity, this.runTime);
     tintSkies(this.pulsingSince, this.runTime);
     this.party = (snap.actors ?? []).filter((a) => a.role || a.player);
     for (const a of snap.actors ?? []) {
+      if (client?.warping.has(a.id)) a.form = this.forms.get(a.id); else this.forms.set(a.id, a.form);
       a.bnpcBase = this.models.shape(a.bnpcBase, a.form);
       live.add(a.id);
       this.lastActors.set(a.id, a);
@@ -773,6 +800,8 @@ export class SceneView {
       const shown = this.effects.visibility(a.id);
       view.fade?.set(shown);
       view.root.visible = !this.effects.hides(a) && shown > (view.fade ? 0 : 0.5) && (a.targetable || !this.models.nameless(a.bnpcBase));
+      const parts = this.effects.parts(a.id);
+      if (view.model && view.parts !== parts.join()) { view.parts = parts.join(); showParts(view.model, parts); }
       if (view.ring) view.ring.visible = a.targetable;
       const moved = Math.hypot(a.x - view.root.position.x, a.z - view.root.position.z);
       view.speed = a.pace ?? (played > 0 ? view.speed * 0.7 + (moved / played) * 0.3 : view.speed);
@@ -965,7 +994,7 @@ export class SceneView {
       void this.models.instance(a.bnpcBase).then((model) => {
         if (!model) { body.visible = true; nose.visible = true; return; }
         model.object.scale.setScalar(scale);
-        root.add(model.object);
+        root.add(model.object); view.model = model.object;
         view.fade = new BodyFade(model.object);
         if (model.clips.length) view.anim = new ActorAnimation(model.object, model.clips);
       });
@@ -974,7 +1003,7 @@ export class SceneView {
     const label = document.createElement('div');
     label.className = 'nameplate' + (isParty ? ' party' : ' enemy');
     this.overlay.appendChild(label);
-    const view: ActorView = { key: actorKey(a), root, body, ring, label, marker: null, anim: null, speed: 0, thrown: 0 };
+    const view: ActorView = { key: actorKey(a), root, body, ring, label, marker: null, anim: null, model: null, parts: '', speed: 0, thrown: 0 };
     const job = isParty ? this.humanJob(a) : this.models.copies(a.bnpcBase) ? this.ownerJob(a) : 0;
     if (this.models.hasHuman(job)) {
       void this.models.human(job).then((model) => {
@@ -1223,12 +1252,9 @@ function placedGeometry(mesh: THREE.Mesh): THREE.BufferGeometry {
   return g;
 }
 
-// Applies the colours a background material carries (UNVERIFIED readings of the game's shaders):
-// lightshaft.shpk pieces are glows the game adds over what is behind them (an arena's painted
-// lines and auras), tinted by their colour; other pieces take their diffuse tint.
 type SceneryEffect = { name: string; path: string; position: number[]; rotation: number[]; scale: number[] };
 
-// UNVERIFIED: a light shaft's mask scrolls by its second scroll constant, in texture widths a second.
+// UNVERIFIED: how fast these glide, in texture widths a second.
 const scrolling: { texture: THREE.Texture; u: number; v: number }[] = [];
 function scrollMasks(dt: number): void {
   for (const s of scrolling) { s.texture.offset.x = (s.texture.offset.x + s.u * dt) % 1; s.texture.offset.y = (s.texture.offset.y + s.v * dt) % 1; }
@@ -1283,18 +1309,19 @@ diffuseColor *= mix(layer0, layer1, vSecond.z);`)
   material.customProgramCacheKey = () => 'layers';
 }
 
-// crystal.shpk's surroundings, seen in the surface: six faces below each other in one picture.
-// UNVERIFIED: added at the full emissive colour.
-function drawReflection(material: THREE.MeshStandardMaterial, tint: number[]): void {
+// crystal.shpk (ice, mirrors): its picture mixed with its surroundings, which it both reflects and glows by. The
+// surroundings are six faces below each other in one picture. UNVERIFIED: which way up its normal map is.
+function drawCrystal(material: THREE.MeshStandardMaterial, glow: number[], tint: number[], mirror: number, bumps: number): void {
   const faces = material.aoMap!;
-  faces.colorSpace = THREE.SRGBColorSpace;
+  for (const t of [faces, material.map!]) t.colorSpace = THREE.NoColorSpace;
   faces.wrapS = faces.wrapT = THREE.ClampToEdgeWrapping;
   material.aoMap = null;
-  const uniforms = { second: { value: faces }, reflectTint: { value: new THREE.Color(...rgb(tint)) } };
+  material.normalScale.setScalar(bumps);
+  const uniforms = { second: { value: faces }, glow: { value: new THREE.Vector3(...rgb(glow)) }, tint: { value: new THREE.Vector3(...rgb(tint)) }, mirror: { value: mirror } };
   material.userData.layerUniforms = uniforms;
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
-    shader.fragmentShader = `uniform sampler2D second;\nuniform vec3 reflectTint;
+    shader.fragmentShader = `uniform sampler2D second;\nuniform vec3 glow, tint;\nuniform float mirror;
 vec3 surroundings(vec3 d) {
   vec3 a = abs(d); vec2 at; float face;
   if (a.x >= a.y && a.x >= a.z) { face = d.x > 0.0 ? 0.0 : 1.0; at = vec2(d.x > 0.0 ? -d.z : d.z, -d.y) / a.x; }
@@ -1303,48 +1330,26 @@ vec3 surroundings(vec3 d) {
   return texture2D(second, vec2(at.x * 0.5 + 0.5, (face + clamp(at.y * 0.5 + 0.5, 0.01, 0.99)) / 6.0), -4.0).rgb;
 }
 ${shader.fragmentShader}`
-      .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
-totalEmissiveRadiance += reflectTint * surroundings(inverseTransformDirection(reflect(-normalize(vViewPosition), normal), viewMatrix));`);
+      .replace('#include <emissivemap_fragment>', `vec3 around = surroundings(inverseTransformDirection(reflect(-normalize(vViewPosition), normal), viewMatrix));
+vec3 ice = mix(texture2D(map, vMapUv).rgb, around * around, mirror);
+diffuseColor.rgb = ice * tint * ice * tint;
+totalEmissiveRadiance += ice * ice * glow;`);
   };
   material.customProgramCacheKey = () => 'crystal';
 }
 
+// Applies the colours a background material carries. UNVERIFIED readings of the game's shaders, but for the backdrop's.
 function shadeAsGame(material: THREE.Material): THREE.Material {
   // Seen at a slant, the floor's fine lines blur into bands without it.
   if (material instanceof THREE.MeshStandardMaterial)
     for (const t of [material.map, material.emissiveMap, material.normalMap]) if (t) t.anisotropy = 8;
-  const data = material.userData as { shader?: string; diffuse?: number[]; emissive?: number[]; color?: number[]; scroll?: number[]; scroll1?: number[]; layers?: number[]; multiDiffuse?: number[]; multiEmissive?: number[]; uvScale?: number[] };
+  const data = material.userData as { shader?: string; diffuse?: number[]; emissive?: number[]; scroll?: number[]; layers?: number[]; multiDiffuse?: number[]; multiEmissive?: number[]; uvScale?: number[]; mirror?: number[]; normalScale?: number[] } & BackdropData;
   if (!(material instanceof THREE.MeshStandardMaterial) || !data.shader) return material;
-  if (data.shader === 'lightshaft.shpk') {
-    // Unlit: a lit material would add the arena lights' highlights on top of the glow.
-    const mask = material.emissiveMap;
-    const glow = new THREE.MeshBasicMaterial({
-      name: material.name, map: material.map, side: material.side,
-      transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, forceSinglePass: true, fog: false,
-      vertexColors: material.vertexColors,
-      color: new THREE.Color(...rgb(data.color ?? [1, 1, 1])),
-    });
-    glow.userData = material.userData;
-    if (glow.map) glow.map.colorSpace = THREE.NoColorSpace;
-    glow.onBeforeCompile = (shader) => {
-      // A piece fades out by its vertices' opacity. Their colour is a flat grey, or black on
-      // pieces the game does show, so it cannot be a tint.
-      // The mask is coloured and tints the shaft (the violet and cyan veils under Futures Rewritten's arena).
-      shader.fragmentShader = shader.fragmentShader.replace('#include <colorspace_fragment>', '')
-        .replace('#include <alphamap_fragment>', '#ifdef USE_ALPHAMAP\ndiffuseColor.rgb *= texture2D(alphaMap, vAlphaMapUv).rgb;\n#endif')
-        .replace('#include <color_fragment>', '#ifdef USE_COLOR_ALPHA\ndiffuseColor.a *= vColor.a;\n#endif');
-    };
-    glow.customProgramCacheKey = () => 'shaft';
-    // Additive blending scales by alpha, so the mask as alpha map lights only where both are bright.
-    if (mask) {
-      mask.colorSpace = THREE.NoColorSpace;
-      mask.wrapS = mask.wrapT = THREE.RepeatWrapping;
-      glow.alphaMap = mask;
-      const speed = data.scroll1 ?? [0, 0, 0];
-      if (speed[0] || speed[1]) scrolling.push({ texture: mask, u: speed[0], v: speed[1] });
-    }
+  if ((data.shader === 'lightshaft.shpk' || data.shader === 'verticalfog.shpk') && material.map) {
+    const drawn = data.shader === 'verticalfog.shpk' ? fogMaterial(material.name, data, material.map) : shaftMaterial(material.name, data, material.map, material.emissiveMap ?? material.map);
+    drawn.userData = material.userData;
     material.dispose();
-    return glow;
+    return drawn;
   }
   // A piece with no diffuse colour but an emissive one shows its texture as light: the space
   // dome around the arena is drawn this way, and lit it came out black.
@@ -1362,15 +1367,21 @@ function shadeAsGame(material: THREE.Material): THREE.Material {
       };
       sky.customProgramCacheKey = () => `dome ${u} ${v}`;
     }
+    // Plain light without a picture (Trine's rings) shows through the fog above it: drawn after the fog's plane.
+    // UNVERIFIED how: by the fog's own formula they lie too deep to be seen, but the game shows them.
+    if (Number(material.map.userData.bytes) < BLANK) sky.transparent = true;
     if (/_a3_spa\d/.test(material.name)) skies.push(sky);
     // UNVERIFIED: the weather tints this dome like the clouds'; strength and colour fitted to a recording's stars.
     if (/n4gw_a0_spa\d/.test(material.name)) sky.color.setRGB(0.5, 1.2, 2);
     material.dispose();
     return sky;
   }
+  if (data.shader === 'crystal.shpk' && material.map && material.aoMap && data.emissive) {
+    drawCrystal(material, data.emissive, data.diffuse ?? [1, 1, 1], data.mirror?.[0] ?? 1, data.normalScale?.[0] ?? 1);
+    return material;
+  }
   // bg.shpk's emissive colour glows only through its mask (the extractor writes it as the
   // emissive map): unmasked, the floors came out far brighter and greener than retail.
-  if (data.shader === 'crystal.shpk' && material.aoMap && data.emissive) drawReflection(material, data.emissive);
   // A blank second picture (4×4, white) stands for no layer: drawn, it made the edge of Dancing Mad's P1 floor a white
   // ring, which the game doesn't show. Its nebulae have one too.
   const layered = !!data.layers && !(material.aoMap && Number(material.aoMap.userData.bytes) < BLANK);
@@ -1403,6 +1414,10 @@ function shadeAsGame(material: THREE.Material): THREE.Material {
 // A light placed in the territory's layout (tools/Extract), named like the models so the layer
 // filter switches it with its piece. Only the spotlights over the arena are kept: each light costs
 // every lit material a shader pass, and those carry the floor's colour.
+function lightLamp(lamp: THREE.SpotLight, asGame: boolean): void {
+  const { color, intensity, decay } = (lamp.userData.lamps as { color: THREE.Color; intensity: number; decay: number }[])[asGame ? 1 : 0];
+  lamp.color.copy(color); lamp.intensity = intensity; lamp.decay = decay;
+}
 type LayoutLight = { name: string; type: string; position: number[]; direction: number[]; color: number[]; intensity: number; cone: number };
 const FLOOR_LIGHT = 8, MOST_LIGHTS = 6;
 const FLOOR_POINTS = [[0, 0], ...Array.from({ length: 8 }, (_, i) => [12 * Math.sin(i * Math.PI / 4), 12 * Math.cos(i * Math.PI / 4)])];
@@ -1415,6 +1430,7 @@ function layoutLight(l: LayoutLight, origin: THREE.Vector3): THREE.Object3D | nu
   spot.name = THREE.PropertyBinding.sanitizeNodeName(l.name);
   spot.userData.light = true;
   spot.userData.full = spot.intensity;
+  spot.userData.lamps = [{ color, intensity: spot.intensity, decay: 0 }, { color: squared(l.color, new THREE.Color()), intensity: l.intensity * GAME_LIGHT, decay: 2 }];
   const aim = new THREE.Vector3().fromArray(l.direction).normalize(), way = new THREE.Vector3();
   spot.userData.floor = FLOOR_POINTS.map(([x, z]) => {
     way.set(origin.x + x - l.position[0], origin.y - l.position[1], origin.z + z - l.position[2]).normalize();
