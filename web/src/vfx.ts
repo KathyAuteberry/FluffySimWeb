@@ -237,6 +237,7 @@ interface ParticleDef {
   tree: boolean; // Turns about its own Y axis to show its front, however it is laid.
   base: THREE.Quaternion | null;
   order: THREE.EulerOrder;
+  shift: number;
   life: number; lifeRandom: number;
   loop: [number, number];
   pos: Vec3Curve; rot: Vec3Curve; scl: Vec3Curve;
@@ -307,9 +308,21 @@ function takesEmitterTurn(g: Tree): boolean {
   return [2, 3, 4, 5, 8, 9].includes(coord) || ([1, 7].includes(coord) && num(g, 'ICbR') !== 0);
 }
 
+// Where a shift ends up, by the order the file joins it with scale and turn (`CCOT`): 0 scale, turn, shift; 1 shift,
+// scale, turn; 2 turn, shift, scale; 3 shift, turn, scale; 4 scale, shift, turn; 5 turn, scale, shift. After a shift, the
+// scale counts for it too: the lightning of Kefka's charges is a decal 42 m long, begun at his feet by a shift of half
+// its own length. UNVERIFIED: which of 1 to 3 is which, and 4.
+function shifted(at: THREE.Vector3, scale: THREE.Vector3, turn: THREE.Quaternion, order: number): THREE.Vector3 {
+  if (order === 3 || order === 4) at.applyQuaternion(turn);
+  if (order >= 1 && order <= 3) at.multiply(scale);
+  if (order === 1) at.applyQuaternion(turn);
+  return at;
+}
+
 interface EmitterDef {
   kind: number;
   order: THREE.EulerOrder;
+  shift: number;
   // Rotation base 4/8: the emitter turns about Y to face the camera; 5/6: faces it fully.
   facing: 'axisY' | 'camera' | null;
   life: number;
@@ -426,7 +439,7 @@ class EffectDef {
       const particles = items('ItPr');
       return {
         kind: num(e, 'EVT'),
-        order: eulerOrder(num(e, 'ROT', 2)),
+        order: eulerOrder(num(e, 'ROT', 2)), shift: num(e, 'CCOT'),
         facing: [4, 8].includes(num(e, 'RBDT')) ? 'axisY' : [5, 6].includes(num(e, 'RBDT')) ? 'camera' : null,
         life: num(get(e, 'Life'), 'Val', -1),
         loop: [num(e, 'LpSt'), num(e, 'LpEd')] as [number, number],
@@ -463,7 +476,7 @@ class EffectDef {
         axisY: rbdt === 4 || rbdt === 8,
         tree: rbdt === 9,
         base: num(p, 'PrVT') === Kind.Quad ? QUAD_BASE[rbdt] ?? null : null,
-        order: eulerOrder(num(p, 'RoOT', 2)),
+        order: eulerOrder(num(p, 'RoOT', 2)), shift: num(p, 'CCOT'),
         life: num(life, 'Val', -1), lifeRandom: num(life, 'ValR'),
         loop: [num(p, 'LpSt'), num(p, 'LpEd')] as [number, number],
         pos: new Vec3Curve(get(p, 'Pos'), 0), rot: new Vec3Curve(get(p, 'Rot'), 0), scl: new Vec3Curve(get(p, 'Scl'), 1),
@@ -885,7 +898,7 @@ export class Effect {
       // three.js cannot take a matrix without extent apart and answers with full size, unturned: a slash that had
       // shrunk away flashed up once more, black.
       for (const axis of ['x', 'y', 'z'] as const) if (Math.abs(s[axis]) < MIN_SCALE) s[axis] = MIN_SCALE;
-      run.matrix.compose(p, run.rotation, s);
+      run.matrix.compose(shifted(p, s, run.rotation, run.def.shift), run.rotation, s);
       if (run.binder?.grows) {
         run.size = this.anchor.bodyScale?.(run.binder.start.target && !!this.anchor.target) ?? 1;
         run.matrix.premultiply(m1.makeScale(run.size, run.size, run.size));
@@ -1253,12 +1266,14 @@ export class Effect {
       if (bendUv) { placeTexture(pt.distort.texture, bendUv, f, pt.spread.uv[def.distort!.uvSet]); pt.distort.texture.updateMatrix(); }
       pt.distort.power.value = (def.distort!.power?.value(f) ?? 0);
     }
-    const local = def.pos.sample(f, v1).add(pt.origin);
+    const local = def.pos.sample(f, v1);
     const scale = def.scl.sample(f, v3);
     const rot = def.rot.sample(f, v2);
     if (pt.spread.pos) local.add(pt.spread.pos);
     if (pt.spread.scl) scale.add(pt.spread.scl);
     if (pt.spread.rot) rot.add(pt.spread.rot);
+    if (def.shift) shifted(local, scale, q1.setFromEuler(e1.set(rot.x, rot.y, rot.z, def.order)), def.shift);
+    local.add(pt.origin);
     const o = pt.object;
     // Whatever the blend mode, nothing shows at zero opacity.
     o.visible = pt.material.opacity > 0;
