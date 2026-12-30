@@ -793,6 +793,8 @@ const windmill = (() => {
   return g;
 })();
 const flat = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+// A decal's texture runs from its +X, +Z corner (apricot_decal.shpk).
+const decal = flat.clone().rotateY(Math.PI);
 
 // A decal ring on the ground: a band from 0.5 − width to 0.5 + width, open to a fan about +Z that keeps
 // what cos(angle) ≥ 1 − 2·fan. Its texture runs along U from the rim (0) to the middle and around along V.
@@ -807,7 +809,7 @@ function ringGeometry(width: number, fan: number): THREE.BufferGeometry {
   const pos: number[] = [], uv: number[] = [], index: number[] = [];
   for (let s = 0; s <= segments; s++) {
     const a = half * (2 * s / segments - 1);
-    for (const d of [inner, outer]) { pos.push(Math.sin(a) * d, 0, Math.cos(a) * d); uv.push(width > 0 ? (outer - d) / (2 * width) : 0, 0.5 + a / (Math.PI * 2)); }
+    for (const d of [inner, outer]) { pos.push(Math.sin(a) * d, 0, Math.cos(a) * d); uv.push(width > 0 ? (outer - d) / (2 * width) : 0, 0.5 - a / (Math.PI * 2)); }
     if (s > 0) { const i = s * 2 - 2; index.push(i, i + 1, i + 2, i + 2, i + 1, i + 3); }
   }
   const g = new THREE.BufferGeometry();
@@ -1236,7 +1238,7 @@ export class Effect {
         const g = this.def.models[def.model];
         return new THREE.Mesh(g ?? quad, material);
       }
-      case Kind.Decal: return new THREE.Mesh(flat, material);
+      case Kind.Decal: return new THREE.Mesh(decal, material);
       case Kind.Windmill: return new THREE.Mesh(windmill, material);
       case Kind.Disc: return new THREE.Mesh(def.disc ? discGeometry(def.disc) : wholeDisk, material);
       case Kind.DecalRing: return new THREE.Mesh(def.ring ? ringGeometry(def.ring.width?.value(0) ?? 0.5, def.ring.fan) : wholeDisk, material);
@@ -1557,7 +1559,7 @@ function withSoftFade(material: THREE.MeshBasicMaterial, on: { value: number }, 
 }
 
 // A decal colours the arena inside its box, as high as its Y scale: past the arena's rim, where nothing lies in
-// the box, there is nothing to colour. UNVERIFIED: the box reaches half its height up and down, as it does along X and Z.
+// the box, there is nothing to colour. It fades out over the last fifth of its half height (apricot_decal.shpk).
 const GROUND: number[] = [Kind.Decal, Kind.DecalRing];
 function withGround(material: THREE.MeshBasicMaterial): void {
   const before = material.onBeforeCompile.bind(material);
@@ -1571,7 +1573,9 @@ function withGround(material: THREE.MeshBasicMaterial): void {
       .replace('#include <alphatest_fragment>', `if (softReady > 0.5) {
   float sceneZ = softNear * softFar / ((softFar - softNear) * texture2D(softTex, gl_FragCoord.xy / softSize).x - softFar);
   vec3 off = vGroundView * (sceneZ / vGroundView.z - 1.0);
-  if (abs(dot(off, vGroundUp)) > 0.5 * dot(vGroundUp, vGroundUp)) discard;
+  float within = 0.5 - abs(dot(off, vGroundUp)) / max(dot(vGroundUp, vGroundUp), 1e-9);
+  if (within < 0.0) discard;
+  diffuseColor.a *= min(1.0, 5.0 * within);
 }
 #include <alphatest_fragment>`);
   };
