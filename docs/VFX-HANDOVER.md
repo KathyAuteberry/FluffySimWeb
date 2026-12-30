@@ -310,6 +310,18 @@ combine flags `TCCT`/`TCAT`, `Data`) reads `web/public/assets/vfx/**/<name>.json
   (of decals shifted by half their length, all 51 written 0.5 have 1 to 3, and 100 of 108 written in metres have 0).
 - An upright billboard (`RBDT` 4, 8) drops its emitter's and owner's turn about Y before it faces the camera; their tilt stays. With the turn
   kept, the tank buster's arrow stood edge-on over a player looking sideways.
+- Texture border type 2 mirrors, in telegraphs too: 31 of the 61 hold half a picture, drawn at scale 2 and shifted by half.
+- A timeline that only plays a motion (`warp/warp_start`: "play cbbm_warp_1") has its effects, sounds and fades in that motion's
+  own PAP, per skeleton; `tmb.json` and `played.json` keep them as `<timeline>.tmb@<skeleton>`.
+- A BNpcState row with `Slot` 2 makes the client warp the actor out by itself, 1.25 s after actor control 0x5FB (UNVERIFIED: read off
+  Limit Cut's Kefka, the only one simulated).
+- An emitter with a life of 0 still makes its first round (19 files, the Exaflares' fire in P5 among them).
+- A cylinder emitter (`EVT` 4) with `GeMT` 3 sends what it makes round its `DivX` divisions in turn, the first on Z: 238 of 347 items
+  number as many as the divisions. The other methods stay by chance. UNVERIFIED: which way round they go.
+- The page's caps (160 of a particle, 64 of a child emitter) count each kind in the file on its own. As one cap for the effect, 18 of
+  2,197 effects lost whole parts to their first crowd; the largest now holds 927 particles (TOP P5 Sigma).
+- UNVERIFIED: a boss's materials glow by its animation state (0x3E): state n of a slot plays `overlay/spn` of the model's
+  `material.pap`, whose bones 1, 2, … are the materials by letter and move by the red, green and blue factor.
 - `ModelSkin` and `Dissolve` particles recolour a character or the floor; the page leaves them out.
 - Creation counts (`CrTm` 1, `CrCn`): an emitter left at the default interval of 30 creates the whole number at once, on a
   model one for each next point (529 items ask for exactly as many as the model has points). With an interval of its own,
