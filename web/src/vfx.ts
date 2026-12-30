@@ -13,6 +13,7 @@ type Key = [number, number, number, number, number];
 const FPS = 30; // UNVERIFIED: AVFX frames per second.
 // Viewer aid: draw only these particle indices.
 export const debug: { only: Set<number> | null } = { only: null };
+// How many of one particle, and of one child emitter, an effect holds at a time.
 const MAX_PARTICLES = 160;
 const MAX_RUNS = 64;
 const MIN_SCALE = 1e-4;
@@ -855,6 +856,7 @@ export class Effect {
   readonly lens = new THREE.Group();
   private frame = 0;
   private readonly runs: EmitterRun[] = [];
+  private readonly crowds = new Map<ParticleDef | EmitterDef, number>();
   private readonly effectorRuns: EffectorRun[] = [];
   private readonly particles: Particle[] = [];
   private readonly tracks: Track[];
@@ -975,7 +977,7 @@ export class Effect {
       if (this.stopped || fx.run.track?.killed || fx.age > fx.life) this.effectorRuns.splice(i, 1);
     }
 
-    for (let i = this.runs.length - 1; i >= 0; i--) if (this.runs[i].done && this.runs[i].parent) this.runs.splice(i, 1);
+    for (let i = this.runs.length - 1; i >= 0; i--) if (this.runs[i].done && this.runs[i].parent) { this.crowds.set(this.runs[i].def, this.crowds.get(this.runs[i].def)! - 1); this.runs.splice(i, 1); }
 
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const pt = this.particles[i];
@@ -985,6 +987,7 @@ export class Effect {
       // the arena rim's chain is emitted in the first 60 frames and stays.
       if ((pt.life >= 0 && pt.age > pt.life) || this.left(pt.emitter.track) === 0 || (this.stopped && (this.def.omen ? this.leaving === 0 : pt.life < 0))) {
         this.discard(pt); this.particles.splice(i, 1);
+        this.crowds.set(pt.def, this.crowds.get(pt.def)! - 1);
         continue;
       }
       this.draw(pt, camera, origin);
@@ -1103,7 +1106,7 @@ export class Effect {
       // lights up (a numbered waymark's stacked squares). UNVERIFIED.
       if (!def.additive && /\/dist_[^/]*$/.test(this.def.textures[def.texture] ?? '')) continue;
       const points = run.def.kind === 5 && run.def.model >= 0 ? this.def.emitPoints[run.def.model]?.length / 6 || 0 : 0;
-      const send = (at: number, nth: number, point?: number) => run.pending.push({ at: run.age + at, start: (f) => { if (this.particles.length < MAX_PARTICLES) this.spawn(def, run, f, point, item, nth); } });
+      const send = (at: number, nth: number, point?: number) => run.pending.push({ at: run.age + at, start: (f) => { if ((this.crowds.get(def) ?? 0) < MAX_PARTICLES) this.spawn(def, run, f, point, item, nth); } });
       for (let total = allowed(item), n = total; n > 0; n--) {
         // Each one delay after the one before: five flashes of 8 frames come 8 frames apart, and the black balls
         // of Kefka's charges run across the arena.
@@ -1126,7 +1129,8 @@ export class Effect {
       for (let n = 0, total = allowed(item); n < total; n++) {
         const nth = run.created.get(item)! - total + n;
         const start = (f: number): void => {
-          if (this.runs.length >= MAX_RUNS) return;
+          if ((this.crowds.get(def) ?? 0) >= MAX_RUNS) return;
+          this.crowds.set(def, (this.crowds.get(def) ?? 0) + 1);
           const at = points ? new THREE.Vector3().fromArray(this.def.emitPoints[run.def.model], (n % points) * 6) : born(run.def, f, new THREE.Vector3());
           const child: EmitterRun = { def, age: 0, life: def.life, track: run.track, next: 0, matrix: new THREE.Matrix4(), rotation: new THREE.Quaternion(), binder: null, lens: run.lens, size: run.size, done: false, created: new Map(), pending: [], spread: { pos: def.pos.spread(), rot: def.rot.spread(), scl: def.scl.spread() }, parent: { run, at, scaled: item.scaled, injected: injected(item, nth, run.def.order) } };
           this.runs.push(child);
@@ -1189,6 +1193,7 @@ export class Effect {
       withSprites(material, def.simple.cells);
       group.add(spriteMesh);
     }
+    this.crowds.set(def, (this.crowds.get(def) ?? 0) + 1);
     this.particles.push({ def, flips, flip: def.flips?.random ? Math.floor(Math.random() * def.flips.list.length) : 0, age: 0, life, pace: stretched ? def.life / given : 1, loose: !holds(def, life), origin, onPoint: point !== undefined, emitter: run, object, material, masks, sprites: def.simple ? [] : undefined, spriteMesh, nextSprite: 0, released: 0, scaled: item.scaled, turned: item.turned, injected: injected(item, nth, run.def.order), placed: item.placed, soft, distort, joined: false, spread: { pos: def.pos.spread(), rot: def.rot.spread(), scl: def.scl.spread(), uv: def.uvSets.map((u) => ({ scale: u.scale.spread(), scroll: u.scroll.spread(), turn: u.turn?.() ?? 0 })) }, middle: new THREE.Vector3(), reach: 0, seen: null });
   }
 
