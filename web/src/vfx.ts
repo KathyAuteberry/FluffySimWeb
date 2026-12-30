@@ -1304,7 +1304,11 @@ export class Effect {
     const f = holds(def, pt.life) ? pt.age : loopFrame(pt.age, def.loop);
     const color = def.color.sample(f, c1);
     // A moving wall fades out by its emitter's colour.
-    if (pt.tone && pt.emitter.def.color) color.multiply(pt.emitter.def.color.sample(loopFrame(pt.emitter.age, pt.emitter.def.loop), c3));
+    if (pt.emitter.def.color) {
+      const tone = pt.emitter.def.color.sample(loopFrame(pt.emitter.age, pt.emitter.def.loop), c3);
+      // UNVERIFIED for the others: they keep their own colour but fade with the emitter, or Graven Image's sky turns olive.
+      if (pt.tone) color.multiply(tone); else color.w *= tone.w;
+    }
     pt.material.color.setRGB(color.x, color.y, color.z).multiply(this.def.tint);
     pt.material.opacity = Math.max(0, color.w) * this.leaving * this.left(pt.emitter.track);
     const uv = def.uvSets[def.uvSet];
