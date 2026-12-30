@@ -62,7 +62,7 @@ static class Bnpc
                     if (Build(a => Worn(a) && a.Contains(Imc.Switched[n])) is { } part) glb.Node($"part{n + 1}", part, Matrix4x4.Identity, skin?.Item1);
             }
             var casts = new Dictionary<string, string>();
-            var castFx = new Dictionary<string, List<Tmb.Fx>>();
+            var castFx = new Dictionary<string, List<Tmb.CastFx>>();
             if (skeleton is not null && skin is { } sk) 
             {
                 var resident = AddAnimations(game, glb, mc.Type, mc.Model, skeleton, sk.Item2, castFx);
@@ -71,7 +71,7 @@ static class Bnpc
             if (meshes == 0) { Console.WriteLine($"bnpc {id}: no model at {main.Path}"); Save(id, new(null, scale, mc.Type, Skeleton: skl)); return; }
             var file = $"{id}.glb";
             glb.Save(Path.Combine(dir, file));
-            Save(id, new(file, scale, mc.Type, Casts: casts.Count > 0 ? casts : null, Skeleton: skl, CastFx: castFx.Count > 0 ? castFx : null, Vfx: worn));
+            Save(id, new(file, scale, mc.Type, Casts: casts.Count > 0 ? casts : null, Skeleton: skl, CastFx: castFx.Count > 0 ? castFx : null, Vfx: worn, Lights: mc.Type == 3 ? Lights(game, mc.Model) : null));
             foreach (var fx in castFx.Values.SelectMany(l => l)) effects.Add(fx.Path);
             Console.WriteLine($"bnpc {id}: {main.Path} v{main.Variant} scale {scale} → {file}");
         }
@@ -107,9 +107,10 @@ static class Bnpc
     }
 
     // Every animation of the resident battle set (idle, deaths, generic casts), the special idles a model
-    // state picks, and the effects each cast loop's timelines start ("_sp_<x>_1" and "_sp_<x>_2lp" → castFx[x]).
+    // state picks, and the effects each cast loop's timelines start: those of "_sp_<x>_1", the motion that
+    // leads into the loop, end as their timeline says; those of "_sp_<x>_2lp" begin after it and last the cast.
     // Returns the names of the clips it stored.
-    private static HashSet<string> AddAnimations(GameData game, Glb glb, byte type, ushort model, Skeleton skeleton, int[] joints, Dictionary<string, List<Tmb.Fx>> castFx)
+    private static HashSet<string> AddAnimations(GameData game, Glb glb, byte type, ushort model, Skeleton skeleton, int[] joints, Dictionary<string, List<Tmb.CastFx>> castFx)
     {
         var dir = $"chara/{Kind(type)}/{Prefix(type, model)}/animation/a0001/bt_common";
         var names = new HashSet<string>();
@@ -136,8 +137,12 @@ static class Bnpc
             var timelines = Tmb.FromPap(file.Data);
             for (var i = 0; i < infos.Count && i < timelines.Count; i++)
                 if (System.Text.RegularExpressions.Regex.Match(infos[i].Name, @"_sp_([a-z0-9]+)_(1|2lp)$") is { Success: true } m)
+                {
+                    var loops = m.Groups[2].Value != "1";
+                    var lead = loops && infos.FirstOrDefault(a => a.Name == infos[i].Name[..^3] + "1") is { } first ? Pap.Frames(tf, first) : 0;
                     foreach (var fx in timelines[i].Where(f => f.Path.EndsWith(".avfx")))
-                        (castFx.TryGetValue(m.Groups[1].Value, out var l) ? l : castFx[m.Groups[1].Value] = []).Add(fx);
+                        (castFx.TryGetValue(m.Groups[1].Value, out var l) ? l : castFx[m.Groups[1].Value] = []).Add(new(lead + fx.Time, loops ? null : fx.Time + fx.Duration, fx.Path));
+                }
             foreach (var info in infos)
             {
                 if (!names.Add(info.Name)) continue;
@@ -202,7 +207,35 @@ static class Bnpc
         }
     }
 
-    public sealed record Entry(string? File, float Scale, byte Type, bool Invisible = false, Dictionary<string, string>? Casts = null, string? Skeleton = null, Dictionary<string, List<Tmb.Fx>>? CastFx = null, string? Vfx = null);
+    public sealed record Entry(string? File, float Scale, byte Type, bool Invisible = false, Dictionary<string, string>? Casts = null, string? Skeleton = null, Dictionary<string, List<Tmb.CastFx>>? CastFx = null, string? Vfx = null, Dictionary<string, List<float[][]>>? Lights = null);
+
+    // How bright each of a monster's materials glows (R, G, B by frame), by what plays it: "<slot>_default" or
+    // "<slot>_sp<state>". The havok bones are the materials, the first one numbered 1.
+    // UNVERIFIED: in the order of their letters, which fits the one model whose parts can be told apart.
+    private static Dictionary<string, List<float[][]>>? Lights(GameData game, ushort model)
+    {
+        if (game.GetFile($"chara/monster/m{model:D4}/animation/s0001/body/material.pap") is not { } file) return null;
+        const int most = 32;
+        var stand = new Skeleton { Names = new string[most], Parents = new int[most], Translations = new Vector3[most], Rotations = new Quaternion[most], Scales = new Vector3[most] };
+        var lights = new Dictionary<string, List<float[][]>>();
+        try
+        {
+            var tf = Pap.Havok(file.Data);
+            foreach (var info in Pap.Animations(file.Data).Where(i => i.Name.StartsWith("csxm_")))
+            {
+                var tracks = Pap.Sample(tf, info, stand).Tracks;
+                List<float[][]> materials = [];
+                for (var bone = 1; tracks.TryGetValue(bone, out var track); bone++)
+                {
+                    float[][] frames = [.. track.Item1.Select(v => new[] { MathF.Round(v.X, 3), MathF.Round(v.Y, 3), MathF.Round(v.Z, 3) })];
+                    materials.Add(frames.All(f => f.SequenceEqual(frames[0])) ? [frames[0]] : frames);
+                }
+                lights[info.Name["csxm_".Length..]] = materials;
+            }
+        }
+        catch (Exception e) { Console.Error.WriteLine($"  materials of m{model:D4}: {e.Message}"); }
+        return lights.Count > 0 ? lights : null;
+    }
 
     private static string Folder(string path) => path[..path.IndexOf("/model/", StringComparison.Ordinal)];
 

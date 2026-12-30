@@ -803,6 +803,7 @@ export class SceneView {
       const parts = this.effects.parts(a.id);
       if (view.model && view.parts !== parts.join()) { view.parts = parts.join(); showParts(view.model, parts); }
       if (view.ring) view.ring.visible = a.targetable;
+      if (view.model && a.bnpcBase) this.models.light(view.model, a.bnpcBase, client?.glowing.get(a.id) ?? [{ state: 0, at: 0 }, { state: 0, at: 0 }], client?.clock ?? 0);
       const moved = Math.hypot(a.x - view.root.position.x, a.z - view.root.position.z);
       view.speed = a.pace ?? (played > 0 ? view.speed * 0.7 + (moved / played) * 0.3 : view.speed);
       // Faster than anyone runs but no teleport, for more than a moment: something pushes them.

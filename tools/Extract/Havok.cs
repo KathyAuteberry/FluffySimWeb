@@ -103,6 +103,13 @@ static class Pap
 
     public static Tagfile Havok(byte[] pap) => new(pap, BitConverter.ToInt32(pap, 0x12));
 
+    // An animation's length in frames of 1/30 s.
+    public static int Frames(Tagfile tf, Info info)
+    {
+        var binding = (Tagfile.HkObject)((object?[])tf.OfClass("hkaAnimationContainer").First()["bindings"]!)[info.HavokIndex]!;
+        return (int)MathF.Round((float)((Tagfile.HkObject)binding["animation"]!)["duration"]! * 30);
+    }
+
     public static SampledAnimation Sample(Tagfile tf, Info info, Skeleton skeleton)
     {
         var container = tf.OfClass("hkaAnimationContainer").First();

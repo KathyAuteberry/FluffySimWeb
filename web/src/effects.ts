@@ -191,10 +191,11 @@ export class SceneEffects {
       const fx = this.vfx.action(cast.action);
       if (fx?.castVfx) this.keep(`cast:${a.id}:${cast.action}`, fx.castVfx, this.actorAnchor(a.id));
       // UNVERIFIED: the cast loop's animation effects are held for the whole cast, not their
-      // timeline's own duration (Crystallize Time's glow lasts the cast bar in game).
+      // timeline's own duration (Crystallize Time's glow lasts the cast bar in game). They wait for the motion
+      // before the loop: the Usurper's kick begins to glow 0.9 s into its cast.
       const since = this.casting.get(a.id)?.action === cast.action ? this.clock - this.casting.get(a.id)!.at : 0;
       this.castFx(a.id, cast.action).forEach((e, i) => {
-        if (since >= e.Time / 30) this.keep(`castanim:${a.id}:${cast.action}:${i}`, e.Path, this.actorAnchor(a.id));
+        if (since >= e.Time / 30 && since < (e.End ?? Infinity) / 30) this.keep(`castanim:${a.id}:${cast.action}:${i}`, e.Path, this.actorAnchor(a.id));
       });
       if (this.casting.get(a.id)?.action === cast.action) continue;
       this.casting.set(a.id, { action: cast.action, at: this.clock });

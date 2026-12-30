@@ -12,6 +12,9 @@ static class Tmb
     // Bind origin: 0 default, 1 caster, 2 target. Bind point -1 is the actor's own root.
     public sealed record Fx(int Time, int Duration, string Path, int Origin, int Bind, int Origin2, int Bind2, float[] Scale, float[] Rotation, float[] Position);
 
+    // An effect of a cast's motions, in frames from the cast's start: to End, or as long as the cast.
+    public sealed record CastFx(int Time, int? End, string Path);
+
     // A C063 entry: from Time (frames) the file's sound plays.
     public sealed record Sound(int Time, string Path);
 
