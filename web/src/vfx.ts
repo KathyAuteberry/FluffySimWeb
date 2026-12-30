@@ -542,7 +542,8 @@ class EffectDef {
       };
       return { start: point('PrpS'), goal: point('PrpG'), carry: num(b, 'BnVr') === 1 ? Curve.of(get(get<Tree>(b, 'Data'), 'COF')) ?? null : null,
         grows: num(b, 'bTSc') !== 0,
-        lens: num(b, 'BnVr') === 3 ? Curve.of(get(get<Tree>(b, 'Data'), 'Dst')) : null };
+        // One without a stored distance stands at the camera itself; its emitters bring their own.
+        lens: num(b, 'BnVr') === 3 ? Curve.of(get(get<Tree>(b, 'Data'), 'Dst')) ?? new Curve([[0, 1, 1, 1, 0]]) : null };
     });
     this.textures = all<string>(root, 'Tex');
     this.modelVertices = [];
