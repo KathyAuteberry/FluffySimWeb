@@ -35,7 +35,7 @@ test('without the game’s names, everything still says something', () => {
   assert.equal(simText('A text nobody translated'), 'A text nobody translated');
   assert.equal(eventText('MeleeDpsA died: Attack Nobody Knows (no {x})'), 'D1 戦闘不能：Attack Nobody Knows（{x}なし）');
   assert.equal(actionName(1, 'Some Cast'), 'Some Cast');
-  assert.equal(fightName('P3 Limit Cut'), 'P3 アルテマブラスター');
+  assert.equal(fightName('P3 Limit Cut'), 'P3 アルテマブラスター（サイコロ）');
 });
 
 test('in English nothing is touched', () => {

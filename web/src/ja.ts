@@ -66,7 +66,7 @@ export const JA: Record<string, string> = {
 
   // ---- Learn Mode
   'On time': '成功', 'Late': '遅い', 'Wrong place': '位置ミス', 'Wrong facing': '向きミス', 'Not pressed': '未使用',
-  'Look away': '目をそらす', 'Look at it': '見る', 'Face this way': 'この方向を向く', 'Stop. Don’t do anything': '止まる。何もしない', 'Keep moving': '動き続ける',
+  'Look away': '見ない', 'Look at it': '見る', 'Face this way': 'この方向を向く', 'Stop. Don’t do anything': '止まる。何もしない', 'Keep moving': '動き続ける',
   'A bot is playing your seat.': 'ボットがお手本を見せています。', 'Let me try': '自分でやる', 'Nothing left to come': 'このあとのギミックはありません', 'then ': '次：', '{n} s': '{n}秒', 'in {n} s': 'あと{n}秒', 'Now!': '今！', 'done': '終了',
   'Slow motion': 'スローモーション', 'Skipping ahead ×{n}': '早送り ×{n}', 'Nothing to do yet. Watch what comes next.': 'まだやることはありません。次のギミックを確認しましょう。',
   'You are there.': '到着しました。', 'You are there. Stay until it goes off.': '到着しました。発動するまで待ちます。', 'Right place. Now turn along the arrow.': '位置は合っています。矢印の方向を向いてください。', 'Go, and Sprint!': 'スプリントで移動！', 'Go to the ring.': 'リングへ移動。',
