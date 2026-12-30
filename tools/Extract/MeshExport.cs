@@ -36,7 +36,8 @@ static class MeshExport
             var colors = baked.Shader == "lightshaft.shpk" ? mesh.Colors : null;
             // A layered material: a vertex's opacity says how much of the second layer shows.
             var blend = baked.Constants?.ContainsKey("layers") == true && mesh.Uvs2 is not null ? mesh.Colors?.Select(c => c.W).ToArray() : null;
-            prims.Add(new(positions, normals, mesh.Uvs, colors, mesh.Indices, material, joints, weights, blend is null ? null : mesh.Uvs2, blend));
+            var paint = baked.Constants?.ContainsKey("painted") == true ? mesh.Colors?.SelectMany(c => new[] { c.X, c.Y, c.Z, 1 }).Select(v => (byte)MathF.Round(Math.Clamp(v, 0, 1) * 255)).ToArray() : null;
+            prims.Add(new(positions, normals, mesh.Uvs, colors, mesh.Indices, material, joints, weights, blend is null ? null : mesh.Uvs2, blend, paint));
         }
         return prims.Count == 0 ? null : glb.Mesh(Path.GetFileName(path), prims);
     }

@@ -14,6 +14,7 @@ import { type ArenaParts, loadArenaFile } from './arenafile';
 import { otherPhase, phaseWeathers, NEVER_SHOWN } from './arenas';
 import { poseLikeHavok } from './bones';
 import { fogMaterial, lightBackdrop, runBackdrop, shaftMaterial, type BackdropData } from './backdrop';
+import { lightByLamps, takeLamps, type Lamp } from './lamps';
 import { Sky, type WeatherLook } from './sky';
 import { SceneEffects, tethers } from './effects';
 import { ScreenPipeline } from './screenfx';
@@ -152,10 +153,14 @@ const SUN = 1.9, AMBIENT = 0.8, MIST_SKY = 0.35, MIST = [40, 500];
 // A colour written past the shaders' encoding, given as the display value it should show as.
 const shownAs = (hex: number): THREE.Color => new THREE.Color().setHex(hex, THREE.LinearSRGBColorSpace);
 
-// The weathers lit with the game's own values: Futures Rewritten's P2 and Dancing Mad's P1. UNVERIFIED, a list of our
+// The weathers lit with the game's own values: Futures Rewritten's P1 and P2 and Dancing Mad's P2. UNVERIFIED, a list of our
 // own: nothing in the weathers' values sets these apart, and each arena has one ambient light for all of them. Under the
 // others the same values make most floors too bright, so they keep the light matched to pictures.
-const GAME_LIT: Record<string, number[]> = { 1238: [35], 1363: [78] };
+const GAME_LIT: Record<string, number[]> = { 1238: [2, 35], 1363: [79, 89] };
+// Futures Rewritten's P1 stands inside a tower. UNVERIFIED, by eye against a recording: that no sun gets in, how much
+// brighter its two lamps over the floor are than their strength over the square of their distance, and how much stronger
+// and bluer the light from all around is than the arena's own.
+const INDOORS: Record<string, { weather: number; lamps: number; around: number[] }> = { 1238: { weather: 2, lamps: 30, around: [1.2, 1.8, 3.6] } };
 // The game multiplies a surface's colour by the light on it, where three.js also divides by pi. Its lights are their
 // colour, linear, times their strength.
 const GAME_LIGHT = Math.PI;
@@ -303,13 +308,17 @@ export class SceneView {
           const mesh = o as THREE.Mesh;
           if (!mesh.material || Array.isArray(mesh.material)) return;
           let m = shaded.get(mesh.material);
-          if (!m) shaded.set(mesh.material, m = shadeAsGame(mesh.material));
+          if (!m) {
+            shaded.set(mesh.material, m = shadeAsGame(mesh.material));
+            if (m instanceof THREE.MeshStandardMaterial) takeLamps(m);
+          }
           mesh.material = m;
           // Behind everything else that is see-through. UNVERIFIED: the game's own order.
           if (m.userData.shader === 'verticalfog.shpk') mesh.renderOrder = -1;
         });
         group.add(gltf.scene);
         this.arenaTerritory = territory;
+        this.arenaCentre.copy(origin);
         this.weather = null;
         try {
           const r = await fetch(`${import.meta.env.BASE_URL}assets/territory/${territory}/weather.json`);
@@ -343,6 +352,13 @@ export class SceneView {
             for (const l of await r.json() as LayoutLight[]) {
               const light = layoutLight(l, origin);
               if (light) gltf.scene.add(light);
+              // Lamps inside shared groups follow timelines the page doesn't run.
+              else if (l.type === 'Point' && l.name.startsWith('bg:') && l.name.split('|')[2] === '0') {
+                const lamp = new THREE.Object3D();
+                lamp.name = THREE.PropertyBinding.sanitizeNodeName(l.name);
+                lamp.userData.lamp = l;
+                gltf.scene.add(lamp);
+              }
             }
         } catch { /* The arena shows by its fill light alone. */ }
         try {
@@ -420,6 +436,7 @@ export class SceneView {
   // Shared group → slot state → the pieces shown in it (tools/Extract/MapStates.cs).
   private mapStates = new Map<number, Map<number, Set<number>>>();
   private arenaTerritory = 0;
+  private readonly arenaCentre = new THREE.Vector3();
   // The effects inside shared groups, by group and place, and which of them each group's timelines start:
   // group → bit → the frame its fades end, and what it tells its effects.
   private readonly groupEffects = new Map<string, SceneryEffect>();
@@ -659,7 +676,12 @@ export class SceneView {
   private lightArena(): void {
     const { phase, weather } = this.shownState, look = this.weather?.looks[weather], own = FILLS[`${this.arenaTerritory} ${phase}`];
     const around = GAME_LIT[this.arenaTerritory]?.includes(weather) ? look?.around : undefined;
-    this.arena?.traverse((o) => { if (o.userData.light) lightLamp(o as THREE.SpotLight, !!around); });
+    const indoors = INDOORS[this.arenaTerritory]?.weather === weather ? INDOORS[this.arenaTerritory] : undefined, lamps: Lamp[] = [];
+    this.arena?.traverse((o) => {
+      if (o.userData.light) { lightLamp(o as THREE.SpotLight, !!around); if (indoors) (o as THREE.SpotLight).intensity *= indoors.lamps; }
+      if (o.userData.lamp && o.visible && around) lamps.push(o.userData.lamp as Lamp);
+    });
+    lightByLamps(lamps, this.arenaCentre);
     const lit = !!look || this.dimLights() >= FLOOR_LIGHT / 4, fill = own ?? (lit ? FILL : UNLIT_FILL);
     this.arenaFill.color.setHex(fill.sky); this.arenaFill.groundColor.setHex(fill.ground); this.arenaFill.intensity = fill.strength;
     this.arenaSun.color.setHex(0xffffff); this.arenaSun.intensity = PLAIN_SUN;
@@ -667,8 +689,8 @@ export class SceneView {
     this.screen.filter.fromArray(look?.filter ?? [0, 0, 0, 1]);
     if (!look) { this.haze.color.copy(shownAs(NIGHT)); this.haze.near = 60; this.haze.far = 160; return; }
     if (around) {
-      this.arenaFill.color.fromArray(around); this.arenaFill.groundColor.copy(this.arenaFill.color); this.arenaFill.intensity = GAME_LIGHT;
-      squared(look.sun, this.arenaSun.color); this.arenaSun.intensity = GAME_LIGHT * look.sun[3];
+      this.arenaFill.color.fromArray(around.map((v, i) => v * (indoors?.around[i] ?? 1))); this.arenaFill.groundColor.copy(this.arenaFill.color); this.arenaFill.intensity = GAME_LIGHT;
+      squared(look.sun, this.arenaSun.color); this.arenaSun.intensity = indoors ? 0 : GAME_LIGHT * look.sun[3];
     } else if (!own) {
       const [above, , below] = look.ambient;
       this.arenaFill.color.setRGB(above[0] / 255, above[1] / 255, above[2] / 255, THREE.SRGBColorSpace);
@@ -1276,9 +1298,6 @@ function tintSkies(since: number | null, clock: number): void {
   for (const sky of skies) sky.color.setHSL(hue / 360, 1, 0.5).multiplyScalar(fade);
 }
 
-// UNVERIFIED: a layered material glows with its own picture, by its emissive colour. The strength is
-// fitted, with the spotlights', to the floor in game footage of one arena.
-const LAYER_GLOW = 0.5;
 // UNVERIFIED, fitted to pictures of Dancing Mad: how bright a dome is whose light stands only in its blank second
 // layer (all three nebulae look the same, though their constants differ sixteenfold), and a scrolling one's gain.
 const NEBULA = 0.5, SCROLLED_SKY = 5;
@@ -1286,29 +1305,32 @@ const NEBULA = 0.5, SCROLLED_SKY = 5;
 // The blank picture is 72 bytes; the smallest real one of both arenas is 387.
 const BLANK = 100;
 
-// A layered background material: two textures with a layout and colour each, blended by the
-// vertices. An arena floor's tiles stand diagonally in one and straight in the other.
-function drawLayers(material: THREE.MeshStandardMaterial, data: { diffuse?: number[]; multiDiffuse?: number[]; uvScale?: number[]; emissive?: number[]; multiEmissive?: number[] }): void {
-  const second = material.aoMap ?? material.map!, scale = data.uvScale ?? [1, 1, 1, 1];
-  if (material.aoMap) { second.colorSpace = THREE.SRGBColorSpace; second.anisotropy = 8; material.aoMap = null; }
-  const tint = [new THREE.Color(...rgb(data.diffuse ?? [1])), new THREE.Color(...rgb(data.multiDiffuse ?? data.diffuse ?? [1]))];
-  // UNVERIFIED: black in the second layer means "as the first". Taken as no glow, it left the floor of Crystallize Time
-  // a third less green than the recording.
-  const own = Math.max(...data.multiEmissive ?? [0]) > 0 ? data.multiEmissive : data.emissive;
-  const glow = [data.emissive ?? [0], own ?? [0]].map((g) => new THREE.Vector3(...rgb(g)).multiplyScalar(LAYER_GLOW));
-  const uniforms = { second: { value: second }, layerGlow: { value: glow }, layerScale: { value: new THREE.Vector4(...scale) }, layerTint: { value: tint } };
+// bg.shpk: a picture, or two with a layout and colour each, blended by the vertices. Colour and picture multiply as
+// stored, the vertices' own colours are added less a half, and only that is squared to light. It glows by its picture
+// squared, times its emissive colour.
+interface Ground { diffuse?: number[]; multiDiffuse?: number[]; uvScale?: number[]; emissive?: number[]; multiEmissive?: number[]; painted?: number[] }
+function drawGround(material: THREE.MeshStandardMaterial, data: Ground, layered: boolean): void {
+  const second = layered && material.aoMap || material.map!, scale = data.uvScale ?? [1, 1, 1, 1], painted = !!data.painted;
+  if (layered && material.aoMap) { second.colorSpace = THREE.SRGBColorSpace; second.anisotropy = 8; material.aoMap = null; }
+  const pair = (first?: number[], other?: number[]) => [first, other].map((v) => new THREE.Vector3(...rgb(v ?? [0])));
+  const uniforms = { second: { value: second }, layerGlow: { value: pair(data.emissive, data.multiEmissive) }, layerScale: { value: new THREE.Vector4(...scale) }, layerTint: { value: pair(data.diffuse ?? [1], data.multiDiffuse ?? data.diffuse ?? [1]) } };
   material.userData.layerUniforms = uniforms;
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
-    shader.vertexShader = `attribute vec2 uv1;\nattribute float _blend;\nvarying vec3 vSecond;\n${shader.vertexShader}`
-      .replace('#include <uv_vertex>', '#include <uv_vertex>\nvSecond = vec3(uv1, _blend);');
-    shader.fragmentShader = `uniform sampler2D second;\nuniform vec4 layerScale;\nuniform vec3 layerTint[2], layerGlow[2];\nvarying vec3 vSecond;\n${shader.fragmentShader}`
-      .replace('#include <map_fragment>', `vec4 layer0 = texture2D(map, vMapUv * layerScale.xy), layer1 = texture2D(second, vSecond.xy * layerScale.zw);
-layer0.rgb *= layerTint[0]; layer1.rgb *= layerTint[1];
-diffuseColor *= mix(layer0, layer1, vSecond.z);`)
-      .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\ntotalEmissiveRadiance += mix(layerGlow[0], layerGlow[1], vSecond.z) * diffuseColor.rgb;');
+    shader.vertexShader = `${layered ? 'attribute vec2 uv1;\nattribute float _blend;\nvarying vec3 vSecond;\n' : ''}${painted ? 'attribute vec4 _paint;\nvarying vec3 vPaint;\n' : ''}${shader.vertexShader}`
+      .replace('#include <uv_vertex>', `#include <uv_vertex>\n${layered ? 'vSecond = vec3(uv1, _blend);' : ''}${painted ? 'vPaint = _paint.rgb - 0.5;' : ''}`);
+    shader.fragmentShader = `uniform sampler2D second;\nuniform vec4 layerScale;\nuniform vec3 layerTint[2], layerGlow[2];\n${layered ? 'varying vec3 vSecond;\n' : ''}${painted ? 'varying vec3 vPaint;\n' : ''}${shader.fragmentShader}`
+      .replace('#include <map_fragment>', `vec4 ground = sRGBTransferOETF(texture2D(map, vMapUv * layerScale.xy));
+vec3 groundGlow = ground.rgb * ground.rgb * layerGlow[0];
+ground.rgb *= layerTint[0];
+${layered ? `vec4 upper = sRGBTransferOETF(texture2D(second, vSecond.xy * layerScale.zw));
+groundGlow = mix(groundGlow, upper.rgb * upper.rgb * layerGlow[1], vSecond.z);
+ground = mix(ground, vec4(upper.rgb * layerTint[1], upper.a), vSecond.z);` : ''}
+${painted ? 'ground.rgb = max(ground.rgb + vPaint, 0.0);' : ''}
+diffuseColor *= vec4(ground.rgb * ground.rgb, ground.a);`)
+      .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\ntotalEmissiveRadiance += groundGlow;');
   };
-  material.customProgramCacheKey = () => 'layers';
+  material.customProgramCacheKey = () => `ground ${layered} ${painted}`;
 }
 
 // crystal.shpk (ice, mirrors): its picture mixed with its surroundings, which it both reflects and glows by. The
@@ -1345,7 +1367,7 @@ function shadeAsGame(material: THREE.Material): THREE.Material {
   // Seen at a slant, the floor's fine lines blur into bands without it.
   if (material instanceof THREE.MeshStandardMaterial)
     for (const t of [material.map, material.emissiveMap, material.normalMap]) if (t) t.anisotropy = 8;
-  const data = material.userData as { shader?: string; diffuse?: number[]; emissive?: number[]; scroll?: number[]; layers?: number[]; multiDiffuse?: number[]; multiEmissive?: number[]; uvScale?: number[]; mirror?: number[]; normalScale?: number[] } & BackdropData;
+  const data = material.userData as { shader?: string; diffuse?: number[]; emissive?: number[]; scroll?: number[]; layers?: number[]; multiDiffuse?: number[]; multiEmissive?: number[]; uvScale?: number[]; painted?: number[]; mirror?: number[]; normalScale?: number[] } & BackdropData;
   if (!(material instanceof THREE.MeshStandardMaterial) || !data.shader) return material;
   if ((data.shader === 'lightshaft.shpk' || data.shader === 'verticalfog.shpk') && material.map) {
     const drawn = data.shader === 'verticalfog.shpk' ? fogMaterial(material.name, data, material.map) : shaftMaterial(material.name, data, material.map, material.emissiveMap ?? material.map);
@@ -1388,7 +1410,8 @@ function shadeAsGame(material: THREE.Material): THREE.Material {
   // ring, which the game doesn't show. Its nebulae have one too.
   const layered = !!data.layers && !(material.aoMap && Number(material.aoMap.userData.bytes) < BLANK);
   if (data.layers && !layered) material.aoMap = null;
-  if (layered && material.map) drawLayers(material, data);
+  const ground = data.shader === 'bg.shpk' && !material.emissiveMap && !!material.map;
+  if (ground) drawGround(material, data, layered);
   else if (data.diffuse) material.color.multiply(new THREE.Color(...rgb(data.diffuse)));
   if (material.emissiveMap && data.emissive) {
     material.emissiveMap.colorSpace = THREE.NoColorSpace;
@@ -1405,10 +1428,6 @@ function shadeAsGame(material: THREE.Material): THREE.Material {
       material.transparent = material.forceSinglePass = true;
       material.opacity = 0.7;
     }
-  } else if (glows && !layered && data.shader === 'bg.shpk') {
-    // No sparse mask: the whole piece glows, by its own picture (lanterns, crystals, Dancing Mad's floors).
-    material.emissiveMap = material.map;
-    material.emissive.setRGB(...rgb(data.emissive!));
   } else material.emissive.setRGB(0, 0, 0);
   return material;
 }
