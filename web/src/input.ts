@@ -133,7 +133,7 @@ export class Controls {
     if (this.pinned) return;
     const axis = (less: string, more: string): number => (this.keys.held(more) ? 1 : 0) - (this.keys.held(less) ? 1 : 0);
     this.yaw += axis('camera.right', 'camera.left') * CAMERA_RATE * dt;
-    this.pitch = THREE.MathUtils.clamp(this.pitch + axis('camera.down', 'camera.up') * CAMERA_RATE * 0.5 * dt, -0.2, 1.45);
+    this.pitch = THREE.MathUtils.clamp(this.pitch + axis('camera.up', 'camera.down') * CAMERA_RATE * 0.5 * dt, -0.2, 1.45);
     const raise = axis('camera.lower', 'camera.raise');
     if (raise) this.raise(raise * HEIGHT_RATE * dt);
     this.distance = THREE.MathUtils.clamp(this.distance * Math.exp(axis('camera.in', 'camera.out') * 1.5 * dt), 3, this.farthest);
