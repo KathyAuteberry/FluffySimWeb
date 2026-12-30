@@ -34,6 +34,7 @@ const ALLOWED = [
   /^index\.html$/, /^404\.html$/, /^asset-sw\.js$/, /^licenses\.txt$/, /^_headers$/,
   new RegExp(`^${CODE_DIR}/[\\w.-]+\\.(js|css|wasm)$`),
   /^(extract\/)?_framework\/[\w.-]+\.(js|wasm)$/,
+  new RegExp(`^${CODE_DIR}/icon-[\\w-]+\\.png$`), // Ours, and nothing else: see contents().
   /^data\/dump\/[\p{L}\p{N}_.-]+\.json$/u, /^data\/needs\.json$/,
 ];
 
@@ -156,6 +157,10 @@ export function check(dist, publicDir) {
 const unnamed = (bytes) => Buffer.from(bytes.toString("latin1").replace(/"[a-z0-9_]+(\/[\w.-]+)+\.(avfx|atex|tex|scd)"/g, '""'), "latin1");
 
 function* contents(at, bytes) {
+  if (at.endsWith(".png")) {
+    if (!bytes.equals(readFileSync(join(import.meta.dirname, "icon.png")))) yield "is not our own icon";
+    return;
+  }
   const raw = bytes.toString("latin1");
   for (const [name, sign] of FORMATS) {
     const hit = sign.exec(raw);

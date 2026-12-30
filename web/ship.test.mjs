@@ -41,6 +41,7 @@ test('game formats and media under an allowed name', () => {
     'JPEG picture': '\xff\xd8\xff\xe0\0\x10JFIF\0', 'packed file': 'PK\x03\x04\x14\0\0\0',
   };
   for (const [name, bytes] of Object.entries(kinds)) refuses('_framework/Inside.wasm', wasm(bytes), new RegExp(`holds a ${name}`));
+  refuses('app/icon-abc.png', Buffer.from(kinds['PNG picture'], 'latin1'), /not our own icon/);
   refuses('app/picture.wasm', 'plain', /not WebAssembly/);
   refuses('app/bytes.js', Buffer.from([1, 2, 255, 254]), /not text/);
   refuses('app/packed.js', `const a = "${'QUJD'.repeat(2000)}"`, /packed into it/);
