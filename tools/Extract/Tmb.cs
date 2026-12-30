@@ -209,7 +209,7 @@ static class Tmb
         var json = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull };
         File.WriteAllText(Path.Combine(dir, "actions.json"), JsonSerializer.Serialize(table, json));
         File.WriteAllText(Path.Combine(dir, "tmb.json"), JsonSerializer.Serialize(files, json));
-        File.WriteAllText(Path.Combine(dir, "played.json"), JsonSerializer.Serialize(new { played, fades, parts, states = game.GetExcelSheet<Lumina.Excel.Sheets.BNpcState>()!.Where(r => r.ModelState != 0).ToDictionary(r => r.RowId.ToString(), r => r.ModelState) }, json));
+        File.WriteAllText(Path.Combine(dir, "played.json"), JsonSerializer.Serialize(new { played, fades, parts, states = game.GetExcelSheet<Lumina.Excel.Sheets.BNpcState>()!.Where(r => r.ModelState != 0).ToDictionary(r => r.RowId.ToString(), r => r.ModelState), warps = Warps(game) }, json));
         File.WriteAllText(Path.Combine(dir, "sounds.json"), JsonSerializer.Serialize(sounds, json));
         Console.WriteLine($"tmb: {table.Count} actions, {files.Count} timelines with effects");
         return table.Values.Select(v => v.CastVfx).OfType<string>().Concat(files.Values.SelectMany(l => l.Select(x => x.Path))).Where(p => p.EndsWith(".avfx")).Distinct();
@@ -244,6 +244,10 @@ static class Tmb
     }
 
     private static readonly Dictionary<string, string[]> started = [];
+
+    // UNVERIFIED: read off one boss. The rows whose change the client covers by warping the actor out (warp/warp_start).
+    public const uint WarpOut = 7737;
+    public static uint[] Warps(GameData game) => [.. game.GetExcelSheet<Lumina.Excel.Sheets.BNpcState>()!.Where(r => r.Slot == 2).Select(r => r.RowId)];
 
     public static string TmbPath(string key, string skeleton) => $"chara/action/{key.Replace("[SKL_ID]", skeleton)}.tmb";
 

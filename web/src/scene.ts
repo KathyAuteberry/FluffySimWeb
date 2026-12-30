@@ -439,8 +439,10 @@ export class SceneView {
     return played(plays, p.timeline, p.state).flatMap((bit) => plays[bit].Do.flatMap(([sub]) => this.groupEffects.get(`${group}|${sub}`)?.path ?? []));
   }
 
+  private readonly forms = new Map<number, number | undefined>();
   // The ModelState a BNpcState row sets.
   modelState(row: number): number { return this.effects.vfx.modelState(row); }
+  warpsOut(row: number): boolean { return this.effects.vfx.warpsOut(row); }
 
   // Tenths of a second the client adds to an action's cast bar.
   castExtra(action: number): number | undefined { return (this.effects.vfx.action(action) as { extra?: number } | null)?.extra; }
@@ -784,6 +786,7 @@ export class SceneView {
     tintSkies(this.pulsingSince, this.runTime);
     this.party = (snap.actors ?? []).filter((a) => a.role || a.player);
     for (const a of snap.actors ?? []) {
+      if (client?.warping.has(a.id)) a.form = this.forms.get(a.id); else this.forms.set(a.id, a.form);
       a.bnpcBase = this.models.shape(a.bnpcBase, a.form);
       live.add(a.id);
       this.lastActors.set(a.id, a);

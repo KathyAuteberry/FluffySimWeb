@@ -466,6 +466,7 @@ const perf = new PerfOverlay(view.renderer);
 const client = new PacketClient();
 client.fadeSeconds = (slot, timeline) => view.fadeSeconds(slot, timeline);
 client.stateOf = (row) => view.modelState(row);
+client.warpsOut = (row) => view.warpsOut(row);
 const packetLog: Packet[] = [];
 (window as unknown as { __fsw: unknown }).__fsw = { perf, music, sounds, client, keys, hotbar, packetLog, view, controls, focus, get sim() { return sim; }, get last() { return last; } };
 

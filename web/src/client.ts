@@ -12,6 +12,10 @@ export interface Talk { text: string; until: number; }
 export interface Fired { actor: number; action: number; x: number; y: number; z: number; rot: number; target: number | null; targets: number[] }
 export interface GroundVfx { id: number; x: number; y: number; z: number; key: number; }
 
+// The client's own warp (warp/warp_start) begins this long after the change that asks for it, read off a capture and a
+// recording of one boss (UNVERIFIED for others), and has faded its actor out within its 40 frames.
+const WARP_OUT = 7737, WARP_DELAY = 1.25, WARP_SECONDS = 40 / 30;
+
 // Client-side state built from FluffySim's multiplayer packets: what the fakes keep no record of.
 // The same packets reach an in-game peer, so this grows into the web peer's whole world model.
 export class PacketClient {
@@ -46,6 +50,10 @@ export class PacketClient {
   readonly modelStates = new Map<number, number>();
   // BNpcState row → the ModelState it sets.
   stateOf: (row: number) => number = () => 0;
+  // Whether the client warps an actor out by itself when it takes a BNpcState row.
+  warpsOut: (row: number) => boolean = () => false;
+  // Who is about to warp out so, and when. Until it is gone the actor keeps the form it had.
+  readonly warping = new Map<number, { at: number; begun: boolean }>();
   // Every action resolved since the scene last looked, for their timelines' effects.
   readonly fired: Fired[] = [];
 
@@ -61,6 +69,8 @@ export class PacketClient {
     this.clips.delete(actor);
     return list;
   }
+
+  private play(actor: number, timeline: number): void { this.animate(actor, `tl_${timeline}`); this.played.push({ actor, timeline }); }
 
   private animate(actor: number, clip: string): void { this.clips.set(actor, [...this.clips.get(actor) ?? [], clip].slice(-4)); }
 
@@ -79,7 +89,7 @@ export class PacketClient {
 
   clock = 0;
 
-  reset(): void { this.tethers.clear(); this.slides.clear(); this.lockons.clear(); this.signs.clear(); this.mapEffects.clear(); this.mapPlays.length = this.beats.length = 0; this.turning.clear(); this.clips.clear(); this.modelStates.clear(); this.fired.length = 0; this.played.length = this.leaving.length = 0; this.ground.length = 0; this.mapVersion++; this.talk = null; this.weather = { id: 0, since: 0 }; this.turns.clear(); }
+  reset(): void { this.tethers.clear(); this.slides.clear(); this.lockons.clear(); this.signs.clear(); this.mapEffects.clear(); this.mapPlays.length = this.beats.length = 0; this.turning.clear(); this.clips.clear(); this.modelStates.clear(); this.warping.clear(); this.fired.length = 0; this.played.length = this.leaving.length = 0; this.ground.length = 0; this.mapVersion++; this.talk = null; this.weather = { id: 0, since: 0 }; this.turns.clear(); }
 
   // FluffySim's PacketActor: 1-8 are party seats in PartyRole order, 9 the receiving player,
   // anything above a spawned object's own id.
@@ -145,6 +155,10 @@ export class PacketClient {
 
   // Once a frame, after what the frame's packets said.
   turn(clock: number): void {
+    for (const [actor, w] of this.warping) {
+      if (!w.begun && clock >= w.at) { w.begun = true; this.play(actor, WARP_OUT); }
+      if (clock >= w.at + WARP_SECONDS) this.warping.delete(actor);
+    }
     this.turns.step(clock);
     this.turnArena(clock);
   }
@@ -165,12 +179,15 @@ export class PacketClient {
       case 0x2F: this.tethers.delete(actor); break;
       case 0x22: this.mark({ actor, id: args[0] ?? 0, vfx }); break;
       case 0x3F: this.modelStates.set(actor, args[0] ?? 0); break;
-      case 0x5FB: this.modelStates.set(actor, this.stateOf(args[0] ?? 0)); break;
+      case 0x5FB:
+        this.modelStates.set(actor, this.stateOf(args[0] ?? 0));
+        if (this.warpsOut(args[0] ?? 0)) this.warping.set(actor, { at: this.clock + WARP_DELAY, begun: false });
+        break;
       case 0xDF: this.slides.set(actor, this.clock); break;
       case 0xB7: this.ground.push({ id: args[0] ?? 0, x: dequantize(args[1]), y: dequantize(args[2]), z: dequantize(args[3]), key: ++this.groundKey }); break;
       case 0x25F: this.leaving.push(actor); break;
       case 0x19D: this.beats.push({ object: actor, state: args[0] ?? 0, timeline: args[1] ?? 0 }); break;
-      case 0x197: this.animate(actor, `tl_${args[0]}`); this.played.push({ actor, timeline: args[0] ?? 0 }); break;
+      case 0x197: this.play(actor, args[0] ?? 0); break;
       case 0x1F6: {
         const sign = args[0] ?? 0;
         if (!argActor || argActor === NO_TARGET) this.signs.delete(sign);

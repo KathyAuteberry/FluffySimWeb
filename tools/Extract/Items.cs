@@ -208,17 +208,19 @@ static class FromDump
         var timelines = new SortedSet<uint>();
         var eobjs = new SortedSet<uint>();
         var scenarios = new List<Scenario>();
+        var warps = Tmb.Warps(game);
         foreach (var entry in index.RootElement.GetProperty("scenarios").EnumerateArray())
         {
             using var doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(dir, entry.GetProperty("file").GetString()!)));
             var assets = doc.RootElement.GetProperty("assets");
             var roots = new SortedSet<string>();
             var skeletons = new HashSet<string>();
+            uint[] played = [.. Ids(assets, "actionTimeline"), .. Ids(assets, "bnpcState").Any(warps.Contains) ? [Tmb.WarpOut] : Array.Empty<uint>()];
             foreach (var id in Ids(assets, "bnpcBase").Concat(Ids(assets, "transformation").Select(t => Bnpc.Form + t)))
             {
                 var npc = recipe.Bnpcs.TryGetValue(id, out var known) ? known : recipe.Bnpcs[id] = new([], []);
                 npc.Actions.UnionWith(Ids(assets, "action"));
-                npc.Timelines.UnionWith(Ids(assets, "actionTimeline"));
+                npc.Timelines.UnionWith(played);
                 if (Bnpc.SkeletonOf(game, id) is { } skeleton) skeletons.Add(skeleton);
                 roots.Add($"bnpc/{id}");
             }
@@ -229,9 +231,9 @@ static class FromDump
             roots.UnionWith(StatusLoops.Effects(game, Ids(assets, "statusLoop")));
             roots.UnionWith(EObjs.Effects(game, Ids(assets, "eobj")));
             roots.UnionWith(Ids(assets, "eobj").Where(id => EObjs.HasModels(game, id)).Select(id => $"eobj/{id}"));
-            roots.UnionWith(Tmb.Starts(game, Ids(assets, "action").Concat(Human.Buttons), Ids(assets, "actionTimeline"), skeletons));
+            roots.UnionWith(Tmb.Starts(game, Ids(assets, "action").Concat(Human.Buttons), played, skeletons));
             actions.UnionWith(Ids(assets, "action"));
-            timelines.UnionWith(Ids(assets, "actionTimeline"));
+            timelines.UnionWith(played);
             eobjs.UnionWith(Ids(assets, "eobj"));
             var origin = doc.RootElement.GetProperty("runs").EnumerateArray().Select(r => r.GetProperty("origin")).FirstOrDefault(o => o.GetArrayLength() == 3);
             if (origin.ValueKind == JsonValueKind.Undefined) Console.WriteLine($"{entry.GetProperty("id")}: no run started, so no arena");
