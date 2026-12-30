@@ -36,13 +36,20 @@ const ALLOWED = [
   /^(extract\/)?_framework\/[\w.-]+\.(js|wasm)$/,
   new RegExp(`^${CODE_DIR}/icon-[\\w-]+\\.png$`), // Ours, and nothing else: see contents().
   /^data\/dump\/[\p{L}\p{N}_.-]+\.json$/u, /^data\/needs\.json$/,
+  /^progress\/(index\.html|gallery\.json|shots\/[\w-]+\.webp)$/, // Our own screenshots, and nothing else: see contents().
 ];
+
+// The development progress page: its screenshots are the only pictures of the game a build may have, and only
+// those its gallery lists.
+const PROGRESS = join(import.meta.dirname, "public/progress");
+const shots = () => JSON.parse(readFileSync(join(PROGRESS, "gallery.json"), "utf8")).flatMap((c) => c.shots.map((s) => s.file));
 
 // ---- Copying ---------------------------------------------------------------------------------
 
 export function ship(publicDir, dist, notices) {
   cpSync(join(publicDir, "asset-sw.js"), join(dist, "asset-sw.js"));
   for (const runtime of ["_framework", "extract/_framework"]) copyRuntime(join(publicDir, runtime), join(dist, runtime));
+  for (const file of ["index.html", "gallery.json", ...shots()]) cpSync(join(PROGRESS, file), join(dist, "progress", file));
   const offered = copyNeeds(publicDir, dist);
   copyDump(join(publicDir, "data/dump"), join(dist, "data/dump"), offered);
   writeFileSync(join(dist, "licenses.txt"), `${notices}\nSource code of this copy:\n${sources(resolve(publicDir, "../..")).map((s) => `  ${s.name}: ${at(s)}`).join("\n")}\n`);
@@ -162,6 +169,13 @@ function* contents(at, bytes) {
     return;
   }
   const raw = bytes.toString("latin1");
+  if (at.startsWith("progress/")) {
+    const file = at.slice("progress/".length), own = join(PROGRESS, file);
+    if (file.startsWith("shots/") && !shots().includes(file)) yield "is not in the gallery";
+    else if (!bytes.equals(readFileSync(own))) yield "is not our own file";
+    if (raw.includes(homedir())) yield "holds a path of this computer";
+    return;
+  }
   for (const [name, sign] of FORMATS) {
     const hit = sign.exec(raw);
     if (hit && !KNOWN.has(`${name} ${createHash("sha256").update(bytes.subarray(hit.index, hit.index + 4096)).digest("hex").slice(0, 6)}`)) yield `holds a ${name}`;
@@ -299,7 +313,7 @@ export function shipPlugin(root) {
       handler: (html, ctx) => {
         const [page, sim] = linked ? linked.map(at) : [SOURCE_URL, FLUFFYSIM_URL];
         html = html.replace(/class="source-page"/g, `class="source-page" href="${page}"`).replace(/class="source-sim"/g, `class="source-sim" href="${sim}"`);
-        return ctx.server ? html : html.replace(/<a id="progress-link"[^]*?<\/a>/, `<a id="licenses-link" href="licenses.txt" target="_blank">Licences</a>`);
+        return ctx.server ? html : html.replace(/<a id="progress-link"[^]*?<\/a>/, `$& <a id="licenses-link" href="licenses.txt" target="_blank">Licences</a>`);
       },
     },
     closeBundle: {

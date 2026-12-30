@@ -9,7 +9,7 @@ import { check } from './ship.mjs';
 import { inPublicVersion } from './src/offer.ts';
 
 const root = import.meta.dirname, dist = join(root, 'dist'), box = mkdtempSync(join(tmpdir(), 'ship-')), copy = join(box, 'dist');
-before(() => { for (const part of ['index.html', '404.html', 'asset-sw.js', 'licenses.txt', '_headers', 'app', 'data']) cpSync(join(dist, part), join(copy, part), { recursive: true }); });
+before(() => { for (const part of ['index.html', '404.html', 'asset-sw.js', 'licenses.txt', '_headers', 'app', 'data', 'progress']) cpSync(join(dist, part), join(copy, part), { recursive: true }); });
 after(() => { rmSync(box, { recursive: true, force: true }); });
 
 const nowhere = join(box, 'none');
@@ -26,8 +26,18 @@ test('the clean build passes', () => { assert.ok(check(dist, join(root, 'public'
 
 test('folders and names outside the list', () => {
   for (const file of ['assets/sheets/Action.csv', 'assets/territory/1238/arena.glb', 'data/sheets/Status.csv', 'data/devgame.json', 'game-dev/ffxiv/0a0000.win32.dat0',
-    'progress/shots/1.webp', 'newfolder/a.js', '_framework/FluffySim.Web.Sim.pdb', '_framework/dotnet.js.map', '_framework/x.wasm.gz']) refuses(file, 'x', /not on the list/);
+    'progress/shots/1.png', 'progress/notes.txt', 'newfolder/a.js', '_framework/FluffySim.Web.Sim.pdb', '_framework/dotnet.js.map', '_framework/x.wasm.gz']) refuses(file, 'x', /not on the list/);
   refuses('app/linked.js', (path) => symlinkSync(join(copy, 'index.html'), path), /a link/);
+});
+
+test('screenshots only of the progress page, and only as they are', () => {
+  const gallery = JSON.parse(readFileSync(join(root, 'public/progress/gallery.json'), 'utf8')).flatMap((c) => c.shots.map((s) => s.file));
+  assert.deepEqual(readdirSync(join(dist, 'progress/shots')).map((f) => `shots/${f}`).sort(), [...gallery].sort());
+  const shot = readFileSync(join(root, 'public/progress', gallery[0]));
+  refuses('progress/shots/other.webp', shot, /not in the gallery/);
+  refuses(`progress/${gallery[0]}`, readFileSync(join(root, 'public/progress', gallery[1])), /not our own file/);
+  refuses('app/shot.js', shot, /holds a WebP picture/);
+  assert.match(readFileSync(join(dist, 'index.html'), 'utf8'), /id="progress-link" href="progress\/index.html"/);
 });
 
 test('a file larger than the host takes', () => {

@@ -89,7 +89,8 @@ The simulator carries FluffySim's own list of 220 such records because it is unc
 - **Development** (`npm run dev`) serves those files straight from `web/public`, to this computer
   only: it refuses to start with `--host`.
 - **A build** (`npm run build`) has none of them. `web/ship.mjs` names what may go in, checks every
-  file by content, and deletes the build if it finds game data; `vite preview` checks again before it
+  file by content, and deletes the build if it finds game data (the only pictures of the game are the
+  screenshots listed in `public/progress/gallery.json`); `vite preview` checks again before it
   serves. `npm test` checks the check. The page then makes each fight's files from the visitor's own game
   when they first start it, and keeps them in their browser. A build needs a full `tools/extract.sh ""`
   and `tools/sync-extract.sh` first, for the list of what each fight needs. See [docs/DEMO.md](docs/DEMO.md).
