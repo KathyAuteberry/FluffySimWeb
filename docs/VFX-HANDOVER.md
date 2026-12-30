@@ -161,7 +161,7 @@ combine flags `TCCT`/`TCAT`, `Data`) reads `web/public/assets/vfx/**/<name>.json
 - A texture's rotation (`UvSt` `Rot`) turns it the other way from three.js's `rotation` on a flipped V.
   Turned backwards, the wall telegraph's bright line lay down its middle instead of along both edges.
 - A telegraph whose cast is over fades as a whole in a quarter of a second, arrows included.
-- An emitter's colour and opacity multiply those of its particles.
+- An emitter's colour and opacity multiply those of the particles whose item says so (`PICo` 2, see below).
 - A scenario can start an animation by itself (actor control 0x197). `vfx/played.json` maps those
   timelines to their files; the page plays their effects and hides or shows the actor by their C094
   fades. This is how the Oracle is swallowed by a black ball at t≈24.3 and the Usurper returns at 25.8.
@@ -334,7 +334,9 @@ combine flags `TCCT`/`TCAT`, `Data`) reads `web/public/assets/vfx/**/<name>.json
 - An emitter's scale may fall to 0 (288 emitters in 196 files). three.js cannot take such a matrix apart and answers with
   full size, so the page keeps a scale of at least 0.0001; without it the slashes beside Pandora flashed up black.
 - An emitter item's `PICo` says whether its particle takes the emitter's colour (2) or not (0): 72% of the 2s but 4% of the
-  0s sit on an emitter whose opacity changes. Not read yet: with it the clouds behind the Graven Image stay, but olive.
+  0s sit on an emitter whose opacity changes. Read since 2026-12-30: before, every particle took it, and the turning marks of
+  Ultimate Relativity (`m0489_stlp_*`) were orange where the game's are white. 1 (109 items, 106 of them on an emitter with a
+  colour) is read as 0, UNVERIFIED: read as "the colour at the particle's birth" the same chevrons ran from white to orange.
 - Not read: the palette texture (`TP`, 96 particles).
 
 **Rules:**
