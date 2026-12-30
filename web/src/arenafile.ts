@@ -13,6 +13,7 @@ const AT_ONCE = 6; // Parts read side by side: a picture takes up to 16 MB until
 
 const HEAD = 2 << 20;         // Asked for first: the arenas' own descriptions are smaller.
 const GAP = 256 << 10;        // What lies between two shapes is read along with them up to this.
+const PICTURES = 4 << 20;     // Neighbouring pictures are read together up to this.
 const TRIES = 3;
 
 type Part = (from: number, to: number) => Promise<Blob>;
@@ -132,7 +133,7 @@ export class ArenaParts {
     await Promise.all(work);
   }
 
-  // Shapes are small and lie side by side: neighbours are read together, before the pictures.
+  // Neighbours are read together: the shapes, which are small, before the pictures.
   private jobs(items: Item[]): Job[] {
     const jobs: Job[] = [];
     const shapes = items.filter((i): i is THREE.BufferGeometry => i instanceof THREE.BufferGeometry).sort((a, b) => this.shapes.get(a)!.span[0] - this.shapes.get(b)!.span[0]);
@@ -140,7 +141,12 @@ export class ArenaParts {
       const { span } = this.shapes.get(shape)!, last = jobs[jobs.length - 1];
       if (last && span[0] - last.span[1] <= GAP) { last.items.push(shape); last.span[1] = Math.max(last.span[1], span[1]); } else jobs.push({ items: [shape], span: [...span] });
     }
-    for (const item of items) if (item instanceof THREE.Texture) jobs.push({ items: [item], span: this.pictures.get(item)!.span });
+    let last: Job | undefined;
+    for (const item of items.filter((i) => i instanceof THREE.Texture).sort((a, b) => this.pictures.get(a)!.span[0] - this.pictures.get(b)!.span[0])) {
+      const { span } = this.pictures.get(item)!;
+      if (last && span[0] - last.span[1] <= GAP && span[1] - last.span[0] <= PICTURES) { last.items.push(item); last.span[1] = Math.max(last.span[1], span[1]); }
+      else jobs.push(last = { items: [item], span: [...span] });
+    }
     return jobs;
   }
 
@@ -158,8 +164,14 @@ export class ArenaParts {
 
   private async take(job: Job, renderer: THREE.WebGLRenderer): Promise<void> {
     if (this.closed) return;
-    const data = await this.read(...job.span), first = job.items[0];
-    if (first instanceof THREE.Texture) return this.unpack(first, data.slice(0, data.size, this.pictures.get(first)!.type), renderer);
+    const data = await this.read(...job.span);
+    if (job.items[0] instanceof THREE.Texture) {
+      for (const item of job.items as THREE.Texture[]) {
+        const { span, type } = this.pictures.get(item)!;
+        await this.unpack(item, data.slice(span[0] - job.span[0], span[1] - job.span[0], type), renderer).catch((e) => { console.warn('could not unpack a picture of the arena', e); });
+      }
+      return;
+    }
     const bytes = new Uint8Array(await data.arrayBuffer());
     for (const item of job.items) for (const { attribute, span } of this.shapes.get(item as THREE.BufferGeometry)!.attributes) {
       new Uint8Array(attribute.array.buffer).set(bytes.subarray(span[0] - job.span[0], span[1] - job.span[0]));

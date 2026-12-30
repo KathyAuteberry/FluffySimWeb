@@ -355,6 +355,7 @@ export class SceneView {
         })).values()];
         this.also(this.warmArena(looks));
         for (const state of this.expected.values()) this.prepareParts(state);
+        this.preparePhase();
         const opening = [...this.expected.values()][0];
         if (this.arenaState || !opening) this.applyLayerFilter();
         else this.setArenaState(opening.phase, opening.weather, [...opening.layers], opening.mapEffects, 0);
@@ -459,8 +460,17 @@ export class SceneView {
     this.prepareParts(state);
   }
 
-  // For a fight that was not rehearsed: everything its phase could show, whatever the map effects.
+  // For a fight that was not rehearsed: everything its phase could show, whatever the map effects. Its arena
+  // may be still to come.
+  private expectedPhase: { phase: string | undefined } | null = null;
   expectPhase(phase: string | undefined): void {
+    this.expectedPhase = { phase };
+    this.preparePhase();
+  }
+
+  private preparePhase(): void {
+    if (!this.expectedPhase) return;
+    const { phase } = this.expectedPhase;
     for (const weather of phaseWeathers(this.arenaTerritory, phase)) this.prepareParts({ phase, weather, layers: new Map(), mapEffects: 'any' });
   }
 

@@ -554,6 +554,7 @@ function renderMp(): void {
   // duty already, the guest keeps its arena until the next one starts.
   if (s.inSession && !s.isHost && fight && fight.id !== warmedPick && has(fight.id)) {
     view.warm(warmedPick = fight.id);
+    view.expectPhase(fight.phase);
     if (!last?.territory) {
       arenaHeld = { from: last?.scenario };
       void view.openArena(fight.id);
