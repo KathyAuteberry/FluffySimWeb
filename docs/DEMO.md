@@ -69,12 +69,6 @@ After a few seconds it prints a line like
 
 Stop both terminals with Ctrl+C. The tunnel address stops working immediately.
 
-If you opened the firewall for the home network earlier, close it again:
-
-```bash
-sudo ufw delete allow from <other-computer> to any port 4173 proto tcp
-```
-
 ## Home network instead
 
 Over plain `http://<this-computer>.lan:4173` the page can't work: browsers only let a page store files over
