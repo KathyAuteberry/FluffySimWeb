@@ -598,6 +598,8 @@ const lobby = new Lobby(new URLSearchParams(location.search), {
   take: (seat) => { roleSelect.value = String(seat); fillJobs(); mpClaim(); },
   standUp: () => { sim?.mpRelease(); renderMp(); },
 });
+// A closed or reloaded page would keep its seat: the server tells the host only of those who say they leave.
+window.addEventListener('pagehide', () => sim?.mpLeave());
 function mpClaim(): void { mpAsked = performance.now(); sim?.mpClaim(Number(roleSelect.value), Number(jobSelect.value)); }
 // Another job in the same seat.
 jobSelect.addEventListener('change', () => { if (sim?.mpState().myRole) mpClaim(); });
