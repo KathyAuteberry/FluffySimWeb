@@ -1,5 +1,8 @@
 using System.Reflection;
 using System.Text.Json;
+using AnoMech;
+using AnoMech.Core.Game.Party;
+using AnoMech.Scenarios;
 using FluffySim.Web.Host;
 
 namespace FluffySim.Texts;
@@ -55,7 +58,7 @@ public static class Program
                 }
             }
         }
-        if (part[0] == 0) Templates(duties);
+        if (part[0] == 0) { Templates(duties); Settings(fights.Select(f => f.GetProperty("id").GetString()!).ToList()); }
         File.WriteAllText(output, JsonSerializer.Serialize(texts));
         Console.WriteLine($"{fights.Count} fights, {texts.Sum(t => t.Value.Count)} texts");
         return 0;
@@ -123,6 +126,72 @@ public static class Program
                 if (field.GetValue(owner) is IEnumerable<KeyValuePair<string, string>> all) foreach (var (label, text) in all) { Add("template", text); Add("label", label); }
             }
         }
+    }
+
+    // Every form with every control at each of its values, alone and as a host, what a host is warned of and what the
+    // host's choices say to a guest.
+    private static void Settings(List<string> ids)
+    {
+        SettingsJson.ChooseSeat(PartyRole.ShieldHealer);
+        foreach (var scenario in Plugin.Game.Catalog.Scenarios.Where(s => ids.Contains(s.FullName())))
+        foreach (var hosting in new[] { false, true })
+        {
+            where = scenario.FullName();
+            PerRole.ForceSeats = hosting;
+            var settings = new ScenarioSettings(scenario);
+            Form(scenario, settings);
+            var defaults = Controls(settings).ToDictionary(c => c.Key, c => c.Written);
+            // Every seat with the same wish first: that is what contradicts itself. The first choice says whose the others are.
+            if (settings.PerPlayer.SelectMany(r => r.Items).FirstOrDefault(c => c.Kind == "choice") is { } seats)
+                for (var n = 0; n < 10; n++)
+                    foreach (var seat in seats.Choices)
+                    {
+                        settings.Change(seats.Key, seat.Key);
+                        foreach (var key in settings.PerPlayer.SelectMany(r => r.Items).Where(c => c.Kind == "choice" && c.Key != seats.Key).Select(c => c.Key).ToList())
+                            if (Controls(settings).FirstOrDefault(c => c.Key == key) is { } c && n < c.Choices.Count) settings.Change(key, c.Choices[n].Key);
+                        Form(scenario, settings);
+                    }
+            // A ticked box stays so for a round, as it may bring other controls or hide some.
+            HashSet<string> tried = [];
+            foreach (var _ in new[] { "ticked", "as it was" })
+            {
+                while (Controls(settings).FirstOrDefault(c => !tried.Contains(c.Key)) is { } control)
+                {
+                    tried.Add(control.Key);
+                    foreach (var value in Values(control)) if (settings.Change(control.Key, value)) Form(scenario, settings);
+                    if (control.Kind != "check" && defaults.TryGetValue(control.Key, out var before)) settings.Change(control.Key, before);
+                }
+                settings.Apply(new Dictionary<string, string>());
+            }
+        }
+        PerRole.ForceSeats = false;
+    }
+
+    private static IEnumerable<SettingsControl> Controls(ScenarioSettings s) => s.Fight.Concat(s.PerPlayer).SelectMany(r => r.Items).Where(c => c.HasValue);
+
+    private static IEnumerable<string> Values(SettingsControl c) => c.Kind switch
+    {
+        "choice" => c.Choices.Select(x => x.Key),
+        "check" => ["off", "on"],
+        _ => Enumerable.Range(0, 33).Select(n => (c.Min ?? 0) + Math.Floor(n * ((c.Max ?? 8) - (c.Min ?? 0)) / 32)).Distinct().Select(v => c.Write(v)),
+    };
+
+    private static void Form(IScenario scenario, ScenarioSettings settings)
+    {
+        settings.Draw();
+        foreach (var row in settings.Fight.Concat(settings.PerPlayer))
+        {
+            Add("setting", row.Label?.TrimEnd(':'));
+            Add("setting", row.Tip);
+            foreach (var c in row.Items)
+            {
+                Add("setting", c.Text);
+                Add("setting", c.Tip);
+                foreach (var choice in c.Choices) { Add("setting", choice.Name); Add("setting", choice.Tip); }
+            }
+        }
+        foreach (var problem in settings.Conflicts) Add("setting", problem);
+        foreach (var line in ScenarioSettingsSummary.Describe(scenario.SettingsOverrides)) Add("host", line);
     }
 
     private static void Order(JsonElement step) { Add("order", step, "text"); Add("label", step, "label"); Add("press", step, "name"); }

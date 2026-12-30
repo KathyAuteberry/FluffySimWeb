@@ -29,7 +29,7 @@ const isText = (s) => /[A-Z][a-z].*|\w+ \w+/.test(s) && !/^[A-Z][a-z]+[A-Z]\w+$|
 export function pageTexts() {
   const texts = new Map();
   const add = (text, from) => { if (text) texts.set(text, from); };
-  for (const file of readdirSync(join(root, 'src')).filter((f) => f.endsWith('.ts') && !/^(ja|ja-sim|i18n)\.ts$/.test(f))) {
+  for (const file of readdirSync(join(root, 'src')).filter((f) => f.endsWith('.ts') && !/^(ja|ja-sim|ja-settings|i18n)\.ts$/.test(f))) {
     const code = readFileSync(join(root, 'src', file), 'utf8');
     for (const argument of calls(code)) for (const text of literals(said(argument))) add(text, file);
     for (const list of LISTS[file] ?? []) {

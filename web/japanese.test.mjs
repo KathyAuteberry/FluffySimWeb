@@ -6,9 +6,11 @@ import { join } from 'node:path';
 import { afterEach, test } from 'node:test';
 import { fill, setLanguage } from './src/i18n.ts';
 import { JA } from './src/ja.ts';
+import { JA_SETTINGS } from './src/ja-settings.ts';
 import * as sim from './src/ja-sim.ts';
 import { actionName, npcName, statusName, useNames } from './src/names.ts';
-import { cause, eventText, fightName, gradeTitle, hearOrder, simText, translated } from './src/simtext.ts';
+import { cause, eventText, fightName, gradeTitle, hearOrder, hostText, isHostText, settingText, simText, translated, translatedHost, translatedSetting } from './src/simtext.ts';
+import { HOW_TO_PASTE, PLACES } from './src/places.ts';
 import { pageTexts } from './texts.mjs';
 
 const read = (path) => { const at = join(import.meta.dirname, path); return existsSync(at) ? JSON.parse(readFileSync(at, 'utf8')) : null; };
@@ -21,12 +23,13 @@ const values = (s) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort().join
 test('every text of the page has its Japanese', () => {
   assert.deepEqual([...pageTexts()].filter(([text]) => !(text in JA) && !/^(Shift\+Key|Tab$|Space$|Enter$)/.test(text)).map(([text, from]) => `${from}: ${text}`), []);
   // Said through a variable.
+  for (const text of [...Object.values(PLACES).flat().map((p) => p.name), ...Object.values(HOW_TO_PASTE)]) assert.ok(JA[text], text);
   for (const text of ['Extract and start', 'Update and start', 'Extract the ticked fights', 'here', 'unfinished', 'Running', 'Succeeded', 'Frozen']) assert.ok(JA[text], text);
 });
 
 test('a translation takes the same values as its text', () => {
   for (const [from, to] of Object.entries(JA)) assert.equal(values(to), values(from), from);
-  for (const [from, to] of Object.entries(sim.JA_SIM)) for (const v of values(to).split(',').filter(Boolean)) if (from !== '{role} died') assert.ok(values(from).split(',').includes(v), from);
+  for (const [from, to] of Object.entries({ ...sim.JA_SIM, ...JA_SETTINGS })) for (const v of values(to).split(',').filter(Boolean)) if (from !== '{role} died') assert.ok(values(from).split(',').includes(v), from);
 });
 
 test('without the game’s names, everything still says something', () => {
@@ -36,6 +39,21 @@ test('without the game’s names, everything still says something', () => {
   assert.equal(eventText('MeleeDpsA died: Attack Nobody Knows (no {x})'), 'D1 戦闘不能：Attack Nobody Knows（{x}なし）');
   assert.equal(actionName(1, 'Some Cast'), 'Some Cast');
   assert.equal(fightName('P3 Limit Cut'), 'P3 アルテマブラスター（サイコロ）');
+});
+
+test('the scenario settings: words of their own, lists of seats, the host’s lines', () => {
+  setLanguage('ja');
+  assert.equal(settingText('Fire'), '炎');
+  assert.equal(settingText('MainTank + CasterDps'), 'MainTank + CasterDps');
+  assert.equal(settingText("Can't happen: MT, D1 all want number 4, but only one player gets it."), '成り立たない設定：MT, D1が全員4番を選んでいますが、1人だけです。');
+  assert.equal(hostText('Wind: MT Headwind, D1 Tailwind'), '風：MT 向かい風、D1 追い風');
+  assert.equal(translatedSetting('A setting nobody translated'), null);
+  assert.equal(translatedHost('New setting: Yes'), null);
+  // FluffySim's own way of saying nothing about a list.
+  for (const line of ['Slap attacks: System.Nullable`1[System.UInt32][]', 'Cone targets: AnoMech.Core.Game.Party.PartyRole[][]', 'Kefka positions: AnoMech.Scenarios.Direction[]']) assert.ok(!isHostText(line), line);
+  for (const line of ['Bait role: D1', 'Number: MT 1, ST 2']) assert.ok(isHostText(line), line);
+  setLanguage('en');
+  assert.equal(hostText('Wind: MT Headwind'), 'Wind: MT Headwind');
 });
 
 test('in English nothing is touched', () => {
@@ -77,6 +95,10 @@ test('everything the fights of the public version say has its Japanese', { skip:
     const attack = /^(.*?)(?: \(.*\))?$/s.exec(died)[1];
     for (const m of cause(died).missing) if (m === attack) noName.add(m); else missing.add(`death: ${m}`);
   }
+  // The scenario settings, and what a guest is told of the host's.
+  for (const kind of ['setting', 'host']) assert.ok(Object.keys(said[kind] ?? {}).length, `no ${kind} in texts.json: run tools/texts.sh again`);
+  for (const text of Object.keys(said.setting)) { texts++; if (translatedSetting(text) === null) missing.add(`setting: ${text}`); }
+  for (const text of Object.keys(said.host).filter(isHostText)) { texts++; if (translatedHost(text) === null) missing.add(`host: ${text}`); }
   // Named in the menu, in a cast bar, as a debuff or an enemy.
   for (const text of Object.keys(said.name ?? {})) if (fightName(text) === text) missing.add(`fight: ${text}`);
   for (const [kind, named] of [['cast', actionName], ['debuff', statusName]]) for (const text of Object.keys(said[kind] ?? {})) {
@@ -93,7 +115,7 @@ const OURS = new Set([...Object.values(sim.JA_NAMES)]);
 test('no name of the game’s is written into the lists', { skip: !names }, (t) => {
   const all = new Set([...Object.values(names.action), ...Object.values(names.status), ...Object.values(names.npc), ...Object.values(names.duty)].filter((n) => n.length >= 5 && !OURS.has(n)));
   const found = new Set();
-  for (const text of [...Object.values(sim.JA_SIM), ...Object.values(sim.JA_FIGHTS), ...Object.values(JA)])
+  for (const text of [...Object.values(sim.JA_SIM), ...Object.values(sim.JA_FIGHTS), ...Object.values(JA_SETTINGS), ...Object.values(JA)])
     for (const n of all) if (text.replace(/\[[^\]]*\]/g, '').includes(n)) found.add(n);
   assert.deepEqual([...found].filter((n) => !WORDS.has(n)), []);
 });

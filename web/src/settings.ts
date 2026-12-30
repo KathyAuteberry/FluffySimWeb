@@ -5,7 +5,7 @@ import { esc } from './escape';
 import { onLanguage, t } from './i18n';
 import { ROLE_SHORT } from './roles';
 import type { MpState, Sim } from './sim';
-import { simText } from './simtext';
+import { hostText, isHostText, settingText } from './simtext';
 import type { CatalogEntry } from './types';
 
 interface Choice { name: string; key: string; disabled?: boolean; tip?: string }
@@ -24,7 +24,8 @@ const isControl = (c: Control): boolean => c.kind !== 'text' && c.kind !== 'dim'
 // Every text of FluffySim's windows is shown through here and nowhere else, in the page's
 // language. The windows name some seats as its code does.
 const SEATS = new RegExp(`\\b(${Object.keys(ROLE_SHORT).join('|')})\\b`, 'g');
-const words = (text: string): string => esc(simText(text).replace(SEATS, (r) => ROLE_SHORT[r]));
+const seats = (text: string): string => esc(text.replace(SEATS, (r) => ROLE_SHORT[r]));
+const words = (text: string): string => seats(settingText(text));
 const tipped = (tip?: string): string => (tip ? ` title="${words(tip)}"` : '');
 const mark = (tip?: string): string => (tip ? `<span class="tip" tabindex="0" role="note" aria-label="${words(tip)}" title="${words(tip)}">?</span>` : '');
 // Few and short enough to stand beside each other.
@@ -174,9 +175,10 @@ export class Settings {
     this.changed = form.changed ?? {};
     const held = document.activeElement, focus = held instanceof HTMLElement && this.form.contains(held) ? held.dataset.set : undefined;
     if (form.host) {
+      const host = form.host.filter(isHostText);
       // FluffySim's own first line says whose settings they are.
-      this.form.innerHTML = `<p>${t('Only the host can change these.')}</p>${form.host.map((l) => `<p>${words(l)}</p>`).join('')}`;
-      this.box.hidden = !form.host.length;
+      this.form.innerHTML = `<p>${t('Only the host can change these.')}</p>${host.map((l) => `<p>${seats(hostText(l))}</p>`).join('')}`;
+      this.box.hidden = !host.length;
     } else {
       this.form.innerHTML = rows(form.fight) + (form.players.length ? `<h3>${t('What each player gets')}</h3><p>${t('Pick a seat, then what that player gets. Anyone left on Auto gets the fight’s own roll.')}</p>${rows(form.players)}` : '');
       this.box.hidden = ![...form.fight, ...form.players].some((r) => r.items.some(isControl));
@@ -191,7 +193,7 @@ export class Settings {
     const reset = $<HTMLButtonElement>('settings-reset');
     reset.hidden = !!form.host;
     reset.disabled = !n;
-    $('settings-conflicts').textContent = (form.conflicts ?? []).map(simText).join(' ');
+    $('settings-conflicts').textContent = (form.conflicts ?? []).map(settingText).join(' ');
   }
 
   private fillWaymarks(): void {
