@@ -242,7 +242,7 @@ interface ParticleDef {
   loop: [number, number];
   pos: Vec3Curve; rot: Vec3Curve; scl: Vec3Curve;
   color: ColorCurve;
-  texture: number; uvSet: number; uvSets: UvSet[]; wrap: [THREE.Wrapping, THREE.Wrapping]; border: [boolean, boolean]; colorToAlpha: boolean;
+  texture: number; uvSet: number; uvSets: UvSet[]; wrap: [THREE.Wrapping, THREE.Wrapping]; colorToAlpha: boolean;
   tint: boolean; cutout: boolean; // Whether the first texture gives its colour and its opacity.
   distort: DistortDef | null;
   depthOffset: number;
@@ -507,17 +507,16 @@ class EffectDef {
         masks: ['TC2', 'TC3', 'TC4'].map((name) => get<Tree>(p, name))
           .filter((t) => num(t, 'bEna') && num(t, 'TxNo', -1) >= 0)
           .map((t) => ({
-            texture: num(t, 'TxNo'), uvSet: num(t, 'UvSN'), wrap: wraps(t, omen),
+            texture: num(t, 'TxNo'), uvSet: num(t, 'UvSN'), wrap: wraps(t),
             colorToAlpha: num(t, 'bC2A') !== 0, color: num(t, 'TCCT'), alpha: num(t, 'TCAT'),
           })),
-        distort: distortOf(get<Tree>(p, 'TD'), omen),
+        distort: distortOf(get<Tree>(p, 'TD')),
         // UNVERIFIED: culling 1 keeps a model's outer faces, 2 its inner ones (a release's dark
         // sphere is a backdrop, not a ball over the arena).
         side: num(p, 'CulT') === 1 ? THREE.FrontSide : num(p, 'CulT') === 2 ? THREE.BackSide : THREE.DoubleSide,
         depthOffset: num(p, 'DpOf'),
         centerOffset: num(p, 'PrVT') === Kind.Powder ? num(data, 'CnOf') : 0,
-        wrap: wraps(tc1, omen),
-        border: [omen && num(tc1, 'TBUT') === 2, omen && num(tc1, 'TBVT') === 2] as [boolean, boolean],
+        wrap: wraps(tc1),
         colorToAlpha: num(tc1, 'bC2A') !== 0, tint: num(tc1, 'TCCT', 1) !== 0, cutout: num(tc1, 'TCAT', 1) !== 0,
         uvSet: num(tc1, 'UvSN'),
         uvSets: all<Tree>(p, 'UvSt').map((u) => ({ scale: new Vec3Curve(get(u, 'Scl'), 1), scroll: new Vec3Curve(get(u, 'Scr'), 0), rot: Curve.of(get(u, 'Rot')) ?? Curve.of(get(get<Tree>(u, 'Rot'), 'X')), turn: spreadOf(u, 'RotR') }))
@@ -1670,14 +1669,12 @@ function patchMap(material: THREE.MeshBasicMaterial, def: ParticleDef, map: bool
   // texels: green and orange blocks along a sky's smoke.
   const toAlpha = (v: string) => `${v} = vec4(vec3(1.0), dot(${v}.rgb, vec3(0.298912, 0.586611, 0.114478)));`;
   const bent = (set: number) => (distort && def.distort!.targets[set] ? ' + bend' : '');
-  const edges = [def.border[0] ? 'vMapUv.x < 0.0 || vMapUv.x > 1.0' : '', def.border[1] ? 'vMapUv.y < 0.0 || vMapUv.y > 1.0' : ''].filter(Boolean).join(' || ');
   const body = [
     'vec4 c = vec4(1.0), m;',
     distort ? 'vec2 bend = (texture2D(bendMap, vBendUv).rg - 0.5) * vec2(1.0, -1.0) * bendPower;' : '',
     map ? `c = texture2D(map, vMapUv${bent(def.uvSet)});` : '',
     map && def.colorToAlpha ? toAlpha('c') : '',
     map && !def.tint ? 'c.rgb = vec3(1.0);' : '', map && !def.cutout ? 'c.a = 1.0;' : '',
-    map && edges ? `if (${edges}) c.a = 0.0;` : '',
     ...masks.map((k, i) => `m = texture2D(mask${i}, vMask${i}Uv${bent(k.def.uvSet)}); ${k.def.colorToAlpha ? toAlpha('m') : ''} ${COLOR_JOIN[k.def.color] ?? ''} ${ALPHA_JOIN[k.def.alpha] ?? ''}`),
     'diffuseColor *= c;',
   ].filter(Boolean).join('\n');
@@ -1715,19 +1712,16 @@ if (mvPosition.z < -0.11) gl_Position.z = nearer.z / nearer.w * gl_Position.w;`)
   material.customProgramCacheKey = () => [body, layout(def.uvSet), ...extra.map((e) => e.layout)].join('\n');
 }
 
-function wraps(t: Tree | undefined, omen: boolean): [THREE.Wrapping, THREE.Wrapping] { return [wrapMode(num(t, 'TBUT'), omen), wrapMode(num(t, 'TBVT'), omen)]; }
+function wraps(t: Tree | undefined): [THREE.Wrapping, THREE.Wrapping] { return [wrapMode(num(t, 'TBUT')), wrapMode(num(t, 'TBVT'))]; }
 
-function distortOf(t: Tree | undefined, omen: boolean): DistortDef | null {
+function distortOf(t: Tree | undefined): DistortDef | null {
   if (!num(t, 'bEna') || num(t, 'TxNo', -1) < 0) return null;
-  return { texture: num(t, 'TxNo'), uvSet: num(t, 'UvSN'), wrap: wraps(t, omen), targets: ['bT1', 'bT2', 'bT3', 'bT4'].map((n) => num(t, n) !== 0), power: Curve.of(get(t, 'DPow')) };
+  return { texture: num(t, 'TxNo'), uvSet: num(t, 'UvSN'), wrap: wraps(t), targets: ['bT1', 'bT2', 'bT3', 'bT4'].map((n) => num(t, n) !== 0), power: Curve.of(get(t, 'DPow')) };
 }
 
-// The format's border types are 0 repeat, 1 clamp, 2 mirror. Mirrored, a circle omen grows extra
-// rings the game doesn't draw, so the page's texture transform likely overshoots; until that is
-// found, an omen's 2 is drawn as a clear border, which matches the game's omens. Elsewhere 2
-// mirrors: a status clock's ring of spikes runs its texture several times around.
-function wrapMode(type: number, omen: boolean): THREE.Wrapping {
-  return type === 0 ? THREE.RepeatWrapping : type === 3 || (type === 2 && !omen) ? THREE.MirroredRepeatWrapping : THREE.ClampToEdgeWrapping;
+// The format's border types are 0 repeat, 1 clamp, 2 mirror. Many telegraphs hold half a picture and mirror it.
+function wrapMode(type: number): THREE.Wrapping {
+  return type === 0 ? THREE.RepeatWrapping : type === 2 || type === 3 ? THREE.MirroredRepeatWrapping : THREE.ClampToEdgeWrapping;
 }
 
 // Each point is a position, a normal and a packed colour, 28 bytes.
