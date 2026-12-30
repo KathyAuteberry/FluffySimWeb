@@ -207,7 +207,7 @@ const clearNegatives: THREE.Object3D['onAfterRender'] = function (this: THREE.Ob
 const enum Kind { Powder = 1, Windmill = 2, Line = 3, Model = 5, Polyline = 6, Quad = 8, Decal = 10, DecalRing = 11, Disc = 12, LightModel = 13, ModelSkin = 14, Dissolve = 15, Laser = 4 }
 
 // A ribbon: a line along the particle's own axis (`axis`, by its rotation base), a tether from its binder's start to
-// its goal, or the trail of the last `trail` frames a particle moved through, `length` metres of it at most (UNVERIFIED).
+// its goal (its texture covers `length` metres of it, so pulse and chain links keep their size however far apart its ends are), or the trail of the last `trail` frames a particle moved through, `length` metres of it at most (UNVERIFIED).
 // Its width and colour go from begin over a stretch of centre to end, and across it from the edge colours to the inner ones and back (UNVERIFIED: the shares, after VFXEditor's field names).
 interface StripDef { tether: boolean; trail: number; axis: THREE.Vector3; length: Curve | null; width: Curve | null; shares: (Curve | null)[]; middle: number; colors: (ColorCurve | null)[]; edges: (ColorCurve | null)[] | null }
 
@@ -1418,11 +1418,13 @@ export class Effect {
 
   // Tethers, beams and lines: a camera-facing ribbon.
   private drawStrip(pt: Particle, f: number, camera: THREE.Camera, ownerPos: THREE.Vector3): void {
-    const { emitter: { binder }, def: { strip: d, kind } } = pt;
+    const { emitter, def: { strip: d, kind } } = pt, { binder } = emitter;
     if (!d) return;
     const start = v4, goal = v5;
     if (d.tether) {
       if (!this.binderPoint(binder?.start ?? null, false, f, ownerPos, start) || !this.binderPoint(binder?.goal ?? null, true, f, ownerPos, goal)) { pt.object.visible = false; return; }
+      // The emitter's own place shifts the end it starts from: the black holes' tethers leave a metre above the ground.
+      start.add(emitter.def.pos.sample(loopFrame(emitter.age, emitter.def.loop), v6).multiply(this.ownerScale).applyQuaternion(this.ownerTurn));
     } else {
       const rot = pt.def.rot.sample(f, v2), scale = pt.def.scl.sample(f, v3);
       if (pt.spread.rot) rot.add(pt.spread.rot);
@@ -1469,6 +1471,10 @@ export class Effect {
       }
     }
     pos.needsUpdate = color.needsUpdate = true;
+    if (d.tether) {
+      const uv = mesh.geometry.getAttribute('uv') as THREE.BufferAttribute, reach = dir.length() / Math.max(1e-3, d.length?.value(f) ?? TETHER_LENGTH);
+      if (Math.abs(uv.getY(uv.count - 1) - reach) > 1e-4) { for (let i = 0; i < uv.count; i++) uv.setY(i, Math.floor(i / 3) / (STRIP_ROWS - 1) * reach); uv.needsUpdate = true; }
+    }
     mesh.geometry.computeBoundingSphere();
     mesh.position.set(0, 0, 0); mesh.quaternion.identity(); mesh.scale.set(1, 1, 1);
   }
@@ -1476,6 +1482,7 @@ export class Effect {
 
 const LINE_WIDTH = 0.02; // The game draws lines a pixel wide.
 const STRIP_ROWS = 17;
+const TETHER_LENGTH = 32;
 const STRIP_COLORS = Array.from({ length: 6 }, () => new THREE.Vector4());
 
 // A ribbon's cross-sections, three vertices each, with U across it and V along its length.
