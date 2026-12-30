@@ -914,12 +914,14 @@ export class Effect {
       if (run.track?.killed) run.done = true;
       if (run.done) continue;
       run.age += step;
-      if (run.life >= 0 && run.age > run.life && (this.stopped || !held(run.def))) {
+      // One with a life of 0 still makes its first round.
+      const spent = run.life >= 0 && run.age > run.life && run.next > 0;
+      if (spent && (this.stopped || !held(run.def))) {
         // What it has promised for later still comes: a release's emitter lives 10 frames and its
         // clock faces appear 18 to 28 frames in.
         if (this.stopped || !run.pending.length) { run.done = true; continue; }
       }
-      const over = run.life >= 0 && run.age > run.life && !held(run.def);
+      const over = spent && !held(run.def);
       const f = loopFrame(run.age, run.def.loop);
       const p = run.def.pos.sample(f, v1), r = run.def.rot.sample(f, v2), s = run.def.scl.sample(f, v3);
       if (run.spread.pos) p.add(run.spread.pos);
