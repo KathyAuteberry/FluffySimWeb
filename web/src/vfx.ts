@@ -644,6 +644,7 @@ const pictures = new Map<string, { source: THREE.Texture; copies: THREE.Texture[
 export interface ActionFx { castVfx?: string; cast?: string; release?: string; hit?: string }
 export interface TimelineFx { time: number; duration: number; path: string; origin: number; bind: number; origin2: number; bind2: number; scale: number[]; rotation: number[]; position: number[] }
 // A timeline fading its actor: from `time`, over `frames`, between two visibilities.
+export interface Part { time: number; frames: number; number: number; shown: boolean }
 export interface Fade { time: number; frames: number; from: number; to: number }
 function timelinePath(key: string, skeleton: string | null): string { return `chara/action/${key.replace('[SKL_ID]', skeleton ?? '')}.tmb`; }
 const ONE_SHOT_LIMIT = 20;
@@ -1822,7 +1823,7 @@ export class VfxSystem {
   private actions: Record<string, ActionFx> = {};
   private timelines: Record<string, TimelineFx[]> = {};
   private sounds: Record<string, { time: number; path: string }[]> = {};
-  private played: { played: Record<string, string>; fades: Record<string, Fade[]>; states?: Record<string, number> } = { played: {}, fades: {} };
+  private played: { played: Record<string, string>; fades: Record<string, Fade[]>; parts?: Record<string, Part[]>; states?: Record<string, number> } = { played: {}, fades: {} };
   private readonly oneShots = new Map<Effect, number>();
   private index: { channeling: Record<string, { path: string }>; lockon: Record<string, string>; vfx: Record<string, string>; statusLoop: Record<string, string[]>; absent?: string[] } | null = null;
   private readonly base = `${import.meta.env.BASE_URL}assets/`;
@@ -1850,6 +1851,7 @@ export class VfxSystem {
   // The timeline a scenario plays by number, and how it fades its actor in or out.
   modelState(row: number): number { return this.played.states?.[row] ?? 0; }
   playedKey(id: number): string | undefined { return this.played.played[id]; }
+  parts(key: string | undefined, skeleton: string | null): Part[] { return (key && this.played.parts?.[timelinePath(key, skeleton)]) || []; }
   fades(key: string, skeleton: string | null): Fade[] { return this.played.fades[timelinePath(key, skeleton)] ?? []; }
 
   timeline(key: string | undefined, skeleton: string | null): TimelineFx[] {

@@ -15,6 +15,7 @@ sealed class MdlReader
         public ushort[][]? Joints;
         public float[][]? Weights;
         public uint[] Indices = [];
+        public List<(int Start, int Count, string[] Attributes)> Parts = [];
         public string Material = "";
     }
 
@@ -90,6 +91,7 @@ sealed class MdlReader
             var indexBase = (int)(lod.IndexDataOffset + mesh.StartIndex * 2);
             md.Indices = new uint[mesh.IndexCount];
             for (var i = 0; i < mesh.IndexCount; i++) md.Indices[i] = BitConverter.ToUInt16(data, indexBase + i * 2);
+            foreach (var s in mdl.Submeshes.Skip(mesh.SubmeshIndex).Take(mesh.SubmeshCount)) md.Parts.Add(((int)(s.StartIndex - mesh.StartIndex), (int)s.IndexCount, s.Attributes));
             Meshes.Add(md);
         }
     }

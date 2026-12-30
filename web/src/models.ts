@@ -93,7 +93,7 @@ export class ModelLibrary {
     let template = this.loading.get(file);
     if (!template) {
       template = this.loader.loadAsync(`${import.meta.env.BASE_URL}assets/${file}`)
-        .then((gltf) => { gltf.scene.traverse(shadeCharacter); shareSkeletons(gltf.scene); joinPieces(gltf.scene); gltf.scene.traverse(makeFadable); return gltf; })
+        .then((gltf) => { gltf.scene.traverse(shadeCharacter); shareSkeletons(gltf.scene); showParts(gltf.scene, []); joinPieces(gltf.scene); gltf.scene.traverse(makeFadable); return gltf; })
         .catch((e) => { console.warn(`model ${file}`, e); return null; });
       this.loading.set(file, template);
     }
@@ -106,6 +106,14 @@ export class ModelLibrary {
     object.traverse((o) => { if ((o as THREE.Bone).isBone && !holdsMesh(o)) o.visible = false; });
     return { object, clips: gltf.animations };
   }
+}
+
+// The parts of a boss a timeline switches on (the blades Shiva kicks with), by their number.
+export function showParts(object: THREE.Object3D, shown: number[]): void {
+  for (const o of partsOf(object)) o.traverse((m) => { if ((m as THREE.Mesh).isMesh) m.visible = shown.includes(Number(o.name.slice(4))); });
+}
+function partsOf(object: THREE.Object3D): THREE.Object3D[] {
+  return object.children.flatMap((o) => (/^part\d$/.test(o.name) ? [o] : partsOf(o)));
 }
 
 function holdsMesh(o: THREE.Object3D): boolean { return (o as THREE.Mesh).isMesh || o.children.some(holdsMesh); }

@@ -82,6 +82,21 @@ static class Tmb
         return list;
     }
 
+    // A C187 entry: from Time a part of the actor's model shows (or hides) for Frames.
+    public sealed record Part(int Time, int Frames, int Number, bool Shown);
+
+    private static List<Part> Parts(byte[] d)
+    {
+        var list = new List<Part>();
+        for (var at = 0; (at = d.AsSpan(at).IndexOf("C187"u8) is var next and >= 0 ? at + next : -1) >= 0; at += 4)
+        {
+            if (at + 0x20 > d.Length) break;
+            int I(int o) => BinaryPrimitives.ReadInt32LittleEndian(d.AsSpan(at + o));
+            list.Add(new Part(BinaryPrimitives.ReadInt16LittleEndian(d.AsSpan(at + 10)), I(12), I(20), d[at + 24] == 0));
+        }
+        return list;
+    }
+
     // The actor's own: a timeline may move others too, whose tracks follow and begin at their own start.
     private static List<Fade> Fades(byte[] d)
     {
@@ -133,6 +148,7 @@ static class Tmb
         // Timelines a scenario plays on an actor by number: bosses leaving and coming back.
         var played = new SortedDictionary<string, string>();
         var fades = new SortedDictionary<string, List<Fade>>();
+        var parts = new SortedDictionary<string, List<Part>>();
         var rows = game.GetExcelSheet<Lumina.Excel.Sheets.ActionTimeline>()!;
         foreach (var id in timelines)
         {
@@ -152,14 +168,14 @@ static class Tmb
         foreach (var key in keys)
             foreach (var path in key.Contains("[SKL_ID]") ? skeletons.Select(s => TmbPath(key, s)) : [TmbPath(key, "")])
                 if (game.GetFile(path) is { } f)
-                    try { if (Read(f.Data) is { Count: > 0 } list) files[path] = list; if (SoundsOf(f.Data) is { Count: > 0 } heard) sounds[path] = heard; }
+                    try { if (Parts(f.Data) is { Count: > 0 } switched) parts[path] = switched; if (Read(f.Data) is { Count: > 0 } list) files[path] = list; if (SoundsOf(f.Data) is { Count: > 0 } heard) sounds[path] = heard; }
                     catch (Exception e) { Console.Error.WriteLine($"  tmb {path}: {e.Message}"); }
         var dir = Path.Combine(opts.Out, "vfx");
         Directory.CreateDirectory(dir);
         var json = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull };
         File.WriteAllText(Path.Combine(dir, "actions.json"), JsonSerializer.Serialize(table, json));
         File.WriteAllText(Path.Combine(dir, "tmb.json"), JsonSerializer.Serialize(files, json));
-        File.WriteAllText(Path.Combine(dir, "played.json"), JsonSerializer.Serialize(new { played, fades, states = game.GetExcelSheet<Lumina.Excel.Sheets.BNpcState>()!.Where(r => r.ModelState != 0).ToDictionary(r => r.RowId.ToString(), r => r.ModelState) }, json));
+        File.WriteAllText(Path.Combine(dir, "played.json"), JsonSerializer.Serialize(new { played, fades, parts, states = game.GetExcelSheet<Lumina.Excel.Sheets.BNpcState>()!.Where(r => r.ModelState != 0).ToDictionary(r => r.RowId.ToString(), r => r.ModelState) }, json));
         File.WriteAllText(Path.Combine(dir, "sounds.json"), JsonSerializer.Serialize(sounds, json));
         Console.WriteLine($"tmb: {table.Count} actions, {files.Count} timelines with effects");
         return table.Values.Select(v => v.CastVfx).OfType<string>().Concat(files.Values.SelectMany(l => l.Select(x => x.Path))).Where(p => p.EndsWith(".avfx")).Distinct();

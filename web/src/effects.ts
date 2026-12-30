@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { PacketClient } from './client';
 import type { Actor, Snapshot, Waymark } from './types';
-import { VfxSystem, type Anchor, type Effect, type Fade } from './vfx';
+import { VfxSystem, type Anchor, type Effect, type Fade, type Part } from './vfx';
 import type { AnimFx } from './models';
 import { EventModels, type EventModel } from './eobjects';
 import { EffectGroups, played, type GroupPlays, type PlacedEffect } from './groups';
@@ -34,6 +34,7 @@ export class SceneEffects {
   private readonly queued: { at: number; path: string; anchor: Anchor; hold: number }[] = [];
   // Actor → the fades of the last timeline a scenario played on it, and when that began.
   private readonly fading = new Map<number, { fades: Fade[]; at: number; until?: number }>();
+  private readonly parting = new Map<number, { parts: Part[]; at: number }>();
   // Timeline sounds waiting for their frame, and what plays them.
   private readonly ringing: { at: number; path: string; from: THREE.Vector3 }[] = [];
   heard: ((path: string, from: THREE.Vector3) => void) | null = null;
@@ -57,6 +58,19 @@ export class SceneEffects {
       .then((r) => (r.ok && (r.headers.get('content-type') ?? '').includes('json') ? r.json() : {}))
       .then((j: Record<string, EventObjectEffects>) => { this.eobjEffects = new Map(Object.entries(j).map(([k, v]) => [Number(k), v])); })
       .catch(() => {});
+  }
+
+  // The parts of an actor's model its timelines show now.
+  parts(id: number): number[] {
+    const p = this.parting.get(id);
+    if (!p) return [];
+    const frame = (this.clock - p.at) * 30;
+    return p.parts.filter((k) => k.shown && frame >= k.time && frame < k.time + k.frames).map((k) => k.number);
+  }
+
+  private switchParts(id: number, key: string | undefined): void {
+    const parts = this.vfx.parts(key, this.skeleton(id));
+    if (parts.length) this.parting.set(id, { parts, at: this.clock });
   }
 
   // How much of an actor its last played timeline leaves showing. What the last fade ends on
@@ -86,7 +100,7 @@ export class SceneEffects {
 
   update(snap: Snapshot, client: PacketClient | undefined, dt: number, camera: THREE.Camera, waymarks: Waymark[]): void {
     // A run starting over shows everyone again.
-    if ((snap.t ?? 0) < this.runTime) { this.groups.clear('eobj:'); this.models.clear(); this.objects.clear(); this.fading.clear(); this.seen.clear(); this.queued.length = this.ringing.length = 0; }
+    if ((snap.t ?? 0) < this.runTime) { this.groups.clear('eobj:'); this.models.clear(); this.objects.clear(); this.fading.clear(); this.parting.clear(); this.seen.clear(); this.queued.length = this.ringing.length = 0; }
     this.runTime = snap.t ?? 0;
     this.actors.clear();
     for (const a of snap.actors ?? []) this.actors.set(a.id, a);
@@ -184,6 +198,7 @@ export class SceneEffects {
       });
       if (this.casting.get(a.id)?.action === cast.action) continue;
       this.casting.set(a.id, { action: cast.action, at: this.clock });
+      if (fx) this.switchParts(a.id, fx.cast);
       if (fx) this.queueTimeline(fx.cast, a.id, this.follow(a.id), cast.target && cast.target !== a.id ? this.follow(cast.target) : undefined);
     }
     while (client?.fired.length) {
@@ -192,6 +207,7 @@ export class SceneEffects {
       if (!fx) continue;
       // An action can hide its actor too. UNVERIFIED: only one kept under "hide" leaves it hidden, until the
       // next thing it does.
+      this.switchParts(f.actor, fx.release);
       const fades = fx.release ? this.vfx.fades(fx.release, this.skeleton(f.actor)) : [];
       const last = fades.at(-1);
       if (last) this.fading.set(f.actor, { fades, at: this.clock, until: fx.release!.includes('/hide/') ? Infinity : this.clock + (last.time + last.frames) / 30 });
@@ -208,6 +224,7 @@ export class SceneEffects {
       const p = client.played.shift()!, key = this.vfx.playedKey(p.timeline);
       if (!key) continue;
       this.queueTimeline(key, p.actor, this.follow(p.actor));
+      this.switchParts(p.actor, key);
       this.fading.set(p.actor, { fades: this.vfx.fades(key, this.skeleton(p.actor)), at: this.clock });
     }
     for (let i = this.ringing.length - 1; i >= 0; i--) {

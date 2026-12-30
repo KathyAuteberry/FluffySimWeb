@@ -53,7 +53,14 @@ static class Bnpc
             var bones = skeleton?.Names.Select((n, i) => (n, i)).GroupBy(x => x.n).ToDictionary(g => g.Key, g => g.First().i);
             var skin = skeleton is null ? ((int, int[])?)null : glb.Skeleton(skeleton);
             foreach (var (path, variant, slot) in pieces)
-                if (MeshExport.Build(game, glb, path, Imc.Read(game, Folder(path), variant, slot)?.Material ?? variant, textures, opts.MaxTexture, bones) is { } mesh) { glb.Node(Path.GetFileNameWithoutExtension(path), mesh, Matrix4x4.Identity, skin?.Item1); meshes++; }
+            {
+                var row = Imc.Read(game, Folder(path), variant, slot);
+                bool Worn(string[] attributes) => attributes.All(a => Imc.Shows(row?.Attributes ?? 0x3FF, a));
+                int? Build(Func<string[], bool> shows) => MeshExport.Build(game, glb, path, row?.Material ?? variant, textures, opts.MaxTexture, bones, shows: shows);
+                if (Build(a => Worn(a) && !a.Any(Imc.Switched.Contains)) is { } mesh) { glb.Node(Path.GetFileNameWithoutExtension(path), mesh, Matrix4x4.Identity, skin?.Item1); meshes++; }
+                for (var n = 0; n < Imc.Switched.Length; n++)
+                    if (Build(a => Worn(a) && a.Contains(Imc.Switched[n])) is { } part) glb.Node($"part{n + 1}", part, Matrix4x4.Identity, skin?.Item1);
+            }
             var casts = new Dictionary<string, string>();
             var castFx = new Dictionary<string, List<Tmb.Fx>>();
             if (skeleton is not null && skin is { } sk) 

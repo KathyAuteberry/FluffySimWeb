@@ -7,7 +7,7 @@ import { JOBS_OF_ROLE, ROLES, ROLE_SHORT, roleColor } from './roles';
 import type { PacketClient } from './client';
 import { played, type GroupPlays } from './groups';
 import { Warmer } from './warm';
-import { BodyFade, type ModelLibrary } from './models';
+import { BodyFade, showParts, type ModelLibrary } from './models';
 import { iconUrl, markerIconUrl } from './gamedata';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { type ArenaParts, loadArenaFile } from './arenafile';
@@ -28,6 +28,7 @@ interface ActorView {
   marker: HTMLImageElement | null;
   anim: ActorAnimation | null;
   fade?: BodyFade;
+  model: THREE.Object3D | null; parts: string; // The switched parts it shows.
   speed: number; thrown: number;
   measured?: { height: number; at: number };
   bones?: { mesh: THREE.SkinnedMesh; byName: Map<string, THREE.Bone> };
@@ -793,6 +794,8 @@ export class SceneView {
       const shown = this.effects.visibility(a.id);
       view.fade?.set(shown);
       view.root.visible = !this.effects.hides(a) && shown > (view.fade ? 0 : 0.5) && (a.targetable || !this.models.nameless(a.bnpcBase));
+      const parts = this.effects.parts(a.id);
+      if (view.model && view.parts !== parts.join()) { view.parts = parts.join(); showParts(view.model, parts); }
       if (view.ring) view.ring.visible = a.targetable;
       const moved = Math.hypot(a.x - view.root.position.x, a.z - view.root.position.z);
       view.speed = a.pace ?? (played > 0 ? view.speed * 0.7 + (moved / played) * 0.3 : view.speed);
@@ -985,7 +988,7 @@ export class SceneView {
       void this.models.instance(a.bnpcBase).then((model) => {
         if (!model) { body.visible = true; nose.visible = true; return; }
         model.object.scale.setScalar(scale);
-        root.add(model.object);
+        root.add(model.object); view.model = model.object;
         view.fade = new BodyFade(model.object);
         if (model.clips.length) view.anim = new ActorAnimation(model.object, model.clips);
       });
@@ -994,7 +997,7 @@ export class SceneView {
     const label = document.createElement('div');
     label.className = 'nameplate' + (isParty ? ' party' : ' enemy');
     this.overlay.appendChild(label);
-    const view: ActorView = { key: actorKey(a), root, body, ring, label, marker: null, anim: null, speed: 0, thrown: 0 };
+    const view: ActorView = { key: actorKey(a), root, body, ring, label, marker: null, anim: null, model: null, parts: '', speed: 0, thrown: 0 };
     const job = isParty ? this.humanJob(a) : this.models.copies(a.bnpcBase) ? this.ownerJob(a) : 0;
     if (this.models.hasHuman(job)) {
       void this.models.human(job).then((model) => {
