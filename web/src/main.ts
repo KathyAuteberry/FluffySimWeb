@@ -266,8 +266,12 @@ async function start(watch = false): Promise<void> {
     return;
   }
   if (skipPreparing) { skipPreparing(); return; }
-  if (!await getFiles(scenarioSelect.value)) return;
-  await prepare();
+  const room = sim.mpState();
+  // A guest is only told that the host starts: preparing would put up the arena of their own menu's fight.
+  if (!room.inSession || room.isHost) {
+    if (!await getFiles(scenarioSelect.value)) return;
+    await prepare();
+  }
   status.textContent = 'Ready.';
   hud.clearLog();
   client.reset();
@@ -484,7 +488,7 @@ void boot();
 
 // ---- Play together -------------------------------------------------------------------------
 const SEAT_ANSWER_MS = 2000;
-let mpStarting = false, mpInSession = false, mpWaited = '', mpSeated = '', mpWasRunning = false, mpAsked = 0, mpLeft = '';
+let mpStarting = false, mpInSession = false, mpWaited = '', mpSeated = '', mpWasRunning = false, mpAsked = 0, mpLeft = '', warmedPick = '';
 
 // A guest follows the host's choice, and the host may be a plugin or a development copy with fights
 // this version doesn't offer. The guest leaves rather than join one. True once it has.
@@ -526,6 +530,16 @@ function renderMp(): void {
   if (refused && s.started) leftUnoffered(s.scenario);
   lobby.render(s, fight?.seats, mpLeft || (s.missing ? hostPickMissing(s.missing) : refused ? hostPickNotOffered(s.scenario!, false) : s.unplayable?.[scenarioSelect.value] ?? ''));
   markUnplayable(s.unplayable);
+  // The host doesn't wait for a guest's arena and pictures, so they load as soon as the fight is picked. In a
+  // duty already, the guest keeps its arena until the next one starts.
+  if (s.inSession && !s.isHost && fight && fight.id !== warmedPick && has(fight.id)) {
+    view.warm(warmedPick = fight.id);
+    if (!last?.territory) {
+      arenaHeld = { from: last?.scenario };
+      void view.openArena(fight.id);
+    }
+  }
+  if (!s.inSession && mpInSession) { arenaHeld = null; warmedPick = ''; }
   // Why the last start failed stands until somebody moves.
   const seated = s.members.map((m) => m.role).join();
   if (seated !== mpSeated && mpRefusal && status.textContent === mpRefusal) { status.textContent = 'Ready.'; mpRefusal = ''; }
