@@ -293,6 +293,13 @@ combine flags `TCCT`/`TCAT`, `Data`) reads `web/public/assets/vfx/**/<name>.json
 - An item's delay (`GenD`) stands between the ones of a lot, the first included: k-th at k x `GenD`. Child emitters wait for it too:
   the black balls of Kefka's Limit Cut charges come one after another along his way.
 - A binder's position curve (`PrpS`/`PrpG`) runs in its owner's directions. In the world's, Kefka's flames ran south whichever way he charged.
+- A camera binder (`BnVr` 3) without `Dst` stands at the camera (39 files). Left in the arena, its screen-wide quads were the
+  pale rectangles of Black Hole's last Blizzard III and Kefka Says at 27.6 s.
+- A tether's texture covers `Len` metres (32 as a rule), not the tether; its emitter's `Pos` moves the end it starts from.
+- Ribbons of one tether are equally far away, so the order their emitter makes them in decides which is on top. In the
+  recording a black hole's tether is a wide orange band, a thin dark line over it, and the dots over both.
+- Open: that dark line is a fifth of its ribbon (`UvSt` scale 5, border type 1), so a clamped texture seems to end at its edge. Drawn
+  so, the band is fainter than the game's; stretched, as it is now, the line is a dark red band.
 - A decal (`PrVT` 10 and its ring) colours the arena within its box, so nothing shows past the arena's rim. The page draws it as a flat
   quad and leaves out pixels whose arena surface lies outside the box, read from the arena's depth. `apricot_decal.shpk`: the box is half
   the scale each way, it fades over the last fifth of its half height, and U and V run from its +X, +Z corner.
