@@ -389,6 +389,7 @@ const BIND_POINT_HEIGHT: Record<number, number> = {
 // UNVERIFIED as read: the Quicken/Slow tethers' clock, at 0.5, hangs halfway along the tether.
 // lens: a camera binder's distance along the view (negative in front): it holds its emitters before
 // the lens, where a release's quads cover the screen and wash it white.
+// A file without one leaves the distance to the emitter: 39 do, and Mirror, Mirror's tint stood under the boss as a bar.
 // grows: its emitters take the model scale of whoever it is bound to (bTSc): the dark sphere of a
 // release on the ×3.2 Oracle then reaches past the camera, as in game. UNVERIFIED: its bias (bVSb),
 // not read.
@@ -552,7 +553,7 @@ class EffectDef {
       };
       return { start: point('PrpS'), goal: point('PrpG'), carry: num(b, 'BnVr') === 1 ? Curve.of(get(get<Tree>(b, 'Data'), 'COF')) ?? null : null,
         grows: num(b, 'bTSc') !== 0,
-        lens: num(b, 'BnVr') === 3 ? Curve.of(get(get<Tree>(b, 'Data'), 'Dst')) : null };
+        lens: num(b, 'BnVr') === 3 ? Curve.of(get(get<Tree>(b, 'Data'), 'Dst')) ?? new Curve([[0, KeyType.Linear, 0, 0, 0]]) : null };
     });
     this.textures = all<string>(root, 'Tex');
     this.modelVertices = [];
