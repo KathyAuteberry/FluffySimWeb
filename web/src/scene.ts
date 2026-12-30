@@ -13,6 +13,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { type ArenaParts, loadArenaFile } from './arenafile';
 import { otherPhase, phaseWeathers, NEVER_SHOWN } from './arenas';
 import { poseLikeHavok } from './bones';
+import { fogMaterial, lightBackdrop, runBackdrop, shaftMaterial, type BackdropData } from './backdrop';
 import { Sky, type WeatherLook } from './sky';
 import { SceneEffects, tethers } from './effects';
 import { ScreenPipeline } from './screenfx';
@@ -293,6 +294,8 @@ export class SceneView {
           let m = shaded.get(mesh.material);
           if (!m) shaded.set(mesh.material, m = shadeAsGame(mesh.material));
           mesh.material = m;
+          // Behind everything else that is see-through. UNVERIFIED: the game's own order.
+          if (m.userData.shader === 'verticalfog.shpk') mesh.renderOrder = -1;
         });
         group.add(gltf.scene);
         this.arenaTerritory = territory;
@@ -657,7 +660,8 @@ export class SceneView {
     this.haze.near = look.fogNear;
     this.haze.far = look.fogNear + (look.fogFar - look.fogNear) / Math.max(0.001, look.fogMost);
     if (mist) { this.haze.near = MIST[0]; this.haze.far = MIST[1]; }
-    this.sky.show(look.sky ? `${import.meta.env.BASE_URL}assets/territory/${this.arenaTerritory}/sky-${look.sky}.png` : null, this.haze.color, new THREE.Color().setRGB(mist * high[0], mist * high[1], mist * high[2], THREE.LinearSRGBColorSpace), look.fogOnSky * Math.min(1, look.fogMost), mist ? 1 : 0);
+    lightBackdrop(look, this.haze);
+    this.sky.show(look.sky ? `${import.meta.env.BASE_URL}assets/territory/${this.arenaTerritory}/sky-${look.sky}.png` : null, this.haze.color, look.fogOnSky * Math.min(1, look.fogMost), mist ? 1 : 0);
   }
 
   // Where nobody knows which layers belong to a phase, the lights of every phase shine at once (46 in
@@ -757,7 +761,7 @@ export class SceneView {
     const played = Math.max(0, snap.clock - this.simClock);
     this.simClock = snap.clock;
     scrollMasks(dt);
-    this.sky.update(this.camera.position, dt);
+    runBackdrop(dt);
     // Not by the packets' own clock: that stands still between packets.
     if (client?.weather.id !== PULSING_WEATHER) this.pulsingSince = null; else this.pulsingSince = Math.min(this.pulsingSince ?? Infinity, this.runTime);
     tintSkies(this.pulsingSince, this.runTime);
@@ -1223,12 +1227,9 @@ function placedGeometry(mesh: THREE.Mesh): THREE.BufferGeometry {
   return g;
 }
 
-// Applies the colours a background material carries (UNVERIFIED readings of the game's shaders):
-// lightshaft.shpk pieces are glows the game adds over what is behind them (an arena's painted
-// lines and auras), tinted by their colour; other pieces take their diffuse tint.
 type SceneryEffect = { name: string; path: string; position: number[]; rotation: number[]; scale: number[] };
 
-// UNVERIFIED: a light shaft's mask scrolls by its second scroll constant, in texture widths a second.
+// UNVERIFIED: how fast these glide, in texture widths a second.
 const scrolling: { texture: THREE.Texture; u: number; v: number }[] = [];
 function scrollMasks(dt: number): void {
   for (const s of scrolling) { s.texture.offset.x = (s.texture.offset.x + s.u * dt) % 1; s.texture.offset.y = (s.texture.offset.y + s.v * dt) % 1; }
@@ -1309,42 +1310,18 @@ totalEmissiveRadiance += reflectTint * surroundings(inverseTransformDirection(re
   material.customProgramCacheKey = () => 'crystal';
 }
 
+// Applies the colours a background material carries. UNVERIFIED readings of the game's shaders, but for the backdrop's.
 function shadeAsGame(material: THREE.Material): THREE.Material {
   // Seen at a slant, the floor's fine lines blur into bands without it.
   if (material instanceof THREE.MeshStandardMaterial)
     for (const t of [material.map, material.emissiveMap, material.normalMap]) if (t) t.anisotropy = 8;
-  const data = material.userData as { shader?: string; diffuse?: number[]; emissive?: number[]; color?: number[]; scroll?: number[]; scroll1?: number[]; layers?: number[]; multiDiffuse?: number[]; multiEmissive?: number[]; uvScale?: number[] };
+  const data = material.userData as { shader?: string; diffuse?: number[]; emissive?: number[]; scroll?: number[]; layers?: number[]; multiDiffuse?: number[]; multiEmissive?: number[]; uvScale?: number[] } & BackdropData;
   if (!(material instanceof THREE.MeshStandardMaterial) || !data.shader) return material;
-  if (data.shader === 'lightshaft.shpk') {
-    // Unlit: a lit material would add the arena lights' highlights on top of the glow.
-    const mask = material.emissiveMap;
-    const glow = new THREE.MeshBasicMaterial({
-      name: material.name, map: material.map, side: material.side,
-      transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, forceSinglePass: true, fog: false,
-      vertexColors: material.vertexColors,
-      color: new THREE.Color(...rgb(data.color ?? [1, 1, 1])),
-    });
-    glow.userData = material.userData;
-    if (glow.map) glow.map.colorSpace = THREE.NoColorSpace;
-    glow.onBeforeCompile = (shader) => {
-      // A piece fades out by its vertices' opacity. Their colour is a flat grey, or black on
-      // pieces the game does show, so it cannot be a tint.
-      // The mask is coloured and tints the shaft (the violet and cyan veils under Futures Rewritten's arena).
-      shader.fragmentShader = shader.fragmentShader.replace('#include <colorspace_fragment>', '')
-        .replace('#include <alphamap_fragment>', '#ifdef USE_ALPHAMAP\ndiffuseColor.rgb *= texture2D(alphaMap, vAlphaMapUv).rgb;\n#endif')
-        .replace('#include <color_fragment>', '#ifdef USE_COLOR_ALPHA\ndiffuseColor.a *= vColor.a;\n#endif');
-    };
-    glow.customProgramCacheKey = () => 'shaft';
-    // Additive blending scales by alpha, so the mask as alpha map lights only where both are bright.
-    if (mask) {
-      mask.colorSpace = THREE.NoColorSpace;
-      mask.wrapS = mask.wrapT = THREE.RepeatWrapping;
-      glow.alphaMap = mask;
-      const speed = data.scroll1 ?? [0, 0, 0];
-      if (speed[0] || speed[1]) scrolling.push({ texture: mask, u: speed[0], v: speed[1] });
-    }
+  if ((data.shader === 'lightshaft.shpk' || data.shader === 'verticalfog.shpk') && material.map) {
+    const drawn = data.shader === 'verticalfog.shpk' ? fogMaterial(material.name, data, material.map) : shaftMaterial(material.name, data, material.map, material.emissiveMap ?? material.map);
+    drawn.userData = material.userData;
     material.dispose();
-    return glow;
+    return drawn;
   }
   // A piece with no diffuse colour but an emissive one shows its texture as light: the space
   // dome around the arena is drawn this way, and lit it came out black.
@@ -1362,6 +1339,9 @@ function shadeAsGame(material: THREE.Material): THREE.Material {
       };
       sky.customProgramCacheKey = () => `dome ${u} ${v}`;
     }
+    // Plain light without a picture (Trine's rings) shows through the fog above it: drawn after the fog's plane.
+    // UNVERIFIED how: by the fog's own formula they lie too deep to be seen, but the game shows them.
+    if (Number(material.map.userData.bytes) < BLANK) sky.transparent = true;
     if (/_a3_spa\d/.test(material.name)) skies.push(sky);
     // UNVERIFIED: the weather tints this dome like the clouds'; strength and colour fitted to a recording's stars.
     if (/n4gw_a0_spa\d/.test(material.name)) sky.color.setRGB(0.5, 1.2, 2);
