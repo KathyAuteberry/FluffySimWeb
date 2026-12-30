@@ -3,6 +3,7 @@ import type { PacketClient } from './client';
 import type { Actor, Snapshot, Waymark } from './types';
 import { VfxSystem, type Anchor, type Effect, type Fade } from './vfx';
 import type { AnimFx } from './models';
+import { EventModels, type EventModel } from './eobjects';
 import { EffectGroups, played, type GroupPlays, type PlacedEffect } from './groups';
 
 const WAYMARK_FILES: Record<string, string> = { A: 'a', B: 'b', C: 'c', D: 'd', One: '1', Two: '2', Three: '3', Four: '4' };
@@ -11,10 +12,11 @@ const WAYMARK_FILES: Record<string, string> = { A: 'a', B: 'b', C: 'c', D: 'd', 
 const WAYMARK_EFFECTS = !new URLSearchParams(location.search).has('waymarkicons');
 // The game's omens; `?omenshapes` draws the page's own flat shapes instead.
 const OMEN_EFFECTS = !new URLSearchParams(location.search).has('omenshapes');
+const LEAVING_FRAMES = 21; // UNVERIFIED: read off one recording of the black holes in Dancing Mad.
 const GROUND_SECONDS = 8; // UNVERIFIED: how long a placed ground effect plays before it is let go.
 
 interface Live { path: string; effect: Effect | null; pending: boolean; seen: number; failed?: boolean }
-interface EventObjectEffects { effects: PlacedEffect[]; plays: GroupPlays }
+interface EventObjectEffects extends EventModel { effects: PlacedEffect[]; plays: GroupPlays }
 
 // Keeps the game's own effects in step with what the sim shows: tethers, effects attached to
 // characters (head markers, status loops, scenario effects), ground effects and waymarks. Anything
@@ -40,10 +42,17 @@ export class SceneEffects {
   private eobjEffects = new Map<number, EventObjectEffects>();
   readonly groups = new EffectGroups(this.vfx);
   private objects = new Set<number>();
+  readonly models = new EventModels();
+  // StatusLoopVFX row → its effects.
+  private loops: Record<string, string[]> = {};
 
   constructor(private readonly bodyHeight: (id: number) => number, private readonly skeleton: (id: number) => string | null,
     private readonly castFx: (id: number, action: number) => AnimFx[], private readonly modelScale: (id: number) => number,
     private readonly bindPoint: (id: number, point: number, out: THREE.Vector3) => boolean, private readonly modelVfx: (id: number) => string | null) {
+    void fetch(`${import.meta.env.BASE_URL}assets/vfx/loops.json`)
+      .then((r) => (r.ok && (r.headers.get('content-type') ?? '').includes('json') ? r.json() : {}))
+      .then((j: Record<string, string[]>) => { this.loops = j; })
+      .catch(() => {});
     void fetch(`${import.meta.env.BASE_URL}assets/eobj.json`)
       .then((r) => (r.ok && (r.headers.get('content-type') ?? '').includes('json') ? r.json() : {}))
       .then((j: Record<string, EventObjectEffects>) => { this.eobjEffects = new Map(Object.entries(j).map(([k, v]) => [Number(k), v])); })
@@ -62,34 +71,50 @@ export class SceneEffects {
     return shown;
   }
 
+  // Whether an actor is hidden still. One spawned unseen appears by the timeline that fades it in, which the
+  // sim's stand-in for the client doesn't know of an action's. One hidden after it was seen, its scenario hides.
+  private readonly seen = new Set<number>();
+  hides(a: { id: number; hidden: boolean }): boolean {
+    if (!a.hidden) this.seen.add(a.id);
+    return a.hidden && (this.seen.has(a.id) || !this.fading.get(a.id)?.fades.some((k) => k.from < k.to));
+  }
+
+  statusLoops(row: number): string[] { return this.loops[row] ?? []; }
+
   // Also while it loads: a stand-in must not flash for the first frame.
   has(key: string): boolean { const l = this.live.get(key); return !!l && !l.failed; }
 
   update(snap: Snapshot, client: PacketClient | undefined, dt: number, camera: THREE.Camera, waymarks: Waymark[]): void {
     // A run starting over shows everyone again.
-    if ((snap.t ?? 0) < this.runTime) { this.groups.clear('eobj:'); this.objects.clear(); this.fading.clear(); this.queued.length = this.ringing.length = 0; }
+    if ((snap.t ?? 0) < this.runTime) { this.groups.clear('eobj:'); this.models.clear(); this.objects.clear(); this.fading.clear(); this.seen.clear(); this.queued.length = this.ringing.length = 0; }
     this.runTime = snap.t ?? 0;
     this.actors.clear();
     for (const a of snap.actors ?? []) this.actors.set(a.id, a);
 
+    for (const id of client?.leaving.splice(0) ?? []) this.fading.set(id, { fades: [{ time: 0, frames: LEAVING_FRAMES, from: 1, to: 0 }], at: this.clock });
+    for (const id of this.fading.keys()) if (!this.actors.has(id) && !snap.eobjs?.some((o) => o.id === id)) this.fading.delete(id);
+    for (const id of this.seen) if (!this.actors.has(id)) this.seen.delete(id);
+
     for (const t of tethers(snap, client)) {
       const path = this.vfx.tetherPath(t.id);
-      if (path) this.keep(`tether:${t.id}:${t.a}:${t.b}`, path, this.actorAnchor(t.a, 0, t.b));
+      if (path) this.keep(`tether:${t.id}:${t.a}:${t.b}`, path, this.actorAnchor(t.a, t.b));
     }
     for (const a of snap.actors ?? []) {
-      if (a.hidden) continue;
+      if (this.hides(a)) continue;
       const worn = this.visibility(a.id) > 0.5 ? this.modelVfx(a.id) : null;
-      if (worn) this.keep(`model:${a.id}`, worn, this.actorAnchor(a.id, 0));
-      for (const path of a.avfx ?? []) this.keep(`avfx:${a.id}:${path}`, path, this.actorAnchor(a.id, 0));
-      for (const s of a.statuses) for (const path of this.vfx.statusLoopPaths(s.id)) this.keep(`status:${a.id}:${s.id}:${path}`, path, this.actorAnchor(a.id, 0));
-      const lockon = client?.lockons.get(a.id);
-      const lockonPath = lockon ? this.vfx.lockonPath(lockon.id) : null;
-      const marker = `lockon:${a.id}:${lockon?.id}`, marked = this.live.get(marker)?.effect;
-      if (lockonPath && (!marked || !(marked.idle || (marked.endless && snap.clock! > lockon!.after)))) this.keep(marker, lockonPath, this.actorAnchor(a.id, headHeight(a)));
-      else if (marked) client?.lockons.delete(a.id);
+      if (worn) this.keep(`model:${a.id}`, worn, this.actorAnchor(a.id));
+      for (const path of a.avfx ?? []) this.keep(`avfx:${a.id}:${path}`, path, this.actorAnchor(a.id));
+      for (const s of a.statuses) for (const path of s.loop ? this.statusLoops(s.loop) : this.vfx.statusLoopPaths(s.id)) this.keep(`status:${a.id}:${s.id}:${path}`, path, this.actorAnchor(a.id));
+    }
+    for (const [key, l] of client?.lockons ?? []) {
+      const a = this.actors.get(l.actor), path = l.path ?? this.vfx.lockonPath(l.id!), marked = this.live.get(key)?.effect;
+      if (!a || !path || this.hides(a)) continue;
+      if (marked && (marked.idle || (marked.endless && snap.clock > l.after))) client!.lockons.delete(key);
+      else this.keep(key, path, this.actorAnchor(a.id));
     }
     this.eventObjects(snap, client);
     this.groups.update(dt);
+    this.models.update(dt);
     this.clock += dt;
     this.actionEffects(snap, client);
     if (WAYMARK_EFFECTS) for (const m of waymarks) {
@@ -118,22 +143,28 @@ export class SceneEffects {
     const seen = new Set<number>(), beats = client?.beats.splice(0) ?? [];
     for (const o of snap.eobjs ?? []) {
       const known = this.eobjEffects.get(o.eobj);
-      if (o.hidden || !known) continue;
+      if (o.hidden || !known || this.visibility(o.id) <= 0.5) continue;
       seen.add(o.id);
       const key = `eobj:${o.id}`;
+      const root = new THREE.Vector3(o.x, o.y, o.z);
       const place = (e: PlacedEffect): Anchor => {
         const turn = new THREE.Quaternion().setFromAxisAngle(UP, o.rot), at = new THREE.Vector3(...e.position as [number, number, number]).applyQuaternion(turn);
         const p = placed([at.x + o.x, at.y + o.y, at.z + o.z], e.rotation, e.scale);
-        return { ...p, orientation: turn.multiply(p.orientation!) };
+        // The torch in a statue's hand goes where the statue does.
+        const position = !known.pieces?.[e.sub >>> 24] ? p.position : (out: THREE.Vector3) => {
+          const by = this.models.carried(o.id, e.sub);
+          return by ? out.set(e.position[0], e.position[1], e.position[2]).applyMatrix4(by).applyQuaternion(turn).add(root) : p.position(out);
+        };
+        return { ...p, position, orientation: turn.clone().multiply(p.orientation!) };
       };
-      const play = (bits: string[]): void => this.groups.play(key, known.plays, bits, (sub) => { const e = known.effects.find((x) => x.sub === sub); return e ? { path: e.path, anchor: place(e) } : null; });
+      const play = (bits: string[]): void => { this.models.play(o, known, bits); this.groups.play(key, known.plays, bits, (sub) => { const e = known.effects.find((x) => x.sub === sub); return e ? { path: e.path, anchor: place(e) } : null; }); };
       const first = o.state ? played(known.plays, o.state, o.state) : known.plays['0'] ? ['0'] : [];
       const steered = first.length || o.state ? new Set(Object.values(known.plays).flatMap((p) => p.Do.map((s) => s[0]))) : new Set<number>();
-      known.effects.forEach((e, i) => { if (!steered.has(e.sub)) this.keep(`${key}:${i}`, e.path, place(e)); });
       if (!this.objects.has(o.id)) { this.objects.add(o.id); play(first); }
+      known.effects.forEach((e, i) => { if (!steered.has(e.sub) && this.models.carried(o.id, e.sub) !== null) this.keep(`${key}:${i}`, e.path, place(e)); });
       for (const beat of beats) if (beat.object === o.id) play(played(known.plays, beat.timeline, beat.state));
     }
-    for (const id of this.objects) if (!seen.has(id)) { this.objects.delete(id); this.groups.end(`eobj:${id}`); }
+    for (const id of this.objects) if (!seen.has(id)) { this.objects.delete(id); this.groups.end(`eobj:${id}`); this.models.end(id); }
   }
 
   // What the game's action timelines start: the cast effect for as long as the cast bar runs,
@@ -145,12 +176,12 @@ export class SceneEffects {
       const cast = a.cast;
       if (!cast) { this.casting.delete(a.id); continue; }
       const fx = this.vfx.action(cast.action);
-      if (fx?.castVfx) this.keep(`cast:${a.id}:${cast.action}`, fx.castVfx, this.actorAnchor(a.id, 0));
+      if (fx?.castVfx) this.keep(`cast:${a.id}:${cast.action}`, fx.castVfx, this.actorAnchor(a.id));
       // UNVERIFIED: the cast loop's animation effects are held for the whole cast, not their
       // timeline's own duration (Crystallize Time's glow lasts the cast bar in game).
       const since = this.casting.get(a.id)?.action === cast.action ? this.clock - this.casting.get(a.id)!.at : 0;
       this.castFx(a.id, cast.action).forEach((e, i) => {
-        if (since >= e.Time / 30) this.keep(`castanim:${a.id}:${cast.action}:${i}`, e.Path, this.actorAnchor(a.id, 0));
+        if (since >= e.Time / 30) this.keep(`castanim:${a.id}:${cast.action}:${i}`, e.Path, this.actorAnchor(a.id));
       });
       if (this.casting.get(a.id)?.action === cast.action) continue;
       this.casting.set(a.id, { action: cast.action, at: this.clock });
@@ -261,10 +292,11 @@ export class SceneEffects {
 
   clear(): void {
     this.groups.clear();
+    this.models.clear();
     this.objects.clear();
     this.queued.length = 0;
     this.casting.clear();
-    this.fading.clear();
+    this.fading.clear(); this.seen.clear();
     for (const l of this.live.values()) if (l.effect) this.vfx.remove(l.effect);
     this.live.clear();
   }
@@ -280,9 +312,9 @@ export class SceneEffects {
     });
   }
 
-  private actorAnchor(id: number, height: number, target?: number) {
+  private actorAnchor(id: number, target?: number) {
     return {
-      position: (out: THREE.Vector3) => { const a = this.actors.get(id); return a ? out.set(a.x, a.y + height, a.z) : out; },
+      position: (out: THREE.Vector3) => { const a = this.actors.get(id); return a ? out.set(a.x, a.y, a.z) : out; },
       rotation: () => this.actors.get(id)?.rot ?? 0,
       target: target === undefined ? undefined : (out: THREE.Vector3) => { const b = this.actors.get(target); return b ? out.set(b.x, b.y, b.z) : null; },
       bodyHeight: (onTarget: boolean) => this.bodyHeight(onTarget && target !== undefined ? target : id),
@@ -315,9 +347,6 @@ export function omenPath(raw: string): string {
   const withExt = raw.endsWith('.avfx') ? raw : `${raw}.avfx`;
   return withExt.includes('/') ? withExt : `vfx/omen/eff/${withExt}`;
 }
-
-// UNVERIFIED: head markers sit over the head bone, which the page doesn't have.
-function headHeight(a: Actor): number { return a.role ? 2.0 : Math.max(2.5, a.radius * 1.2); }
 
 export function tethers(snap: Snapshot, client?: PacketClient): { id: number; a: number; b: number }[] {
   const all = [...(snap.tethers ?? [])];

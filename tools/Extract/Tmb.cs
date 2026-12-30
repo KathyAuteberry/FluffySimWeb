@@ -15,7 +15,7 @@ static class Tmb
     // A C063 entry: from Time (frames) the file's sound plays.
     public sealed record Sound(int Time, string Path);
 
-    public sealed record ActionFx(string? CastVfx, string? Cast, string? Release, string? Hit);
+    public sealed record ActionFx(string? CastVfx, string? Cast, string? Release, string? Hit, int? Extra);
 
     // A C094 entry: from Time the actor fades over Frames from one visibility to another (0 gone, 1 shown).
     public sealed record Fade(int Time, int Frames, float From, float To);
@@ -126,7 +126,7 @@ static class Tmb
             var castVfx = a.VFX.ValueNullable?.VFX.ValueNullable?.Location.ToString();
             var release = a.AnimationEnd.ValueNullable?.Key.ToString();
             var hit = a.ActionTimelineHit.ValueNullable?.Key.ToString();
-            var fx = new ActionFx(string.IsNullOrEmpty(castVfx) ? null : Vfx.CommonPath(castVfx), Blank(cast), Blank(release), Blank(hit));
+            var fx = new ActionFx(string.IsNullOrEmpty(castVfx) ? null : Vfx.CommonPath(castVfx), Blank(cast), Blank(release), Blank(hit), a.ExtraCastTime100ms is var extra and not 0 ? extra : null);
             table[id.ToString()] = fx;
             foreach (var k in new[] { fx.Cast, fx.Release, fx.Hit }) if (k is not null) keys.Add(k);
         }
