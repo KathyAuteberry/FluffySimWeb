@@ -682,7 +682,7 @@ interface EmitterRun {
   size: number; // What its binder's owner scales it by; a child has its parent's.
   done: boolean;
   created: Map<EmitterItem, number>;
-  pending: { def: ParticleDef; at: number; point?: number; item: EmitterItem }[];
+  pending: { at: number; start: (frame: number) => void }[];
   // A child emitter rides its parent, from one of the parent model's emit points.
   parent?: { run: EmitterRun; at: THREE.Vector3; scaled: boolean };
 }
@@ -909,9 +909,9 @@ export class Effect {
       }
       if (this.stopped) continue;
       // In the file's order: of equal priority, a later particle draws over an earlier one.
-      run.pending = run.pending.filter((p) => {
+      if (run.pending.length) run.pending = run.pending.filter((p) => {
         if (run.age < p.at) return true;
-        if (this.particles.length < MAX_PARTICLES) this.spawn(p.def, run, f, p.point, p.item);
+        p.start(f);
         return false;
       });
       while (!over && run.age >= run.next) {
@@ -1054,15 +1054,19 @@ export class Effect {
       // lights up (a numbered waymark's stacked squares). UNVERIFIED.
       if (!def.additive && /\/dist_[^/]*$/.test(this.def.textures[def.texture] ?? '')) continue;
       const points = run.def.kind === 5 && run.def.model >= 0 ? this.def.emitPoints[run.def.model]?.length / 6 || 0 : 0;
-      for (let n = allowed(item); n > 0; n--) {
+      const send = (at: number, point?: number) => run.pending.push({ at: run.age + at, start: (f) => { if (this.particles.length < MAX_PARTICLES) this.spawn(def, run, f, point, item); } });
+      for (let total = allowed(item), n = total; n > 0; n--) {
+        // Each one delay after the one before: five flashes of 8 frames come 8 frames apart, and the black balls
+        // of Kefka's charges run across the arena.
+        const at = item.delay * (total - n + 1);
         // UNVERIFIED: a model emitter sends each particle from its next emit point: the arena's change
         // makes 2 rings a frame for 12 frames on a model with 24 points. One whose particles are numbered
         // (as many as it has points, on a count of 1) sends them from every point at once.
         if (points && (item.limit === Infinity || (steady && item.limit > 1))) {
           const next = run.created.get(item)! - n;
-          run.pending.push({ def, at: run.age + item.delay, point: next % points, item });
-        } else if (points) for (let i = 0; i < points; i++) run.pending.push({ def, at: run.age + item.delay, point: i, item });
-        else run.pending.push({ def, at: run.age + item.delay, item });
+          send(at, next % points);
+        } else if (points) for (let i = 0; i < points; i++) send(at, i);
+        else send(at);
       }
     }
     // UNVERIFIED: a model emitter hands its count of child emitters to its emit points in turn:
@@ -1071,12 +1075,16 @@ export class Effect {
     for (const item of run.def.emitters) {
       const def = this.def.emitters[item.target];
       if (!item.enabled || !def || Math.random() * 100 >= item.probability) continue;
-      for (let n = 0, total = allowed(item); n < total && this.runs.length < MAX_RUNS; n++) {
-        const at = points ? new THREE.Vector3().fromArray(this.def.emitPoints[run.def.model], (n % points) * 6) : born(run.def, frame, new THREE.Vector3());
-        const child: EmitterRun = { def, age: 0, life: def.life, track: run.track, next: 0, matrix: new THREE.Matrix4(), rotation: new THREE.Quaternion(), binder: null, lens: run.lens, size: run.size, done: false, created: new Map(), pending: [], spread: { pos: def.pos.spread(), rot: def.rot.spread(), scl: def.scl.spread() }, parent: { run, at, scaled: item.scaled } };
-        this.runs.push(child);
-        this.sound(def);
-        this.startEffector(child, -1);
+      for (let n = 0, total = allowed(item); n < total; n++) {
+        const start = (f: number): void => {
+          if (this.runs.length >= MAX_RUNS) return;
+          const at = points ? new THREE.Vector3().fromArray(this.def.emitPoints[run.def.model], (n % points) * 6) : born(run.def, f, new THREE.Vector3());
+          const child: EmitterRun = { def, age: 0, life: def.life, track: run.track, next: 0, matrix: new THREE.Matrix4(), rotation: new THREE.Quaternion(), binder: null, lens: run.lens, size: run.size, done: false, created: new Map(), pending: [], spread: { pos: def.pos.spread(), rot: def.rot.spread(), scl: def.scl.spread() }, parent: { run, at, scaled: item.scaled } };
+          this.runs.push(child);
+          this.sound(def);
+          this.startEffector(child, -1);
+        };
+        if (item.delay > 0) run.pending.push({ at: run.age + item.delay * (n + 1), start }); else start(frame);
       }
     }
   }
