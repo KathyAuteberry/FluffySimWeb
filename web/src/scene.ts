@@ -1000,8 +1000,9 @@ export class SceneView {
       const view = this.actors.get(a.id);
       if (!view) continue;
       const isParty = !!a.role || a.player;
-      // Friendly NPCs (the fragment of fate) carry no nameplate, as in retail.
-      const show = !a.hidden && (isParty || (a.hostile && (a.targetable || !!a.cast)));
+      // As in retail, friendly NPCs (the fragment of fate) carry no nameplate, nor does what can't be targeted,
+      // even while it casts (the hourglasses of Ultimate Relativity).
+      const show = !a.hidden && (isParty || (a.hostile && a.targetable));
       if (!show) { view.label.style.display = 'none'; continue; }
       v.set(a.x, a.y + (isParty ? 2.2 : Math.max(3, a.radius * 1.5)), a.z).project(this.camera);
       if (v.z > 1) { view.label.style.display = 'none'; continue; }
