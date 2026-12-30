@@ -1381,7 +1381,8 @@ export class Effect {
     if (!point) return out;
     if (point.point !== null && this.anchor.bindPoint?.(point.point, onTarget, v6)) out.add(v6);
     else if (point.body) out.y += 2 * point.body * (this.anchor.bodyHeight?.(onTarget) ?? 0);
-    return out.add(point.offset.sample(f, v6));
+    // In its owner's directions, not the world's: Kefka's flames ran south whichever way he charged.
+    return out.add(point.offset.sample(f, v6).applyQuaternion(this.ownerTurn));
   }
 
   // Tethers, beams and lines: a camera-facing ribbon.
