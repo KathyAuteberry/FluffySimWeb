@@ -23,7 +23,7 @@ export const JA: Record<string, string> = {
   'Development progress →': '開発状況 →', 'Licences': 'ライセンス', 'Source code:': 'ソースコード：', 'page': 'このページ',
   'Loading .NET runtime…': '.NET ランタイムを読み込み中…', 'Loading game data… {n}/{all}': 'ゲームデータを読み込み中… {n}/{all}', 'Booting simulator…': 'シミュレーターを起動中…',
   'Failed to load: {why}': '読み込めませんでした：{why}', 'Preparing the fight…': 'ギミックを準備中…', ' Press Start again to skip.': 'もう一度 Start を押すと待たずに始めます。', 'Ready.': '準備完了。',
-  'Rehearsing the fight… {n} s': 'ギミックを準備中… {n}秒',
+  'Rehearsing the fight…': 'ギミックを確認中…', ' · about {n} s left': ' · 残り約{n}秒',
   'Its files are made from your game when you first start it': '最初に始めるときに、必要なファイルを自分のゲームから作ります',
   'FluffySim has no Learn Mode for this mechanic yet.': 'このギミックはまだ Learn Mode に対応していません。', 'Learn Mode is for playing alone.': 'Learn Mode はひとりで練習するときだけ使えます。',
   'Start failed: {why}': '開始できませんでした：{why}',
@@ -66,7 +66,7 @@ export const JA: Record<string, string> = {
 
   // ---- Learn Mode
   'On time': '成功', 'Late': '遅い', 'Wrong place': '位置ミス', 'Wrong facing': '向きミス', 'Not pressed': '未使用',
-  'Look away': '目をそらす', 'Look at it': '見る', 'Face this way': 'この方向を向く', 'Stop. Don’t do anything': '止まる。何もしない', 'Keep moving': '動き続ける',
+  'Look away': '見ない', 'Look at it': '見る', 'Face this way': 'この方向を向く', 'Stop. Don’t do anything': '止まる。何もしない', 'Keep moving': '動き続ける',
   'A bot is playing your seat.': 'ボットがお手本を見せています。', 'Let me try': '自分でやる', 'Nothing left to come': 'このあとのギミックはありません', 'then ': '次：', '{n} s': '{n}秒', 'in {n} s': 'あと{n}秒', 'Now!': '今！', 'done': '終了',
   'Slow motion': 'スローモーション', 'Skipping ahead ×{n}': '早送り ×{n}', 'Nothing to do yet. Watch what comes next.': 'まだやることはありません。次のギミックを確認しましょう。',
   'You are there.': '到着しました。', 'You are there. Stay until it goes off.': '到着しました。発動するまで待ちます。', 'Right place. Now turn along the arrow.': '位置は合っています。矢印の方向を向いてください。', 'Go, and Sprint!': 'スプリントで移動！', 'Go to the ring.': 'リングへ移動。',

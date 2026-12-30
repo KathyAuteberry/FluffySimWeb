@@ -83,7 +83,7 @@ function copyDump(from, to, offered) {
   const read = (file) => JSON.parse(readFileSync(join(from, file), "utf8")), write = (file, o) => writeFileSync(join(to, file), JSON.stringify(o));
   const index = read("index.json");
   const scenarios = index.scenarios.filter((s) => offered.has(s.id));
-  write("index.json", { scenarios: scenarios.map(({ id, file }) => ({ id, file })), party: index.party });
+  write("index.json", { scenarios: scenarios.map(({ id, file, runs }) => ({ id, file, seconds: runs[0].duration })), party: index.party });
   for (const { id, file } of scenarios) {
     const { assets, runs } = read(file);
     write(file, { id, runs: [{ origin: runs[0].origin }], assets });

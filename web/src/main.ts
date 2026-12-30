@@ -25,6 +25,7 @@ import { onLanguage, t } from './i18n';
 import { jobName } from './names';
 import { dutyName, fightName, simText } from './simtext';
 import { hostPickMissing, hostPickNotOffered, namedNotOffered, onMenu } from './offer';
+import { Pace } from './pace';
 import { JOBS, JOBS_OF_ROLE, ROLES, ROLE_SHORT } from './roles';
 import type { CatalogEntry, Packet, Snapshot } from './types';
 import { PacketClient } from './client';
@@ -39,8 +40,16 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 const status = $('load-status');
 // What the line under the menu says, asked again when the language changes.
 let telling = (): string => t('Loading…');
-function tell(what: () => string): void { telling = what; status.textContent = what(); }
-onLanguage(() => { status.textContent = telling(); });
+let pace: Pace | null = null, after = (): string => '';
+function tell(what: () => string, how: Pace | null = null, then = (): string => ''): void { telling = what; pace = how; after = then; say(); }
+function say(): void {
+  const now = pace?.look(), bar = $<HTMLProgressElement>('load-bar');
+  status.textContent = telling() + (!now ? '' : ` ${now.percent}%` + (now.seconds ? t(' · about {n} s left', { n: now.seconds }) : '')) + (now && after() ? ' ·' : '') + after();
+  bar.hidden = !now;
+  if (now) bar.value = now.percent;
+}
+onLanguage(say);
+setInterval(() => { if (pace) say(); }, 250);
 const dutySelect = $<HTMLSelectElement>('duty');
 const scenarioSelect = $<HTMLSelectElement>('scenario');
 const stratSelect = $<HTMLSelectElement>('strat');
@@ -121,7 +130,7 @@ async function boot(): Promise<void> {
     sim = loaded;
     sim.setTankMitigation(mitigation.checked);
     fillMenus();
-    tell(notThere ?? LOADING);
+    tell(notThere ?? LOADING, notThere ? null : preparing());
     if (notThere) hud.addLog(notThere);
     void view.prepared().then(() => { if (telling === LOADING) tell(READY); });
     // ?autostart lets the page start straight into a run, for automated checks and bookmarks.
@@ -250,18 +259,21 @@ async function rehearse(loaded: Sim): Promise<void> {
   if (new URLSearchParams(location.search).has('norehearsal')) return;
   const id = preferredScenario()?.id;
   if (!id || !has(id)) return;
-  let opening: Snapshot | undefined;
+  let opening: Snapshot | undefined, played = 0;
+  const lasts = await view.lasts(id);
+  const how = new Pace(() => (lasts ? played / lasts : null));
   const effects = await loaded.rehearse(id, 0, Number(params.get('role') ?? 4),
     (s) => { opening = s; if (s.territory && s.origin) view.setArena(s.territory, new THREE.Vector3(...s.origin), 20); },
     (phase, weather, layers, mapEffects, plays) => { view.expectArena(phase, weather, layers, mapEffects); view.expectPlays(plays); },
-    (seconds) => { tell(() => t('Rehearsing the fight… {n} s', { n: seconds.toFixed(0) }) + (early ? SKIP() : '')); return !hurry; }).catch((e) => { console.warn('rehearsal failed', e); return new Set<string>(); });
+    (seconds) => { played = seconds; if (pace !== how) tell(() => t('Rehearsing the fight…'), how, () => (early ? SKIP() : '')); return !hurry; }).catch((e) => { console.warn('rehearsal failed', e); return new Set<string>(); });
   view.warmEffects(effects);
-  tell(early ? () => LOADING() + SKIP() : LOADING);
+  tell(LOADING, preparing(), () => (early ? SKIP() : ''));
   await Promise.race([view.prepared(), hurried]);
   // The opening drawn behind the menu, with the figures that stand in for models still loading.
   if (opening && !hurry) for (let n = 0; n < 3; n++) { view.update(opening, null); await nextFrame(); }
 }
 
+const preparing = (): Pace => new Pace(view.preparing());
 const nextFrame = (): Promise<unknown> => new Promise((resolve) => { requestAnimationFrame(resolve); });
 
 // Asked while the page still prepares the fight, it starts once that is done; asked again, at once.
@@ -278,7 +290,7 @@ let arenaHeld: { from: string | undefined } | null = null;
 async function prepare(): Promise<void> {
   if (hurry) { hurry = false; return; }
   for (let id = scenarioSelect.value; !prepared.has(id) || last?.scenario !== id && arenaHeld?.from !== last?.scenario; id = scenarioSelect.value) {
-    tell(() => LOADING() + SKIP());
+    tell(LOADING, preparing(), SKIP);
     const skipped = new Promise<void>((resolve) => { skipPreparing = resolve; });
     if (last?.scenario !== id) arenaHeld = { from: last?.scenario };
     view.warm(id);
@@ -597,6 +609,7 @@ function renderMp(): void {
   // duty already, the guest keeps its arena until the next one starts.
   if (s.inSession && !s.isHost && fight && fight.id !== warmedPick && has(fight.id)) {
     view.warm(warmedPick = fight.id);
+    view.expectPhase(fight.phase);
     if (!last?.territory) {
       arenaHeld = { from: last?.scenario };
       void view.openArena(fight.id);

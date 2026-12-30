@@ -1,7 +1,7 @@
 // The game's own names in the page's language. They come from the visitor's game (tools/Extract Names.cs), are
 // never part of the page, and until they are there the English ones stand.
 import { language, retell } from './i18n.ts';
-import { JA_NAMES } from './ja-sim.ts';
+import { JA_NAMES, JA_ROWS } from './ja-sim.ts';
 
 export interface GameNames {
   action: Record<string, string>; status: Record<string, string>; about: Record<string, string>; job: Record<string, string>;
@@ -44,5 +44,6 @@ export const statusAbout = (row: number): string | undefined => names.about[row]
 export const jobName = (row: number, english: string): string => names.job[row] ?? english;
 export const npcName = (english: string): string => names.npc[english] ?? word(english) ?? english;
 export const dutyOf = (territory: number): string | undefined => names.duty[territory];
-export const word = (english: string): string | undefined => heard.get(english) ?? names.word[english] ?? names.npc[english] ?? (language() === 'ja' ? JA_NAMES[english] : undefined);
+export const word = (english: string): string | undefined => heard.get(english) ?? names.word[english] ?? names.npc[english]
+  ?? (language() === 'ja' ? names.action[JA_ROWS[english]] ?? JA_NAMES[english] : undefined);
 export const rowName = (kind: 'a' | 's', row: string): string | undefined => (kind === 'a' ? names.action : names.status)[row];

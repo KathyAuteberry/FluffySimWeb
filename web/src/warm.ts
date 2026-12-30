@@ -29,18 +29,22 @@ export class Warmer {
   async scenario(id: string): Promise<void> {
     const assets = await this.assetsOf(id);
     if (!assets) return;
+    const effects = await this.effects(assets);
+    this.count((assets.classJob?.length ?? 0) + this.bodies(assets).length + effects.size);
     for (const job of assets.classJob ?? []) await this.once(`job:${job}`, async () => this.object((await this.models.human(job))?.object));
     for (const base of this.bodies(assets)) await this.once(`bnpc:${base}`, async () => this.object((await this.models.instance(base))?.object));
     if (assets.eobj?.length) {
       const known = await eobjects();
-      for (const id of assets.eobj) if (known[id]?.pieces) await this.once(`eobj:${id}`, () => this.prop(id));
+      for (const id of assets.eobj) if (known[id]?.pieces) { this.count(1); await this.once(`eobj:${id}`, () => this.prop(id)); }
     }
-    for (const path of await this.effects(assets)) await this.once(path, () => this.effect(path));
+    for (const path of effects) await this.once(path, () => this.effect(path));
   }
 
   async paths(paths: Iterable<string>): Promise<void> {
+    const all = [...paths];
+    this.count(all.length);
     await this.vfx.ready;
-    for (const path of paths) await this.once(path, () => this.effect(path));
+    for (const path of all) await this.once(path, () => this.effect(path));
   }
 
   // The arena a scenario begins in, and its middle.
@@ -53,8 +57,7 @@ export class Warmer {
 
   private async known(id: string): Promise<{ assets: Assets; runs?: { origin?: [number, number, number] }[] } | null> {
     try {
-      const index = await (await fetch(`${DUMP}index.json`)).json() as { scenarios: { id: string; file: string }[] };
-      const file = index.scenarios.find((s) => s.id === id)?.file;
+      const file = (await this.index())?.scenarios.find((s) => s.id === id)?.file;
       return file ? await (await fetch(DUMP + encodeURIComponent(file))).json() : null;
     } catch { return null; }
   }
@@ -94,9 +97,30 @@ export class Warmer {
   }
 
   private async once(key: string, load: () => Promise<void>): Promise<void> {
-    if (this.done.has(key)) return;
-    this.done.add(key);
-    await load().catch((e) => { console.warn('could not prepare', key, e); });
+    if (!this.done.has(key)) {
+      this.done.add(key);
+      await load().catch((e) => { console.warn('could not prepare', key, e); });
+    }
+    this.ready++;
+  }
+
+  // How many things have been asked for and how many of them are there, since the page opened.
+  asked = 0;
+  ready = 0;
+  private count(more: number): void { this.asked += more; }
+  // The same for work of the arena's own, a few steps at a time.
+  async step<T>(work: Promise<T>): Promise<T> {
+    this.count(1);
+    try { return await work; } finally { this.ready++; }
+  }
+
+  async lasts(id: string): Promise<number | null> {
+    const known = (await this.index())?.scenarios.find((s) => s.id === id);
+    return known?.seconds ?? known?.runs?.[0]?.duration ?? null;
+  }
+
+  private async index(): Promise<{ scenarios: { id: string; file: string; seconds?: number; runs?: { duration: number }[] }[] } | null> {
+    try { return await (await fetch(`${DUMP}index.json`)).json(); } catch { return null; }
   }
 
   private async effect(path: string): Promise<void> {
