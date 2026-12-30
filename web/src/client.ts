@@ -48,6 +48,8 @@ export class PacketClient {
   private readonly clips = new Map<number, string[]>();
   // Actor → its ModelState, which picks the pose it idles in.
   readonly modelStates = new Map<number, number>();
+  // Actor → by slot, the animation state (the glow of its materials) it is in, and since when.
+  readonly glowing = new Map<number, { state: number; at: number }[]>();
   // BNpcState row → the ModelState it sets.
   stateOf: (row: number) => number = () => 0;
   // Whether the client warps an actor out by itself when it takes a BNpcState row.
@@ -119,8 +121,14 @@ export class PacketClient {
         case 'staticVfx': if (p.Actor) this.mark({ actor: this.id(p.Actor as number), path: p.Path as string, vfx: p.Id as number }); break;
         case 'removeStaticVfx': if (p.Actor) this.unmark((l) => l.vfx === p.Id); break;
         case 'controlTarget': this.control(this.id(p.Actor as number), p.Category as number, p.Args as number[], this.id(p.Target as number)); break;
-        case 'npc': this.modelStates.set(p.Actor as number, p.ModelState as number); break;
-        case 'despawn': this.modelStates.delete(p.Actor as number); this.tethers.delete(this.id(p.Actor as number)); this.unmark((l) => l.actor === this.id(p.Actor as number)); break;
+        case 'npc': {
+          this.modelStates.set(p.Actor as number, p.ModelState as number);
+          this.glowing.delete(p.Actor as number);
+          const packed = (p.AnimationState as number | undefined) ?? 0;
+          for (const slot of [0, 1]) this.setGlow(p.Actor as number, slot, packed >> (slot * 4) & 15);
+          break;
+        }
+        case 'despawn': this.glowing.delete(p.Actor as number); this.modelStates.delete(p.Actor as number); this.tethers.delete(this.id(p.Actor as number)); this.unmark((l) => l.actor === this.id(p.Actor as number)); break;
         case 'effect': {
           const actor = this.id(p.Actor as number);
           this.animate(actor, `act_${p.ActionId}`);
@@ -173,10 +181,18 @@ export class PacketClient {
     }
   }
 
+  private setGlow(actor: number, slot: number, state: number): void {
+    if (slot > 1) return;
+    const slots = this.glowing.get(actor) ?? [];
+    slots[slot] = { state, at: this.clock };
+    this.glowing.set(actor, slots);
+  }
+
   private control(actor: number, category: number, args: number[], argActor: number, vfx?: number): void {
     switch (category) {
       case 0x23: this.tethers.set(actor, { id: args[1] ?? 0, target: argActor || args[2] || 0 }); break;
       case 0x2F: this.tethers.delete(actor); break;
+      case 0x3E: this.setGlow(actor, args[0] ?? 0, args[1] ?? 0); break;
       case 0x22: this.mark({ actor, id: args[0] ?? 0, vfx }); break;
       case 0x3F: this.modelStates.set(actor, args[0] ?? 0); break;
       case 0x5FB:

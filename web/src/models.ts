@@ -6,7 +6,7 @@ import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js
 export interface ModelInstance { object: THREE.Object3D; clips: THREE.AnimationClip[]; }
 
 export interface AnimFx { Time: number; Duration: number; Path: string }
-interface BnpcEntry { File: string | null; Scale: number; Type: number; Invisible?: boolean; Casts?: Record<string, string>; Skeleton?: string; CastFx?: Record<string, AnimFx[]>; Vfx?: string | null }
+interface BnpcEntry { File: string | null; Scale: number; Type: number; Invisible?: boolean; Casts?: Record<string, string>; Skeleton?: string; CastFx?: Record<string, AnimFx[]>; Vfx?: string | null; Lights?: Record<string, [number, number, number][][]> }
 
 // The ModelStates in which a body with a surface also wears its variant's effect. UNVERIFIED: read from the flag
 // only their BNpcState rows carry; recordings show neither Chaos's nor the dragon heads' effect in other states.
@@ -84,9 +84,25 @@ export class ModelLibrary {
   nameless(bnpcBase: number | undefined): boolean { const e = this.manifest[bnpcBase ?? 0]; return e?.Type === 5 && !e.File; }
   vfx(bnpcBase: number, state = 0): string | null { const e = this.manifest[bnpcBase]; return e?.Vfx && (!e.File || WEARS_EFFECT.has(state)) ? e.Vfx : null; }
 
-  instance(bnpcBase: number): Promise<ModelInstance | null> {
+  async instance(bnpcBase: number): Promise<ModelInstance | null> {
     const entry = this.manifest[bnpcBase];
-    return entry?.File ? this.instanceOf(`bnpc/${entry.File}`) : Promise.resolve(null);
+    const model = entry?.File ? await this.instanceOf(`bnpc/${entry.File}`) : null;
+    if (model && entry.Lights) ownGlow(model.object);
+    return model;
+  }
+
+  // Sets the glow of a model's materials as its actor's animation states have it.
+  light(object: THREE.Object3D, bnpcBase: number, slots: { state: number; at: number }[], clock: number): void {
+    const lights = this.manifest[bnpcBase]?.Lights;
+    if (!lights) return;
+    const factors: [number, number, number][] = [];
+    slots.forEach(({ state, at }, slot) => (lights[`${slot}_${state ? `sp${state}` : 'default'}`] ?? []).forEach((frames, i) => {
+      factors[i] = frames[Math.floor(Math.max(0, clock - at) * 30) % frames.length];
+    }));
+    object.traverse((o) => {
+      const glows = ((o as THREE.Mesh).material as THREE.Material | undefined)?.userData.glows as Glow[] | undefined;
+      for (const g of glows ?? []) if (factors[g.index]) g.colour.setRGB(...factors[g.index]);
+    });
   }
 
   private async instanceOf(file: string): Promise<ModelInstance | null> {
@@ -114,6 +130,23 @@ export function showParts(object: THREE.Object3D, shown: number[]): void {
 }
 function partsOf(object: THREE.Object3D): THREE.Object3D[] {
   return object.children.flatMap((o) => (/^part\d$/.test(o.name) ? [o] : partsOf(o)));
+}
+
+// A material's place among its model's, by the letter its name ends on, and what its glow is multiplied by.
+interface Glow { index: number; colour: THREE.Color }
+const placeOf = (m: THREE.Material): number => (/_([a-z])\.mtrl$/.exec(m.name)?.[1].charCodeAt(0) ?? 0) - 97;
+
+// Copies of one model share their materials; one whose glow changes needs its own.
+function ownGlow(object: THREE.Object3D): void {
+  object.traverse((o) => {
+    const mesh = o as THREE.Mesh, m = mesh.material as THREE.MeshStandardMaterial;
+    if (!mesh.isMesh || !m.isMeshStandardMaterial) return;
+    const pieces = m.userData.pieces as THREE.MeshStandardMaterial[] | undefined;
+    if (pieces) { mesh.material = joinedMaterial(pieces); return; }
+    const own = m.clone();
+    own.userData = { ...m.userData, glows: [{ index: placeOf(m), colour: own.emissive }] };
+    mesh.material = own;
+  });
 }
 
 function holdsMesh(o: THREE.Object3D): boolean { return (o as THREE.Mesh).isMesh || o.children.some(holdsMesh); }
@@ -228,19 +261,22 @@ function joinedMaterial(materials: THREE.MeshStandardMaterial[]): THREE.MeshStan
   const { roughness, metalness, side } = materials[0];
   // The first piece's map is set so three.js passes the texture coordinates on.
   const material = new THREE.MeshStandardMaterial({ roughness, metalness, side, map: materials[0].map, alphaTest: 0.5 });
+  const glow = materials.map(() => new THREE.Color(1, 1, 1));
+  material.userData = { pieces: materials, glows: materials.map((m, i) => ({ index: placeOf(m), colour: glow[i] })) };
+  const glows = materials.flatMap((m, i) => (m.emissiveMap ? [i] : []));
   material.onBeforeCompile = (shader) => {
     materials.forEach((m, i) => { shader.uniforms[`map${i}`] = { value: m.map }; });
     materials.forEach((m, i) => { if (m.emissiveMap) shader.uniforms[`glow${i}`] = { value: m.emissiveMap }; });
+    if (glows.length) shader.uniforms.pieceGlow = { value: glow };
     shader.uniforms.pieceTint = { value: materials.map((m) => m.color) };
     shader.uniforms.pieceCut = { value: materials.map((m) => m.alphaTest) };
     shader.vertexShader = `attribute float piece;\nflat varying int vPiece;\n${shader.vertexShader}`
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPiece = int(piece + 0.5);');
     const pick = materials.map((_, i) => `${i ? 'else ' : ''}if (vPiece == ${i}) texel = textureGrad(map${i}, vMapUv, across, down);`).join('\n');
-    const glows = materials.flatMap((m, i) => (m.emissiveMap ? [i] : []));
-    shader.fragmentShader = `flat varying int vPiece;\n${glows.map((i) => `uniform sampler2D glow${i};`).join('\n')}\n${materials.map((_, i) => `uniform sampler2D map${i};`).join('\n')}
+    shader.fragmentShader = `flat varying int vPiece;\n${glows.length ? `uniform vec3 pieceGlow[${materials.length}];\n` : ''}${glows.map((i) => `uniform sampler2D glow${i};`).join('\n')}\n${materials.map((_, i) => `uniform sampler2D map${i};`).join('\n')}
 uniform vec3 pieceTint[${materials.length}];\nuniform float pieceCut[${materials.length}];\n${shader.fragmentShader}`
       .replace('#include <map_fragment>', `vec2 across = dFdx(vMapUv), down = dFdy(vMapUv);\nvec4 texel = vec4(1.0);\n${pick}\ndiffuseColor *= vec4(texel.rgb * pieceTint[vPiece], texel.a);`)
-      .replace('#include <emissivemap_fragment>', glows.map((i) => `if (vPiece == ${i}) totalEmissiveRadiance += textureGrad(glow${i}, vMapUv, across, down).rgb;`).join('\n'))
+      .replace('#include <emissivemap_fragment>', glows.map((i) => `if (vPiece == ${i}) totalEmissiveRadiance += textureGrad(glow${i}, vMapUv, across, down).rgb * pieceGlow[${i}];`).join('\n'))
       .replace('#include <alphatest_fragment>', 'if (diffuseColor.a < pieceCut[vPiece]) discard;\ndiffuseColor.a = 1.0;');
   };
   material.customProgramCacheKey = () => `pieces${materials.map((m) => (m.emissiveMap ? 'g' : 'p')).join('')}`;

@@ -71,7 +71,7 @@ static class Bnpc
             if (meshes == 0) { Console.WriteLine($"bnpc {id}: no model at {main.Path}"); Save(id, new(null, scale, mc.Type, Skeleton: skl)); return; }
             var file = $"{id}.glb";
             glb.Save(Path.Combine(dir, file));
-            Save(id, new(file, scale, mc.Type, Casts: casts.Count > 0 ? casts : null, Skeleton: skl, CastFx: castFx.Count > 0 ? castFx : null, Vfx: worn));
+            Save(id, new(file, scale, mc.Type, Casts: casts.Count > 0 ? casts : null, Skeleton: skl, CastFx: castFx.Count > 0 ? castFx : null, Vfx: worn, Lights: mc.Type == 3 ? Lights(game, mc.Model) : null));
             foreach (var fx in castFx.Values.SelectMany(l => l)) effects.Add(fx.Path);
             Console.WriteLine($"bnpc {id}: {main.Path} v{main.Variant} scale {scale} → {file}");
         }
@@ -202,7 +202,35 @@ static class Bnpc
         }
     }
 
-    public sealed record Entry(string? File, float Scale, byte Type, bool Invisible = false, Dictionary<string, string>? Casts = null, string? Skeleton = null, Dictionary<string, List<Tmb.Fx>>? CastFx = null, string? Vfx = null);
+    public sealed record Entry(string? File, float Scale, byte Type, bool Invisible = false, Dictionary<string, string>? Casts = null, string? Skeleton = null, Dictionary<string, List<Tmb.Fx>>? CastFx = null, string? Vfx = null, Dictionary<string, List<float[][]>>? Lights = null);
+
+    // How bright each of a monster's materials glows (R, G, B by frame), by what plays it: "<slot>_default" or
+    // "<slot>_sp<state>". The havok bones are the materials, the first one numbered 1.
+    // UNVERIFIED: in the order of their letters, which fits the one model whose parts can be told apart.
+    private static Dictionary<string, List<float[][]>>? Lights(GameData game, ushort model)
+    {
+        if (game.GetFile($"chara/monster/m{model:D4}/animation/s0001/body/material.pap") is not { } file) return null;
+        const int most = 32;
+        var stand = new Skeleton { Names = new string[most], Parents = new int[most], Translations = new Vector3[most], Rotations = new Quaternion[most], Scales = new Vector3[most] };
+        var lights = new Dictionary<string, List<float[][]>>();
+        try
+        {
+            var tf = Pap.Havok(file.Data);
+            foreach (var info in Pap.Animations(file.Data).Where(i => i.Name.StartsWith("csxm_")))
+            {
+                var tracks = Pap.Sample(tf, info, stand).Tracks;
+                List<float[][]> materials = [];
+                for (var bone = 1; tracks.TryGetValue(bone, out var track); bone++)
+                {
+                    float[][] frames = [.. track.Item1.Select(v => new[] { MathF.Round(v.X, 3), MathF.Round(v.Y, 3), MathF.Round(v.Z, 3) })];
+                    materials.Add(frames.All(f => f.SequenceEqual(frames[0])) ? [frames[0]] : frames);
+                }
+                lights[info.Name["csxm_".Length..]] = materials;
+            }
+        }
+        catch (Exception e) { Console.Error.WriteLine($"  materials of m{model:D4}: {e.Message}"); }
+        return lights.Count > 0 ? lights : null;
+    }
 
     private static string Folder(string path) => path[..path.IndexOf("/model/", StringComparison.Ordinal)];
 
