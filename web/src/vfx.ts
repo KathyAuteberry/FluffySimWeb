@@ -1997,9 +1997,11 @@ export class VfxSystem {
     // darkening layer of priority 0, which belongs under the glow. UNVERIFIED: that the game goes by the group's order.
     const nearest = new Map<Effect | string, number>(), whole = (e: Effect) => e.stack?.on ?? e;
     for (const d of drawn) nearest.set(whole(d.effect), Math.min(nearest.get(whole(d.effect)) ?? Infinity, d.depth));
+    const nth = new Map<Effect, number>();
+    for (const d of drawn) if (!nth.has(d.effect)) nth.set(d.effect, nth.size);
     const rank = new Map([...nearest].sort((a, b) => b[1] - a[1]).map(([e], i) => [e, i]));
     drawn.forEach((d, i) => { d.made = d.particle.listed * 65536 + i; });
-    drawn.sort((a, b) => rank.get(whole(a.effect))! - rank.get(whole(b.effect))! || a.particle.def.priority - b.particle.def.priority || (a.effect.stack?.turn ?? 0) - (b.effect.stack?.turn ?? 0) || inOrder(a, b, a.effect.def.drawOrder));
+    drawn.sort((a, b) => rank.get(whole(a.effect))! - rank.get(whole(b.effect))! || a.particle.def.priority - b.particle.def.priority || (a.effect.stack?.turn ?? 0) - (b.effect.stack?.turn ?? 0) || nth.get(a.effect)! - nth.get(b.effect)! || inOrder(a, b, a.effect.def.drawOrder));
     const groups: { first: number; members: Drawn[] }[] = [], open = new Map<ParticleDef, number>();
     drawn.forEach((d, i) => {
       const pt = d.particle;

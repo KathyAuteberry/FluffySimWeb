@@ -137,16 +137,26 @@ function partsOf(object: THREE.Object3D): THREE.Object3D[] {
 interface Glow { index: number; colour: THREE.Color }
 const placeOf = (m: THREE.Material): number => (/_([a-z])\.mtrl$/.exec(m.name)?.[1].charCodeAt(0) ?? 0) - 97;
 
+// three.js copies a material's userData through JSON, and a joined one's holds whole materials: it wrote out every texture.
+function cloneBare(m: THREE.MeshStandardMaterial): THREE.MeshStandardMaterial {
+  const held = m.userData;
+  m.userData = {};
+  try { return m.clone(); } finally { m.userData = held; }
+}
+
 // Copies of one model share their materials; one whose glow changes needs its own.
 function ownGlow(object: THREE.Object3D): void {
   object.traverse((o) => {
     const mesh = o as THREE.Mesh, m = mesh.material as THREE.MeshStandardMaterial;
     if (!mesh.isMesh || !m.isMeshStandardMaterial) return;
     const pieces = m.userData.pieces as THREE.MeshStandardMaterial[] | undefined;
-    if (pieces) { mesh.material = joinedMaterial(pieces); return; }
-    const own = m.clone();
-    own.userData = { ...m.userData, glows: [{ index: placeOf(m), colour: own.emissive }] };
-    mesh.material = own;
+    if (pieces) mesh.material = joinedMaterial(pieces);
+    else {
+      const own = cloneBare(m);
+      own.userData = { ...m.userData, glows: [{ index: placeOf(m), colour: own.emissive }] };
+      mesh.material = own;
+    }
+    makeFadable(mesh);
   });
 }
 
@@ -198,19 +208,26 @@ function makeFadable(o: THREE.Object3D): void {
   };
   patch(material, { value: 1 });
   // The same program, so a first fade compiles nothing.
-  fadable.set(material, (shown) => patch(material.clone(), shown));
+  fadable.set(material, (shown) => {
+    const copy = cloneBare(material), { pieces, glows } = material.userData as { pieces?: unknown; glows?: Glow[] };
+    // A joined material's glow is in what its shader reads, which the copy shares; any other's is its own colour.
+    copy.userData = { ...material.userData, ...(glows && !pieces ? { glows: glows.map((g) => ({ ...g, colour: copy.emissive })) } : {}) };
+    return patch(copy, shown);
+  });
 }
 
 // An instance's bodies share their materials with every other of the model until one fades.
 export class BodyFade {
   private readonly shown = { value: 1 };
   private readonly own: THREE.Material[] = [];
+  private split = false;
 
   constructor(private readonly object: THREE.Object3D) {}
 
   set(shown: number): void {
     this.shown.value = shown;
-    if (shown >= 1 || this.own.length) return;
+    if (shown >= 1 || this.split) return;
+    this.split = true;
     const made = new Map<THREE.Material, THREE.Material>();
     this.object.traverse((o) => {
       const mesh = o as THREE.Mesh, shared = mesh.material as THREE.Material, copy = shared && fadable.get(shared);

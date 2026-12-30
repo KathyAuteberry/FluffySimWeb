@@ -311,11 +311,10 @@ async function start(watch = false, same = false): Promise<void> {
   }
   if (skipPreparing) { skipPreparing(); return; }
   const room = sim.mpState();
-  // A guest is only told that the host starts: preparing would put up the arena of their own menu's fight.
-  if (!room.inSession || room.isHost) {
-    if (!await getFiles(scenarioSelect.value)) return;
-    await prepare();
-  }
+  // Restarting would clear the guest's own view of the fight that goes on.
+  if (room.inSession && !room.isHost) { hud.addLog(() => simText('Only the host starts the fight.'), true); return; }
+  if (!await getFiles(scenarioSelect.value)) return;
+  await prepare();
   tell(READY);
   hud.clearLog();
   client.reset();
@@ -599,7 +598,10 @@ const lobby = new Lobby(new URLSearchParams(location.search), {
   standUp: () => { sim?.mpRelease(); renderMp(); },
 });
 // A closed or reloaded page would keep its seat: the server tells the host only of those who say they leave.
-window.addEventListener('pagehide', () => sim?.mpLeave());
+let leftOnHide = false;
+window.addEventListener('pagehide', () => { leftOnHide = !!sim?.mpState().inSession; sim?.mpLeave(); });
+// Going back to the page can bring it back as it was, but out of its room.
+window.addEventListener('pageshow', (e) => { if (e.persisted && leftOnHide) location.reload(); });
 function mpClaim(): void { mpAsked = performance.now(); sim?.mpClaim(Number(roleSelect.value), Number(jobSelect.value)); }
 // Another job in the same seat.
 jobSelect.addEventListener('change', () => { if (sim?.mpState().myRole) mpClaim(); });
@@ -614,6 +616,12 @@ function loadPick(id: string): void {
   if (!last?.territory) arenaHeld = { from: last?.scenario };
   void (last?.territory ? Promise.resolve() : view.openArena(id)).then(() => view.prepared()).then(() => {
     if (mpLoading && mpLoading !== mine) return;
+    mpLoading = null;
+    if (telling === LOADING && !skipPreparing) tell(READY);
+    renderMp();
+  }).catch((e) => {
+    console.warn('preparing the host\'s fight', e);
+    if (mpLoading !== mine) return;
     mpLoading = null;
     if (telling === LOADING && !skipPreparing) tell(READY);
     renderMp();
