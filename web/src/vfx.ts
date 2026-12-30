@@ -775,7 +775,9 @@ function discGeometry(d: DiscDef): THREE.BufferGeometry {
   const inner = Math.max(0, d.radius - d.width), outer = d.radius + d.width;
   const pos: number[] = [], uv: number[] = [], color: number[] = [], index: number[] = [];
   for (let s = 0; s <= segments; s++) {
-    const a = (s / segments) * d.angle - d.angle / 2;
+    // From its X axis on: so read, the sectors of 20 files lie straight ahead of their caster or straight behind it.
+    // Centred ahead instead, half of the Oracle's Twin Stillness lit a quarter turn away from the cleave.
+    const a = Math.PI / 2 + (s / segments) * d.angle;
     for (const [r, c, v] of [[inner, d.inner, 0], [outer, d.outer, 1]] as [number, number[], number][]) {
       pos.push(Math.sin(a) * r, d.rise[v], Math.cos(a) * r);
       uv.push(v, s / segments);
