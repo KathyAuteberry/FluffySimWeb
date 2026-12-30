@@ -290,6 +290,16 @@ combine flags `TCCT`/`TCAT`, `Data`) reads `web/public/assets/vfx/**/<name>.json
 - An emitter item that overrides a particle's life (`bOvr`, `OvrV`) stretches its curves with it. Of the closing curves in
   the files 3,137 end on the particle's own life and 36 on the override, and the Graven Image cannon beams last as in the game.
 - A quad's scale is along the particle's axes, so one lying flat (`RBDT` 1) is X wide and Z deep.
+- An item's delay (`GenD`) stands between the ones of a lot, the first included: k-th at k x `GenD`. Child emitters wait for it too:
+  the black balls of Kefka's Limit Cut charges come one after another along his way.
+- A binder's position curve (`PrpS`/`PrpG`) runs in its owner's directions. In the world's, Kefka's flames ran south whichever way he charged.
+- A decal (`PrVT` 10 and its ring) colours the arena within its box, so nothing shows past the arena's rim. The page draws it as a flat
+  quad and leaves out pixels whose arena surface lies outside the box, read from the arena's depth. `apricot_decal.shpk`: the box is half
+  the scale each way, it fades over the last fifth of its half height, and U and V run from its +X, +Z corner.
+- `CCOT` is the order a position joins scale and turn: with 0, 4 and 5 it is in metres, with 1, 2 and 3 in the particle's own scale
+  (of decals shifted by half their length, all 51 written 0.5 have 1 to 3, and 100 of 108 written in metres have 0).
+- An upright billboard (`RBDT` 4, 8) drops its emitter's and owner's turn about Y before it faces the camera; their tilt stays. With the turn
+  kept, the tank buster's arrow stood edge-on over a player looking sideways.
 - `ModelSkin` and `Dissolve` particles recolour a character or the floor; the page leaves them out.
 - Creation counts (`CrTm` 1, `CrCn`): an emitter left at the default interval of 30 creates the whole number at once, on a
   model one for each next point (529 items ask for exactly as many as the model has points). With an interval of its own,
