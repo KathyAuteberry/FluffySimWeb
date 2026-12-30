@@ -1023,6 +1023,8 @@ export class Effect {
     }
   }
 
+  // Among effects of one shared group on one spot: which, and its place in the drawing order.
+  stack: { on: string; turn: number } | null = null;
   heard: ((path: string, from: THREE.Vector3) => void) | null = null;
   private sound(def: EmitterDef): void { if (def.sound) this.heard?.(def.sound, this.anchor.position(new THREE.Vector3())); }
 
@@ -1968,10 +1970,12 @@ export class VfxSystem {
     for (const e of this.live) e.see(camera.matrixWorldInverse, drawn);
     // Effect by effect, the one with the nearest particle last: priorities hold within an effect only.
     // Across effects, the Maelstrom's ring would cover the black ball that swallows the Oracle.
-    const nearest = new Map<Effect, number>();
-    for (const d of drawn) nearest.set(d.effect, Math.min(nearest.get(d.effect) ?? Infinity, d.depth));
+    // A shared group's effects on one spot count as one, in the group's order: by nearness, a tower's plain ring
+    // covered the one that lights up over it. UNVERIFIED: that the game goes by the group's order.
+    const nearest = new Map<Effect | string, number>(), whole = (e: Effect) => e.stack?.on ?? e;
+    for (const d of drawn) nearest.set(whole(d.effect), Math.min(nearest.get(whole(d.effect)) ?? Infinity, d.depth));
     const rank = new Map([...nearest].sort((a, b) => b[1] - a[1]).map(([e], i) => [e, i]));
-    drawn.sort((a, b) => rank.get(a.effect)! - rank.get(b.effect)! || farFirst(a, b));
+    drawn.sort((a, b) => rank.get(whole(a.effect))! - rank.get(whole(b.effect))! || (a.effect.stack?.turn ?? 0) - (b.effect.stack?.turn ?? 0) || farFirst(a, b));
     const groups: { first: number; members: Drawn[] }[] = [], open = new Map<ParticleDef, number>();
     drawn.forEach((d, i) => {
       const pt = d.particle;
