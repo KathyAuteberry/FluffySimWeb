@@ -18,6 +18,7 @@ static class Materials
         [0x3F8AC211] = "multiDiffuse", // g_MultiDiffuseColor
         [0xAA676D0F] = "multiEmissive", // g_MultiEmissiveColor
         [0xA5D02C52] = "uvScale", // g_ColorUVScale: the first layer's, then the second's
+        [0xBB99CF76] = "uvBase", // g_NormalUVScale
         [0x9A696A17] = "scroll", // bguvscroll.shpk: UNVERIFIED, read as each layer's scroll in texture widths a second
         [0xB5545FBB] = "normalScale", // g_NormalScale
         [0xEEF5665F] = "mirror", // crystal.shpk: how much of its colour is its surroundings
@@ -54,7 +55,7 @@ static class Materials
         byte[]? mask = null;
         if (mtrl.Shader == "lightshaft.shpk" && mtrl.Textures.Length > 1 && Texture(game, mtrl.Textures[1], maxTexture) is { } m)
             mask = Png.FromBgra(m.Bgra, m.W, m.H);
-        var constants = Constants(game, materialPath);
+        var constants = Constants(game, materialPath, mtrl.Shader);
         // A background material glows by its emissive colour where its mask texture's alpha says:
         // an hourglass's frame lights along its streaks and edges. Written grey, alpha in every channel.
         // UNVERIFIED: the alpha read as the emissive mask. Floors whose alpha covers most of them
@@ -116,7 +117,7 @@ static class Materials
         return sum / 255f / (bgra.Length / 4);
     }
 
-    private static Dictionary<string, float[]>? Constants(GameData game, string materialPath)
+    private static Dictionary<string, float[]>? Constants(GameData game, string materialPath, string shader)
     {
         try
         {
@@ -126,9 +127,13 @@ static class Materials
             foreach (var c in m.Constants)
                 if (Named.TryGetValue(c.ConstantId, out var name) && c.ValueOffset / 4 + c.ValueSize / 4 <= m.ShaderValues.Length)
                     found[name] = m.ShaderValues.Skip(c.ValueOffset / 4).Take(c.ValueSize / 4).ToArray();
+            // bg.shpk: the vertices' colours, less a half, are added to the picture.
+            if (m.ShaderKeys.Any(k => k.Category == 0x4F4F0636 && k.Value == 0xBD94649A)) found["painted"] = [1];
             // GetValues = GetMultiValues: two layers, each with its own texture layout and colour.
             if (m.ShaderKeys.Any(k => k.Category == 0xB616DC5A && k.Value == 0x1DF2985C)) found["layers"] = [2];
             else { found.Remove("multiDiffuse"); found.Remove("multiEmissive"); }
+            // bg.shpk lays its colour pictures by the normal maps' scale times their own.
+            if (found.Remove("uvBase", out var under) && shader == "bg.shpk") found["uvScale"] = [.. found.GetValueOrDefault("uvScale", [1, 1, 1, 1]).Zip(under, (x, y) => x * y)];
             if (found.TryGetValue("uvScale", out var scale) && scale.All(v => v == 1)) found.Remove("uvScale");
             return found.Count > 0 ? found : null;
         }

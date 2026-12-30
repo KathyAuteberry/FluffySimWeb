@@ -88,7 +88,7 @@ sealed class Glb
     }
 
     public sealed record Primitive(Vector3[] Positions, Vector3[] Normals, Vector2[] Uvs, Vector4[]? Colors, uint[] Indices, int Material,
-        ushort[]? Joints = null, float[]? Weights = null, Vector2[]? Uvs2 = null, float[]? Blend = null);
+        ushort[]? Joints = null, float[]? Weights = null, Vector2[]? Uvs2 = null, float[]? Blend = null, byte[]? Paint = null);
 
     public int Mesh(string name, IReadOnlyList<Primitive> primitives)
     {
@@ -104,6 +104,7 @@ sealed class Glb
                 ["TEXCOORD_0"] = Accessor(View(Bytes(p.Uvs), 34962), 5126, p.Uvs.Length, "VEC2"),
             };
             if (p.Colors is { } colors) attributes["COLOR_0"] = Accessor(View(Bytes(colors), 34962), 5126, colors.Length, "VEC4");
+            if (p.Paint is { } paint) attributes["_PAINT"] = Accessor(View(paint, 34962), 5121, paint.Length / 4, "VEC4", normalized: true);
             if (p.Uvs2 is { } uvs2 && p.Blend is { } blend)
             {
                 attributes["TEXCOORD_1"] = Accessor(View(Bytes(uvs2), 34962), 5126, uvs2.Length, "VEC2");
