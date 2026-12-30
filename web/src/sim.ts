@@ -87,6 +87,8 @@ export abstract class Sim {
   setPlayable(ids: string[] | null): Soon<void> { return this.call('MpPlayable', ids); }
   mpHost(relayUrl: string, name: string): Soon<string> { return this.call('MpHost', relayUrl, name); }
   mpJoin(relayUrl: string, code: string, name: string): Soon<string> { return this.call('MpJoin', relayUrl, code, name); }
+  // The host's pick, for the guests to see.
+  mpChoose(scenarioId: string): void { void this.call('MpChoose', scenarioId); }
   mpLeave(): void { void this.call('MpLeave'); }
   mpRelease(): void { void this.call('MpRelease'); }
   mpClaim(role: number, job: number): void { void this.call('MpClaim', role, job); }

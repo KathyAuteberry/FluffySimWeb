@@ -530,6 +530,7 @@ function renderMp(): void {
   if (refused && s.started) leftUnoffered(s.scenario);
   lobby.render(s, fight?.seats, mpLeft || (s.missing ? hostPickMissing(s.missing) : refused ? hostPickNotOffered(s.scenario!, false) : s.unplayable?.[scenarioSelect.value] ?? ''));
   markUnplayable(s.unplayable);
+  if (s.inSession && s.isHost && !s.started && !s.checking && scenarioSelect.value && s.scenario !== scenarioSelect.value) sim.mpChoose(scenarioSelect.value);
   // The host doesn't wait for a guest's arena and pictures, so they load as soon as the fight is picked. In a
   // duty already, the guest keeps its arena until the next one starts.
   if (s.inSession && !s.isHost && fight && fight.id !== warmedPick && has(fight.id)) {

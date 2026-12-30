@@ -16,6 +16,7 @@ export interface HostExports {
   Frame(dt: number, moveX: number, moveZ: number, facing: number): string;
   MpPlayable(ids: string[] | null): void;
   MpHost(relayUrl: string, name: string): string;
+  MpChoose(scenarioId: string): void;
   MpRelease(): void;
   MpJoin(relayUrl: string, code: string, name: string): string;
   MpLeave(): void;
