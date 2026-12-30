@@ -1475,7 +1475,10 @@ export class Effect {
       const uv = mesh.geometry.getAttribute('uv') as THREE.BufferAttribute, reach = dir.length() / Math.max(1e-3, d.length?.value(f) ?? TETHER_LENGTH);
       if (Math.abs(uv.getY(uv.count - 1) - reach) > 1e-4) { for (let i = 0; i < uv.count; i++) uv.setY(i, Math.floor(i / 3) / (STRIP_ROWS - 1) * reach); uv.needsUpdate = true; }
     }
-    mesh.geometry.computeBoundingSphere();
+    // Ribbons between the same two points must be equally far away: measured from their vertices, rounding put another
+    // one on top every few frames, and a tether's pulse went on and off.
+    if (path) mesh.geometry.computeBoundingSphere();
+    else { const s = mesh.geometry.boundingSphere ??= new THREE.Sphere(); s.center.addVectors(start, goal).multiplyScalar(0.5); s.radius = start.distanceTo(goal) / 2 + width * Math.max(...shares); }
     mesh.position.set(0, 0, 0); mesh.quaternion.identity(); mesh.scale.set(1, 1, 1);
   }
 }
