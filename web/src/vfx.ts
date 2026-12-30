@@ -647,6 +647,11 @@ export interface TimelineFx { time: number; duration: number; path: string; orig
 export interface Part { time: number; frames: number; number: number; shown: boolean }
 export interface Fade { time: number; frames: number; from: number; to: number }
 function timelinePath(key: string, skeleton: string | null): string { return `chara/action/${key.replace('[SKL_ID]', skeleton ?? '')}.tmb`; }
+// Where a list by timeline keeps what an actor plays: the timeline's own, and what its skeleton's motion adds to one all share.
+function timelinePlaces(key: string, skeleton: string | null): string[] {
+  const path = timelinePath(key, skeleton);
+  return skeleton && !key.includes('[SKL_ID]') ? [path, `${path}@${skeleton}`] : [path];
+}
 const ONE_SHOT_LIMIT = 20;
 const OMEN_FADE = 7; // Frames, as the exaline's strips leave in the recording.
 
@@ -1854,16 +1859,16 @@ export class VfxSystem {
   modelState(row: number): number { return this.played.states?.[row] ?? 0; }
   playedKey(id: number): string | undefined { return this.played.played[id]; }
   parts(key: string | undefined, skeleton: string | null): Part[] { return (key && this.played.parts?.[timelinePath(key, skeleton)]) || []; }
-  fades(key: string, skeleton: string | null): Fade[] { return this.played.fades[timelinePath(key, skeleton)] ?? []; }
+  fades(key: string, skeleton: string | null): Fade[] { return timelinePlaces(key, skeleton).flatMap((at) => this.played.fades[at] ?? []); }
 
   timeline(key: string | undefined, skeleton: string | null): TimelineFx[] {
     if (!key) return [];
     if (key.includes('[SKL_ID]') && !skeleton) return [];
-    return this.timelines[timelinePath(key, skeleton)] ?? [];
+    return timelinePlaces(key, skeleton).flatMap((at) => this.timelines[at] ?? []);
   }
 
   timelineSounds(key: string | undefined, skeleton: string | null): { time: number; path: string }[] {
-    return key && (skeleton || !key.includes('[SKL_ID]')) ? this.sounds[timelinePath(key, skeleton)] ?? [] : [];
+    return key && (skeleton || !key.includes('[SKL_ID]')) ? timelinePlaces(key, skeleton).flatMap((at) => this.sounds[at] ?? []) : [];
   }
 
   // An effect that ends by itself: when every part has run out, or after `hold` seconds for one

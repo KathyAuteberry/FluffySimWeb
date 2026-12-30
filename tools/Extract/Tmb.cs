@@ -24,20 +24,45 @@ static class Tmb
 
     // A PAP's animations each carry their own timeline (a TMLB after the Havok data), in the
     // order of the PAP's animation list.
-    public static List<List<Fx>> FromPap(byte[] pap)
+    public static List<List<Fx>> FromPap(byte[] pap) => [.. Timelines(pap).Select(at => Read(pap, at))];
+
+    private static IEnumerable<int> Timelines(byte[] pap)
     {
         var count = BinaryPrimitives.ReadUInt16LittleEndian(pap.AsSpan(0x08));
-        var list = new List<List<Fx>>();
         var at = BinaryPrimitives.ReadInt32LittleEndian(pap.AsSpan(0x16));
-        while (list.Count < count && at + 8 <= pap.Length)
+        for (var i = 0; i < count && at + 8 <= pap.Length; i++)
         {
-            at = pap.AsSpan(at).IndexOf("TMLB"u8) is var k and >= 0 ? at + k : -1;
-            if (at < 0) break;
-            list.Add(Read(pap, at));
+            if (pap.AsSpan(at).IndexOf("TMLB"u8) is not (var k and >= 0)) yield break;
+            at += k;
+            yield return at;
             at += Math.Max(8, BinaryPrimitives.ReadInt32LittleEndian(pap.AsSpan(at + 4)));
         }
-        return list;
     }
+
+    // What the motion a timeline plays carries on one skeleton. The shared timeline names only the motion
+    // (C010); the puff a boss warps in and its fade are in that motion's own timeline.
+    private sealed record Motion(List<Fx> Effects, List<Sound> Sounds, List<Fade> Fades);
+
+    private static Motion? MotionOf(GameData game, string key, string skeleton)
+    {
+        if (game.GetFile(TmbPath(key, skeleton)) is not { } tmb || Clip(tmb.Data) is not { } clip) return null;
+        var dir = $"chara/{(skeleton[0] == 'm' ? "monster" : "demihuman")}/{skeleton}/animation/a0001/bt_common";
+        byte[] pap;
+        int which;
+        if (game.GetFile($"{dir}/{key.Replace("[SKL_ID]", skeleton)}.pap") is { Data.Length: > 32 } own) (pap, which) = (own.Data, 0);
+        else if (game.GetFile($"{dir}/resident/monster.pap") is { Data.Length: > 32 } resident) (pap, which) = (resident.Data, Pap.Animations(resident.Data).FindIndex(a => a.Name == clip));
+        else return null;
+        var starts = Timelines(pap).ToList();
+        if (which < 0 || which >= starts.Count) return null;
+        var (at, begins) = (starts[which], ClipStart(tmb.Data));
+        return new([.. Read(pap, at).Select(f => f with { Time = f.Time + begins })], [.. SoundsOf(pap, at).Select(s => s with { Time = s.Time + begins })],
+            [.. Fades(pap, at).Select(f => f with { Time = f.Time + begins })]);
+    }
+
+    private static int ClipStart(byte[] d) => d.AsSpan().IndexOf("C010"u8) is var at and >= 0 ? BinaryPrimitives.ReadInt16LittleEndian(d.AsSpan(at + 10)) : 0;
+
+    // Where a shared timeline's entries for one skeleton are kept: "….tmb@m0462". One of the skeleton's own has its own file.
+    private static string Place(string key, string skeleton) => TmbPath(key, skeleton) + (key.Contains("[SKL_ID]") ? "" : "@" + skeleton);
 
     private static List<Fx> Read(byte[] d, int start)
     {
@@ -98,11 +123,11 @@ static class Tmb
     }
 
     // The actor's own: a timeline may move others too, whose tracks follow and begin at their own start.
-    private static List<Fade> Fades(byte[] d)
+    private static List<Fade> Fades(byte[] d, int start = 0)
     {
         var list = new List<Fade>();
-        var end = Math.Min(d.Length, BinaryPrimitives.ReadInt32LittleEndian(d.AsSpan(4)));
-        for (var at = 12; at + 8 <= end;)
+        var end = Math.Min(d.Length, start + BinaryPrimitives.ReadInt32LittleEndian(d.AsSpan(start + 4)));
+        for (var at = start + 12; at + 8 <= end;)
         {
             var size = BinaryPrimitives.ReadInt32LittleEndian(d.AsSpan(at + 4));
             if (size <= 0) break;
@@ -129,7 +154,7 @@ static class Tmb
         return Enumerable.Range(0, 3).Select(i => MathF.Round(BinaryPrimitives.ReadSingleLittleEndian(d.AsSpan(item + 8 + off + i * 4)), 4)).ToArray();
     }
 
-    public static IEnumerable<string> Run(GameData game, Options opts, IEnumerable<uint> actions, IEnumerable<uint> timelines, IEnumerable<string> skeletons)
+    public static IEnumerable<string> Run(GameData game, Options opts, IEnumerable<uint> actions, IEnumerable<uint> timelines, IReadOnlyCollection<string> skeletons)
     {
         var sheet = game.GetExcelSheet<Lumina.Excel.Sheets.Action>()!;
         var table = new SortedDictionary<string, ActionFx>();
@@ -170,6 +195,15 @@ static class Tmb
                 if (game.GetFile(path) is { } f)
                     try { if (Parts(f.Data) is { Count: > 0 } switched) parts[path] = switched; if (Read(f.Data) is { Count: > 0 } list) files[path] = list; if (SoundsOf(f.Data) is { Count: > 0 } heard) sounds[path] = heard; }
                     catch (Exception e) { Console.Error.WriteLine($"  tmb {path}: {e.Message}"); }
+        foreach (var key in table.Values.Select(v => v.Release).OfType<string>().Concat(played.Values).Distinct())
+            foreach (var skeleton in skeletons)
+            {
+                if (MotionOf(game, key, skeleton) is not { } motion) continue;
+                var place = Place(key, skeleton);
+                if (motion.Effects.Count > 0) files[place] = [.. files.GetValueOrDefault(place) ?? [], .. motion.Effects];
+                if (motion.Sounds.Count > 0) sounds[place] = [.. sounds.GetValueOrDefault(place) ?? [], .. motion.Sounds];
+                if (motion.Fades.Count > 0) fades.TryAdd(place, motion.Fades);
+            }
         var dir = Path.Combine(opts.Out, "vfx");
         Directory.CreateDirectory(dir);
         var json = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull };
@@ -185,19 +219,26 @@ static class Tmb
     public static IEnumerable<string> Starts(GameData game, IEnumerable<uint> actions, IEnumerable<uint> timelines, IReadOnlyCollection<string> skeletons)
     {
         var keys = new SortedSet<string>();
-        void Add(string? key) { if (Blank(key) is { } k) keys.Add(k); }
+        var motions = new SortedSet<string>();
+        void Add(string? key, bool moves = false) { if (Blank(key) is not { } k) return; keys.Add(k); if (moves) motions.Add(k); }
         foreach (var id in actions)
         {
             if (game.GetExcelSheet<Lumina.Excel.Sheets.Action>()!.GetRowOrDefault(id) is not { } a) continue;
             if (Blank(a.VFX.ValueNullable?.VFX.ValueNullable?.Location.ToString()) is { } own) yield return Vfx.CommonPath(own);
             Add(a.AnimationStart.ValueNullable?.Name.ValueNullable?.Key.ToString());
-            Add(a.AnimationEnd.ValueNullable?.Key.ToString());
+            Add(a.AnimationEnd.ValueNullable?.Key.ToString(), moves: true);
             Add(a.ActionTimelineHit.ValueNullable?.Key.ToString());
         }
-        foreach (var id in timelines) Add(game.GetExcelSheet<Lumina.Excel.Sheets.ActionTimeline>()!.GetRowOrDefault(id)?.Key.ToString());
+        foreach (var id in timelines) Add(game.GetExcelSheet<Lumina.Excel.Sheets.ActionTimeline>()!.GetRowOrDefault(id)?.Key.ToString(), moves: true);
         foreach (var path in keys.SelectMany(key => key.Contains("[SKL_ID]") ? skeletons.Select(s => TmbPath(key, s)) : [TmbPath(key, "")]))
         {
             if (!started.TryGetValue(path, out var found)) started[path] = found = game.GetFile(path) is { } f ? [.. Read(f.Data).Select(x => x.Path).Concat(SoundsOf(f.Data).Select(x => x.Path))] : [];
+            foreach (var p in found) yield return p;
+        }
+        foreach (var (key, skeleton) in motions.SelectMany(k => skeletons.Select(s => (k, s))))
+        {
+            var at = "motion " + Place(key, skeleton);
+            if (!started.TryGetValue(at, out var found)) started[at] = found = MotionOf(game, key, skeleton) is { } m ? [.. m.Effects.Select(x => x.Path).Concat(m.Sounds.Select(x => x.Path))] : [];
             foreach (var p in found) yield return p;
         }
     }

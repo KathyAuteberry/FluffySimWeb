@@ -42,7 +42,7 @@ static class Items
                 Vfx.WriteIndex(game, opts, recipe.Absent);
                 EObjs.Run(game, opts, recipe.EObjs);
                 StatusLoops.Run(game, opts);
-                Tmb.Run(game, opts, recipe.Actions, recipe.Timelines, recipe.Bnpcs.Keys.Select(b => Bnpc.SkeletonOf(game, b)).OfType<string>().Distinct());
+                Tmb.Run(game, opts, recipe.Actions, recipe.Timelines, recipe.Bnpcs.Keys.Select(b => Bnpc.SkeletonOf(game, b)).OfType<string>().ToHashSet());
                 uses.Clear();
                 break;
             case "territory": Arena.Run(game, opts.With(name, [.. recipe.Arenas[uint.Parse(name)].Select(c => new Vector2(c[0], c[1]))], Recipe.ArenaRadius)).ToList().ForEach(Uses); break;
