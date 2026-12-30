@@ -6,6 +6,7 @@ import { language, languageMenu, live, onLanguage, t, translatePage } from './i1
 import { Library, type Trouble } from './library';
 import { Getter, fightMenus, openLibrary } from './library-ui';
 import { namedNotOffered, onMenu } from './offer';
+import { fightNamed } from './links';
 import { loadNames } from './names';
 import { params } from './resume';
 
@@ -40,6 +41,8 @@ function show(why: () => string): void {
 
 // Until the chosen fight, and with it what all fights share, is here.
 function first(lib: Library): Promise<void> {
+  const meant = fightNamed(params, lib.needs.scenarios.filter((s) => onMenu(s, true, null)));
+  if (meant) params.set('scenario', meant);
   const named = params.get('scenario'), missing = !!named && !lib.needs.scenarios.some((s) => s.id === named && onMenu(s, true, null));
   const why = !lib.kept.size ? 'No game files have been read in this browser yet.'
     : ![...lib.kept.values()].some((k) => k.code !== lib.needs.code) ? 'The last extraction in this browser didn’t finish. It goes on where it stopped.'

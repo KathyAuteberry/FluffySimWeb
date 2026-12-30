@@ -4,6 +4,7 @@ import { PacketClient } from './client';
 import { omenPath } from './effects';
 import { startRuntime, type HostExports, type SimReply, type SimRequest } from './sim-host';
 import type { Button } from './hotbar';
+import type { Form } from './settings';
 import type { CatalogEntry, Snapshot } from './types';
 import type { Sent } from './walk';
 
@@ -84,6 +85,10 @@ export abstract class Sim {
   // For the runs started from now on.
   setLearn(learn: boolean, pause: boolean, slow: boolean): void { void this.call('SetLearn', learn, pause, slow); }
   setTankMitigation(required: boolean): void { void this.call('SetTankMitigation', required); }
+  async settings(id: string, role: number): Promise<Form> { return JSON.parse(await this.call('Settings', id, role)); }
+  async changeSetting(id: string, role: number, key: string, value: string): Promise<Form> { return JSON.parse(await this.call('SettingsChange', id, role, key, value)); }
+  async applySettings(id: string, role: number, set: Record<string, string>): Promise<Form> { return JSON.parse(await this.call('SettingsApply', id, role, JSON.stringify(set))); }
+  setOptions(hardBots: boolean, showParty: boolean, godMode: boolean, alone: boolean, waymarks: number): void { void this.call('SetOptions', hardBots, showParty, godMode, alone, waymarks); }
   // The fights this page offers, null for all. Before hosting or joining.
   setPlayable(ids: string[] | null): Soon<void> { return this.call('MpPlayable', ids); }
   mpHost(relayUrl: string, name: string): Soon<string> { return this.call('MpHost', relayUrl, name); }

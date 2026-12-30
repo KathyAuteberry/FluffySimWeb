@@ -13,6 +13,10 @@ export interface HostExports {
   Hotbar(scenarioId: string, job: number): string;
   SetLearn(learn: boolean, pauseOnNewDebuffs: boolean, slowMotion: boolean): void;
   SetTankMitigation(required: boolean): void;
+  SetOptions(hardBots: boolean, showParty: boolean, godMode: boolean, alone: boolean, waymarks: number): void;
+  Settings(scenarioId: string, role: number): string;
+  SettingsChange(scenarioId: string, role: number, key: string, value: string): string;
+  SettingsApply(scenarioId: string, role: number, values: string): string;
   Frame(dt: number, moveX: number, moveZ: number, facing: number): string;
   MpPlayable(ids: string[] | null): void;
   MpHost(relayUrl: string, name: string): string;

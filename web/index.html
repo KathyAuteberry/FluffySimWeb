@@ -65,7 +65,17 @@
       <label class="check"><input id="learn-slow" type="checkbox" /> Slow motion when it’s time to move</label></div>
     <label>Strategy <select id="strat"></select></label>
     <label>Your seat <select id="role"></select> as <select id="job"></select></label>
-    <label>Seed <input id="seed" type="number" value="1" /> <button id="reroll" title="New seed">🎲</button></label>
+    <div class="bots"><span id="bots-name">Bots</span><span class="segments" role="radiogroup" aria-labelledby="bots-name"><label title="The bots go to their spots early"><input id="bots-easy" type="radio" name="bots" /><span>Easy</span></label><label title="The bots react slower and go later, but still in time"><input id="bots-hard" type="radio" name="bots" /><span>Hard</span></label></span></div>
+    <label class="seed-row" title="The seed decides who gets what. Left empty, every start rolls a new one">Seed <input id="seed" type="number" placeholder="random every time" /> <button id="reroll" type="button" hidden></button></label>
+    <details id="fight-settings" class="foldable" hidden><summary>Scenario settings <small id="settings-state"></small></summary>
+      <div><div id="settings-form"></div><button id="settings-reset" type="button" class="quiet">Reset to defaults</button></div></details>
+    <p id="settings-conflicts" role="alert"></p>
+    <details id="more-options" class="foldable"><summary>More options</summary><div>
+      <label>Waymarks <select id="waymarks"></select></label>
+      <label class="check" title="Without it you lose the bots’ body language; tethers and effects stay"><input id="show-party" type="checkbox" /> Show the bots</label>
+      <label class="check" title="A mistake is still counted, but nobody goes down"><input id="god-mode" type="checkbox" /> God Mode: nobody goes down</label>
+      <label class="check" title="Turns itself off after a run with a mistake"><input id="start-again" type="checkbox" /> Start again after a clean run</label>
+      <label class="check" title="You alone in the arena, with no strategy played around you"><input id="play-alone" type="checkbox" /> Without a party</label></div></details>
     <label>Movement <select id="movement"><option value="legacy">Legacy (camera-based)</option><option value="standard">Standard (character-based)</option></select></label>
     <label>Music <input id="volume" type="range" min="0" max="1" step="0.05" /></label>
     <label>Sounds <input id="sound-volume" type="range" min="0" max="1" step="0.05" /></label>
@@ -74,6 +84,9 @@
     <div class="buttons"><button id="start">Start</button><button id="pause">Pause</button><button id="stop">Stop</button></div>
     <p class="hint">Legacy: you run relative to the camera · Standard: forward and back, turn, strafe; hold the right button to face where you look, and the turn keys strafe · every key is under ⌨ Keys · drag to look · both buttons run · wheel zoom · click someone, or a name in the party list, to target · Esc drops the target, then opens the menu · F3 frame rate</p>
     <p id="load-status">Loading…</p>
+    <p id="link-note" role="status"></p>
+    <div class="link-row"><button id="copy-link" type="button" class="quiet" title="It opens this page with the same mechanic, strategy, changed settings and seed, if you typed one">Copy link to this selection</button><label class="check"><input id="link-seat" type="checkbox" /> with my seat</label></div>
+    <input id="link-text" hidden readonly aria-label="Link to this selection" />
     <details id="mp-box">
       <summary>Play together</summary>
       <div id="mp-connect">

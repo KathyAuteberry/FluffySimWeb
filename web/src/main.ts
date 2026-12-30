@@ -11,6 +11,9 @@ import { SceneView } from './scene';
 import { Controls, type MovementType } from './input';
 import { Walk } from './walk';
 import { esc } from './escape';
+import { fightNamed, linkTo, readLink, writeSet } from './links';
+import { Seeds } from './seed';
+import { Settings } from './settings';
 import { Hud } from './hud';
 import { Hotbar, type Button } from './hotbar';
 import { KeyBinder } from './keybind';
@@ -75,7 +78,7 @@ async function getFiles(id: string): Promise<boolean> {
   asking = true;
   const before = has(id), answer = await getFight(library, id);
   asking = false;
-  if (answer === 'reload') resumeWith({ scenario: id, strat: stratSelect.value, seed: seedInput.value, role: roleSelect.value, job: jobSelect.value, autostart: '', ...(autopilot.checked ? { autopilot: '' } : {}) });
+  if (answer === 'reload') resumeWith({ scenario: id, strat: stratSelect.value, seed: seedInput.value, set: writeSet(settings.changed), role: roleSelect.value, job: jobSelect.value, autostart: '', ...(autopilot.checked ? { autopilot: '' } : {}) });
   if (answer !== 'ready') return false;
   if (!before) await filesCame();
   return true;
@@ -108,8 +111,10 @@ async function boot(): Promise<void> {
     $('files').hidden = !library;
     const [loaded] = await Promise.all([Sim.load((text) => tell(() => text)), loadGameData(), models.load(), music.load(), sounds.load()]);
     // The older scenarios FluffySim remade stay out of the menu.
+    const all = await loaded.catalog(), meant = fightNamed(params, all);
+    if (meant) params.set('scenario', meant);
     const wanted = params.get('scenario');
-    catalog = (await loaded.catalog()).filter((c) => onMenu(c, OWN_FILES_ONLY, wanted));
+    catalog = all.filter((c) => onMenu(c, OWN_FILES_ONLY, wanted));
     await loaded.setPlayable(OWN_FILES_ONLY ? catalog.map((c) => c.id) : null);
     const notThere = wanted && !catalog.some((c) => c.id === wanted) ? () => namedNotOffered(wanted) : null;
     await rehearse(loaded);
@@ -142,12 +147,15 @@ function fillMenus(): void {
   fillScenarios();
   if (preferred) scenarioSelect.value = preferred.id;
   roleSelect.innerHTML = ROLES.map((r, i) => `<option value="${i}">${ROLE_SHORT[r]}</option>`).join('');
-  roleSelect.value = params.get('role') ?? '4';
+  const named = catalog.find((c) => c.id === params.get('scenario')), link = readLink(params, named, Object.values(ROLE_SHORT));
+  roleSelect.value = String(link.role ?? 4);
   fillJobs(params.get('job'));
-  if (params.get('seed')) seedInput.value = params.get('seed')!;
+  seedInput.value = link.seed ?? '';
+  showSeed();
   autopilot.checked = params.has('autopilot');
-  fillStrats();
-  if (params.get('strat')) stratSelect.value = params.get('strat')!;
+  if (named && link.set) settings.fromLink(named.id, link.set);
+  fillStrats(link.strat);
+  $('link-note').textContent = link.notes.join(' ');
 }
 
 // The chosen instance's mechanics, grouped by phase.
@@ -226,11 +234,12 @@ for (const e of [learnOn, playOn, learnPause, learnSlow]) e.addEventListener('ch
   showLearning();
 });
 
-function fillStrats(): void {
+function fillStrats(wanted?: number): void {
   showLearning();
   void fillHotbar();
   const entry = catalog.find((c) => c.id === scenarioSelect.value);
   stratSelect.innerHTML = (entry?.strats ?? []).map((s, i) => `<option value="${i}">${s}</option>`).join('');
+  settings.show(wanted);
   // What isn't there yet must not be asked for: the page would remember it as missing.
   if (entry && has(entry.id)) view.warm(entry.id);
 }
@@ -278,7 +287,8 @@ async function prepare(): Promise<void> {
   }
 }
 
-async function start(watch = false): Promise<void> {
+// `same`: the last run's seed once more.
+async function start(watch = false, same = false): Promise<void> {
   if (!sim) {
     if (early) { hurry = true; skip(); }
     early = true;
@@ -296,7 +306,8 @@ async function start(watch = false): Promise<void> {
   client.reset();
   learn.watching = watch;
   setLearning();
-  const error = pageWords(await sim.start(scenarioSelect.value, Number(stratSelect.value || 0), Number(seedInput.value) | 0, Number(roleSelect.value), Number(jobSelect.value), botPlays()));
+  const seed = seeds.next(seedInput.value, same);
+  const error = pageWords(await sim.start(scenarioSelect.value, Number(stratSelect.value || 0), seed, Number(roleSelect.value), Number(jobSelect.value), botPlays()));
   if (error) {
     hud.addLog(() => t('Start failed: {why}', { why: simText(error) }), true);
     tell(refusal = () => simText(error));
@@ -304,6 +315,8 @@ async function start(watch = false): Promise<void> {
     menu.classList.remove('hidden');
     return;
   }
+  seeds.last = seed;
+  showSeed();
   mpStarting = sim.mpState().inSession;
   paused = false;
   $('tb-pause').classList.remove('on');
@@ -312,6 +325,7 @@ async function start(watch = false): Promise<void> {
 
 // Only the preferred fight is rehearsed. Another one's arena is prepared for all its phase could show.
 function chooseFight(): void {
+  $('link-note').textContent = '';
   fillStrats();
   if (has(scenarioSelect.value)) view.expectPhase(catalog.find((c) => c.id === scenarioSelect.value)?.phase);
 }
@@ -334,7 +348,7 @@ function detectMasochist(): void {
     masochistTimer = window.setTimeout(() => { note.hidden = true; }, 700);
   }, 5000);
 }
-roleSelect.addEventListener('change', () => fillJobs());
+roleSelect.addEventListener('change', () => { fillJobs(); settings.refresh(); });
 jobSelect.addEventListener('change', () => {
   lastJobs[roleSelect.value] = jobSelect.value;
   localStorage.setItem(LAST_JOBS, JSON.stringify(lastJobs));
@@ -355,8 +369,36 @@ const soundInput = $<HTMLInputElement>('sound-volume');
 soundInput.value = String(sounds.volume);
 soundInput.addEventListener('input', () => sounds.setVolume(Number(soundInput.value)));
 $('pause').addEventListener('click', () => togglePause());
-function reroll(): void { seedInput.value = String((Math.random() * 1e6) | 0); }
-$('reroll').addEventListener('click', reroll);
+const seeds = new Seeds();
+// Beside the field: back to random, or the last run's seed kept.
+function showSeed(): void {
+  const button = $('reroll'), pinned = seedInput.value !== '';
+  button.hidden = !pinned && seeds.last === null;
+  button.textContent = pinned ? `🎲 ${t('Random')}` : t('Keep {seed}', { seed: seeds.last! });
+  button.title = t(pinned ? 'A new seed for every start' : 'The last run’s seed. Keep it to play the same run again');
+}
+$('reroll').addEventListener('click', () => { seedInput.value = seedInput.value !== '' || seeds.last === null ? '' : String(seeds.last); showSeed(); });
+seedInput.addEventListener('input', showSeed);
+onLanguage(showSeed);
+const settings: Settings = new Settings({
+  sim: () => sim, fight: () => catalog.find((c) => c.id === scenarioSelect.value), seat: () => Number(roleSelect.value), strat: stratSelect,
+  say: (text, too) => { $('link-note').textContent = `${too ? $('link-note').textContent : ''} ${text}`.trim(); hud.addLog(text); },
+});
+$('copy-link').addEventListener('click', () => void copyLink());
+async function copyLink(): Promise<void> {
+  const fight = catalog.find((c) => c.id === scenarioSelect.value), field = $<HTMLInputElement>('link-text'), button = $('copy-link');
+  if (!fight) return;
+  field.value = linkTo(location.origin + location.pathname, catalog, {
+    fight, strat: Number(stratSelect.value), seed: seedInput.value, set: settings.changed,
+    seat: $<HTMLInputElement>('link-seat').checked ? ROLE_SHORT[ROLES[Number(roleSelect.value)]] : undefined,
+  });
+  const copied = await navigator.clipboard?.writeText(field.value).then(() => true, () => false) ?? false;
+  field.hidden = false;
+  field.select();
+  const text = button.textContent;
+  button.textContent = t(copied ? 'Copied' : 'Copy it from below');
+  setTimeout(() => { button.textContent = text; }, 1500);
+}
 $('tb-menu').addEventListener('click', () => { if (binder.open) binder.close(); else menu.classList.toggle('hidden'); });
 $('tb-pause').addEventListener('click', () => { if (!binder.open) togglePause(); });
 $('tb-restart').addEventListener('click', () => { if (!binder.open) void start(); });
@@ -368,11 +410,11 @@ keys.on('target.next', () => targeting.cycle());
 keys.on('pause', () => togglePause());
 const chat = new Chat(keys, () => sim, { on: () => controls.cammy, set: (on) => { controls.cammy = on; }, say: (text) => hud.addLog(text) });
 keys.on('chat', () => chat.write());
-keys.on('restart', () => { if (!chat.writeAsGuest()) void start(); });
+keys.on('restart', () => { if (!chat.writeAsGuest()) void start(false, !!last?.learn?.report); });
 const learn = new Learn(keys, hotbar, {
   resume: () => { if (paused) togglePause(); },
-  again: () => void start(), play: () => void start(), watch: () => void start(true),
-  reroll: () => { reroll(); void start(); },
+  again: () => void start(false, true), play: () => void start(false, true), watch: () => void start(true, true),
+  reroll: () => { seedInput.value = ''; void start(); },
   menu: () => menu.classList.remove('hidden'),
 });
 view.guide = learn.ground.scene;
@@ -475,6 +517,7 @@ function loop(now: number): void {
     music.update(last);
     sounds.setPaused(!!last.paused);
     fightRunning(last.status === 'Running');
+    if (settings.runEnded(last.status, !last.together && !last.learn && !learn.watching)) void start();
     update = performance.now() - t0;
   }
   controls.apply(view.camera, focus);
@@ -580,6 +623,7 @@ function renderMp(): void {
   roleSelect.title = s.inSession ? t('Take a seat under “Play together”') : '';
   ($('start') as HTMLButtonElement).disabled = s.inSession && !s.isHost;
   showLearning();
+  settings.look(s);
   // A start the others or the relay turned down brings the menu back, with the reason in it.
   if (mpStarting && s.waitingOn && s.waitingOn !== mpWaited) { const who = s.waitingOn; hud.addLog(() => t('Waiting for {who}…', { who })); }
   mpWaited = s.waitingOn ?? '';

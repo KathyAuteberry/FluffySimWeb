@@ -42,6 +42,10 @@ The first scenario is **FRU › Crystallize Time** (the FluffySim Native one, Ma
   stream and harvests the ids and paths in it: BNpcBase, actions, statuses, tethers, lock-ons,
   party signs, VFX, map effects, BGM, territory and party jobs. `tools/Extract dump` turns that
   list into the files to extract, so a new scenario needs no hand-written asset list.
+- **Settings.** `sim/SettingsStandIn.cs` takes ImGui's place for FluffySim's settings windows, which compile
+  unchanged: it writes down each control they draw, and `web/src/settings.ts` shows them as a form. Changing one draws
+  the window again with that control answering. After a FluffySim update, `FluffySim.Dump --settings` opens every
+  scenario's window, sets each control to each value and resets it; `--list` prints the forms.
 - **Assets.** `tools/Extract` reads the game install with Lumina and writes glTF. It has its
   own MDL reader (Lumina's fails on current character models), a Havok tagfile reader with a
   spline-compressed animation decoder for skeletons and animations, colour-table baking for gear,
@@ -71,6 +75,10 @@ cd web && npm install && npm run dev
 Open http://localhost:5173. `?autostart=1&autopilot=1&seed=7` starts straight into a run with a
 bot in your seat; `&perf=1` opens the frame-rate readout and `&movement=legacy` picks the
 movement type (also in the menu, remembered). Space pause, Enter restart, Esc menu, F3 frame rate.
+
+Links select a fight without starting it (`web/src/links.ts`; the menu's “Copy link” writes them):
+`?scenario=futures-rewritten-p4-crystallize-time&strat=mana&seat=D1&seed=7&set=<setting>.<value>~…`. A fight's full id and
+a strategy or `role` by number work too.
 
 - `sync-sim.sh` builds the WebAssembly sim into `web/public/_framework`: a Debug configuration
   (never Release), optimized and with the wasm debugger off, which makes it about 7× faster.

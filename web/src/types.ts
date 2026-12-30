@@ -131,6 +131,8 @@ export interface CatalogEntry {
   zone: string;
   type: string;
   strats: string[];
+  // The duty's waymark layouts, which of them each strat plays with (-1: any), and whether the fight can be played without a party.
+  waymarks: string[]; marks: number[]; alone: boolean;
 }
 
 export interface Waymark { slot: string; x: number; y: number; z: number; }
