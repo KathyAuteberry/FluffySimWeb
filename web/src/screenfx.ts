@@ -25,6 +25,10 @@ export class ScreenPipeline {
   // UNVERIFIED: all matched to game footage of one arena. Saturation, contrast and gain stand in for
   // the game's own colour grading, which is not extracted; spill is how much of what passes white pales it.
   readonly look = { threshold: 1, knee: 0.3, bloom: 0.2, saturation: 1.05, contrast: 1.1, gain: 0.95, spill: 0.2 };
+  // The weather's colour filter: brightness, contrast, and the ends of its curve, outside which colours move halfway
+  // to black or white. Only a weather that bends the curve uses it: the fitted grading above already
+  // holds the others' small brightness and contrast.
+  readonly filter = new THREE.Vector4(0, 0, 0, 1);
   private readonly scene = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
   private blurred: THREE.WebGLRenderTarget | null = null;
   private readonly mips = Array.from({ length: LEVELS }, () => new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false }));
@@ -80,16 +84,22 @@ export class ScreenPipeline {
       gl_FragColor = vec4(s / 16.0, 1.0);
     }`, THREE.AdditiveBlending);
 
-  private readonly outMaterial = pass({ tScene: { value: null }, tBloom: { value: null }, strength: { value: 0 }, grade: { value: new THREE.Vector4() } }, `
+  private readonly outMaterial = pass({ tScene: { value: null }, tBloom: { value: null }, strength: { value: 0 }, grade: { value: new THREE.Vector4() }, filmed: { value: this.filter } }, `
     uniform sampler2D tScene, tBloom;
     uniform float strength;
-    uniform vec4 grade;
+    uniform vec4 grade, filmed;
     varying vec2 vUv;
     void main() {
       vec3 c = max(texture2D(tScene, vUv).rgb, 0.0) + strength * texture2D(tBloom, vUv).rgb;
       c = max(mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, grade.x), 0.0) * grade.z;
       c = 0.35 * pow(c / 0.35, vec3(grade.y));
-      gl_FragColor = vec4(c + grade.w * max(0.0, max(c.r, max(c.g, c.b)) - 1.0), 1.0);
+      c += grade.w * max(0.0, max(c.r, max(c.g, c.b)) - 1.0);
+      if (filmed.z > 0.0) {
+        c = clamp(c, 0.0, 1.0);
+        c = mix(mix(c * 0.5, (c - filmed.z) * (0.5 / (filmed.w - filmed.z) + 0.5) + filmed.z * 0.5, step(filmed.z, c)), c * 0.5 + 0.5, step(filmed.w + 1e-6, c));
+        c = (c * (1.0 - filmed.x) + filmed.x - 0.5) / (1.0 - filmed.y) + 0.5;
+      }
+      gl_FragColor = vec4(c, 1.0);
     }`);
 
   private readonly quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.outMaterial);

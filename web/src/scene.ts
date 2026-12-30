@@ -646,6 +646,7 @@ export class SceneView {
     this.arenaFill.color.setHex(fill.sky); this.arenaFill.groundColor.setHex(fill.ground); this.arenaFill.intensity = fill.strength;
     this.arenaSun.color.setHex(0xffffff); this.arenaSun.intensity = PLAIN_SUN;
     this.sky.mesh.visible = !!look;
+    this.screen.filter.fromArray(look?.filter ?? [0, 0, 0, 1]);
     if (!look) { this.haze.color.copy(shownAs(NIGHT)); this.haze.near = 60; this.haze.far = 160; return; }
     if (!own) {
       const [above, , below] = look.ambient;
