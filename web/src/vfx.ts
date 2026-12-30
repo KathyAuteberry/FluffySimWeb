@@ -1290,6 +1290,10 @@ export class Effect {
       if (def.axisY && pt.onPoint) {
         if (pt.origin.x || pt.origin.z) o.quaternion.multiply(q1.setFromAxisAngle(UP, Math.atan2(pt.origin.x, pt.origin.z)));
       } else if (def.axisY) {
+        // In place of its emitter's turn, not on top of it: over a player looking sideways the tank buster's arrow
+        // stood edge-on. What tilt the emitter gives it stays.
+        const { y, w } = o.quaternion;
+        if (y || w) o.quaternion.premultiply(q1.set(0, y, 0, w).normalize().invert());
         camera.getWorldPosition(v8).sub(world);
         o.quaternion.premultiply(q1.setFromAxisAngle(UP, Math.atan2(v8.x, v8.z)));
       }
