@@ -319,6 +319,16 @@ function shifted(at: THREE.Vector3, scale: THREE.Vector3, turn: THREE.Quaternion
   return at;
 }
 
+// An emitter's scale as a particle turned by `turn` inside it sees it, axis by axis: the ring of a spread marker lies
+// in a quad turned flat, and an emitter 0.83 wide and deep but 1 high made it an ellipse. UNVERIFIED for a turn that
+// is not a right angle, where the game may skew the particle.
+function along(scale: THREE.Vector3, turn: THREE.Quaternion): THREE.Vector3 {
+  if (scale.x === scale.y && scale.y === scale.z) return scale;
+  const e = m2.makeRotationFromQuaternion(turn).elements, { x, y, z } = scale;
+  const seen = (i: number) => e[i] * e[i] * x + e[i + 1] * e[i + 1] * y + e[i + 2] * e[i + 2] * z;
+  return scale.set(seen(0), seen(4), seen(8));
+}
+
 interface EmitterDef {
   kind: number;
   order: THREE.EulerOrder;
@@ -1314,6 +1324,7 @@ export class Effect {
         camera.getWorldPosition(v8).sub(world);
         o.quaternion.premultiply(q1.setFromAxisAngle(UP, Math.atan2(v8.x, v8.z)));
       }
+      q3.copy(o.quaternion);
       o.quaternion.multiply(q1.setFromEuler(e1.set(rot.x, rot.y, rot.z, def.order)));
       if (def.tree) {
         camera.getWorldPosition(v8).sub(world).applyQuaternion(q1.copy(o.quaternion).invert());
@@ -1324,6 +1335,7 @@ export class Effect {
         // The scale's axes are the particle's, not the quad's: one lying flat is X wide and Z deep.
         if (def.base === QUAD_BASE[0]) scale.set(scale.z, scale.y, scale.x); else if (def.base === QUAD_BASE[1]) scale.set(scale.x, scale.z, scale.y);
       }
+      along(v6, q1.copy(q3).invert().multiply(o.quaternion));
     }
     if (def.kind === Kind.DecalRing) {
       o.scale.set(scale.x, scale.y, scale.x);
@@ -1428,8 +1440,8 @@ export class Effect {
       start.copy(v1).applyMatrix4(pt.placed ? pt.emitter.matrix : this.ownerMatrix);
       pt.emitter.matrix.decompose(v5, q2, v6);
       if (!pt.scaled) v6.copy(this.ownerScale).multiplyScalar(pt.placed ? pt.emitter.size : 1);
-      goal.copy(d.axis).multiplyScalar(d.length?.value(f) ?? 1).multiply(scale).multiply(v6)
-        .applyEuler(e1.set(rot.x, rot.y, rot.z, pt.def.order)).applyQuaternion(pt.turned ? q2 : this.ownerTurn).add(start);
+      goal.copy(d.axis).multiplyScalar(d.length?.value(f) ?? 1).multiply(scale)
+        .applyEuler(e1.set(rot.x, rot.y, rot.z, pt.def.order)).multiply(v6).applyQuaternion(pt.turned ? q2 : this.ownerTurn).add(start);
     }
     const path = d.trail ? pt.trail ??= [] : null;
     if (path) {
