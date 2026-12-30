@@ -60,13 +60,14 @@ static class Arena
         if (!opts.List) { Directory.CreateDirectory(dir); WriteMapEffects(game, groups, dir); }
         if (statesOnly) return [];
 
+        var reach = new Dictionary<string, (Vector3 Min, Vector3 Max)?>();
         var selected = placed.Where(p =>
         {
             if (opts.Layers is { } only && p.Layer != "terrain" && !only.Any(l => p.Layer.Contains(l))) return false;
             if (opts.SkipLayers.Any(l => p.Layer.Contains(l))) return false;
             if (opts.Centers.Length == 0) return true;
             var pos = new Vector2(p.World.M41, p.World.M43);
-            return p.Layer == "terrain" || IsBackdrop(p.Mdl) || opts.Centers.Any(c => Vector2.Distance(pos, c) <= opts.Radius);
+            return p.Layer == "terrain" || IsBackdrop(p.Mdl) || opts.Centers.Any(c => Vector2.Distance(pos, c) <= opts.Radius) || LooksLarge(game, p, opts.Centers, reach);
         }).ToList();
         Console.WriteLine($"{placed.Count} model placements, {selected.Count} selected");
         if (opts.List) return [];
@@ -128,6 +129,21 @@ static class Arena
 
     // Light shafts and fog planes make up the background, so they stand far outside the arena.
     private static bool IsBackdrop(string model) => System.Text.RegularExpressions.Regex.IsMatch(model, @"_(lsf|vfog|vfg)\d*\.mdl$");
+
+    // UNVERIFIED as a limit, our own: scenery outside the radius is kept when it looks this large from an arena's
+    // centre, as its radius over its distance (0.05 is 6 degrees across). The game draws all of it.
+    private const float LargeFromArena = 0.05f;
+
+    private static bool LooksLarge(GameData game, Placed p, Vector2[] centers, Dictionary<string, (Vector3 Min, Vector3 Max)?> reach)
+    {
+        if (!p.Mdl.EndsWith(".mdl")) return false;
+        if (!reach.TryGetValue(p.Mdl, out var box))
+            reach[p.Mdl] = box = game.GetFile<MdlFile>(p.Mdl)?.BoundingBoxes is { } b ? (new(b.Min[0], b.Min[1], b.Min[2]), new(b.Max[0], b.Max[1], b.Max[2])) : null;
+        if (box is not { } found) return false;
+        var middle = Vector3.Transform((found.Min + found.Max) / 2, p.World);
+        var radius = Vector3.TransformNormal((found.Max - found.Min) / 2, p.World).Length();
+        return centers.Any(c => radius >= LargeFromArena * Vector3.Distance(middle, new(c.X, 0, c.Y)));
+    }
 
     private static List<GroupMotion> motions = [];
 
