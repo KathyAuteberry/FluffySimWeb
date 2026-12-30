@@ -467,15 +467,18 @@ export class SceneView {
   }
 
   // For a fight that was not rehearsed: everything its phase could show, whatever the map effects. Its arena
-  // may be still to come.
-  private expectedPhase: { phase: string | undefined } | null = null;
-  expectPhase(phase: string | undefined): void {
-    this.expectedPhase = { phase };
-    this.preparePhase();
+  // may be still to come, and until then another duty's stands there, whose phases have the same names.
+  private expectedPhase: { phase: string | undefined; territory?: number } | null = null;
+  expectPhase(scenario: string, phase: string | undefined): void {
+    const expected: NonNullable<typeof this.expectedPhase> = this.expectedPhase = { phase };
+    this.also(this.warmer.place(scenario).then((place) => {
+      expected.territory = place?.territory;
+      if (this.expectedPhase === expected) this.preparePhase();
+    }));
   }
 
   private preparePhase(): void {
-    if (!this.expectedPhase) return;
+    if (!this.expectedPhase || this.expectedPhase.territory !== this.arenaTerritory) return;
     const { phase } = this.expectedPhase;
     for (const weather of phaseWeathers(this.arenaTerritory, phase)) this.prepareParts({ phase, weather, layers: new Map(), mapEffects: 'any' });
   }

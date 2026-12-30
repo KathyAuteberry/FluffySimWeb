@@ -266,6 +266,7 @@ async function rehearse(loaded: Sim): Promise<void> {
     (s) => { opening = s; if (s.territory && s.origin) view.setArena(s.territory, new THREE.Vector3(...s.origin), 20); },
     (phase, weather, layers, mapEffects, plays) => { view.expectArena(phase, weather, layers, mapEffects); view.expectPlays(plays); },
     (seconds) => { played = seconds; if (pace !== how) tell(() => t('Rehearsing the fight…'), how, () => (early ? SKIP() : '')); return !hurry; }).catch((e) => { console.warn('rehearsal failed', e); return new Set<string>(); });
+  rehearsed = id;
   view.warmEffects(effects);
   tell(LOADING, preparing(), () => (early ? SKIP() : ''));
   await Promise.race([view.prepared(), hurried]);
@@ -284,6 +285,7 @@ const hurried = new Promise<void>((resolve) => { skip = resolve; });
 // Only the fight the page opens with is rehearsed. Another one waits for its arena and its pictures: started
 // without them, its markers came up late and unfinished. Asked again, it starts at once.
 const prepared = new Set<string>();
+let rehearsed = '';
 let skipPreparing: (() => void) | null = null;
 // The next fight's arena is up already, so the fight still shown must not bring its own back.
 let arenaHeld: { from: string | undefined } | null = null;
@@ -294,6 +296,7 @@ async function prepare(): Promise<void> {
     const skipped = new Promise<void>((resolve) => { skipPreparing = resolve; });
     if (last?.scenario !== id) arenaHeld = { from: last?.scenario };
     view.warm(id);
+    if (id !== rehearsed) expectFight(id);
     try { await Promise.race([view.openArena(id).then(() => view.prepared()), skipped]); } finally { skipPreparing = null; }
     prepared.add(id);
   }
@@ -336,10 +339,11 @@ async function start(watch = false, same = false): Promise<void> {
 }
 
 // Only the preferred fight is rehearsed. Another one's arena is prepared for all its phase could show.
+function expectFight(id: string): void { view.expectPhase(id, catalog.find((c) => c.id === id)?.phase); }
 function chooseFight(): void {
   $('link-note').textContent = '';
   fillStrats();
-  if (has(scenarioSelect.value)) view.expectPhase(catalog.find((c) => c.id === scenarioSelect.value)?.phase);
+  if (has(scenarioSelect.value)) expectFight(scenarioSelect.value);
 }
 dutySelect.addEventListener('change', () => { fillScenarios(); chooseFight(); });
 scenarioSelect.addEventListener('change', chooseFight);
@@ -597,25 +601,33 @@ function mpClaim(): void { mpAsked = performance.now(); sim?.mpClaim(Number(role
 // Another job in the same seat.
 jobSelect.addEventListener('change', () => { if (sim?.mpState().myRole) mpClaim(); });
 
+// A guest's own preparing: the host can start before it is done.
+let mpLoading: object | null = null;
+function loadPick(id: string): void {
+  const mine = mpLoading = {};
+  tell(LOADING, preparing());
+  view.warm(id);
+  expectFight(id);
+  if (!last?.territory) arenaHeld = { from: last?.scenario };
+  void (last?.territory ? Promise.resolve() : view.openArena(id)).then(() => view.prepared()).then(() => {
+    if (mpLoading && mpLoading !== mine) return;
+    mpLoading = null;
+    if (telling === LOADING && !skipPreparing) tell(READY);
+    renderMp();
+  });
+}
 function renderMp(): void {
   if (!sim) return;
   const s = sim.mpState(), fight = catalog.find((c) => c.id === (s.isHost ? scenarioSelect.value : s.scenario));
   const refused = s.inSession && !s.isHost && s.scenario && !fight;
   if (refused && s.started) leftUnoffered(s.scenario);
-  lobby.render(s, fight?.seats, mpLeft?.() || (s.missing ? hostPickMissing(s.missing) : refused ? hostPickNotOffered(s.scenario!, false) : simText(s.unplayable?.[scenarioSelect.value] ?? '')));
-  markUnplayable(s.unplayable);
-  if (s.inSession && s.isHost && !s.started && !s.checking && scenarioSelect.value && s.scenario !== scenarioSelect.value) sim.mpChoose(scenarioSelect.value);
   // The host doesn't wait for a guest's arena and pictures, so they load as soon as the fight is picked. In a
   // duty already, the guest keeps its arena until the next one starts.
-  if (s.inSession && !s.isHost && fight && fight.id !== warmedPick && has(fight.id)) {
-    view.warm(warmedPick = fight.id);
-    view.expectPhase(fight.phase);
-    if (!last?.territory) {
-      arenaHeld = { from: last?.scenario };
-      void view.openArena(fight.id);
-    }
-  }
-  if (!s.inSession && mpInSession) { arenaHeld = null; warmedPick = ''; }
+  if (s.inSession && !s.isHost && fight && fight.id !== warmedPick && has(fight.id)) loadPick(warmedPick = fight.id);
+  lobby.render(s, fight?.seats, mpLeft?.() || (s.missing ? hostPickMissing(s.missing) : refused ? hostPickNotOffered(s.scenario!, false) : simText(s.unplayable?.[scenarioSelect.value] ?? '')), !!mpLoading);
+  markUnplayable(s.unplayable);
+  if (s.inSession && s.isHost && !s.started && !s.checking && scenarioSelect.value && s.scenario !== scenarioSelect.value) sim.mpChoose(scenarioSelect.value);
+  if (!s.inSession && mpInSession) { arenaHeld = null; warmedPick = ''; mpLoading = null; }
   // Why the last start failed stands until somebody moves.
   const seated = s.members.map((m) => m.role).join();
   if (seated !== mpSeated && refusal && telling === refusal) { tell(READY); refusal = null; }

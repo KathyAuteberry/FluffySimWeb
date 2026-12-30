@@ -63,7 +63,8 @@ export class Lobby {
 
   // `seats`: a smaller duty's names for its seats, null for those it doesn't have.
   // `note`: said instead of how the session stands.
-  render(s: MpState, seats?: (string | null)[], note = ''): void {
+  // `loading`: this guest's page is still preparing the fight.
+  render(s: MpState, seats?: (string | null)[], note = '', loading = false): void {
     const ready = s.inSession && s.connected && !!s.code && !s.waitingForHost && s.members.some((m) => m.me);
     $('mp-connect').hidden = s.inSession;
     $('mp-lobby').hidden = !s.inSession;
@@ -83,7 +84,8 @@ export class Lobby {
       : s.checking ? t('Asking everyone if they are ready…')
       : !me.role ? t('Click a free seat to take it.')
       : standing.length ? t('Waiting for {who} to take a seat.', { who: standing.map((m) => m.name).join(', ') })
-      : s.isHost ? t('Everyone has a seat. Press Start when you are ready; bots play the free ones.') : host ? t('Ready. {host} starts the fight.', { host: host.name }) : t('Ready. The host starts the fight.');
+      : s.isHost ? t('Everyone has a seat. Press Start when you are ready; bots play the free ones.')
+      : loading ? t('Your browser is still preparing the fight. The host can already start it.') : host ? t('Ready. {host} starts the fight.', { host: host.name }) : t('Ready. The host starts the fight.');
     const html = !ready ? '' : `<div class="seats">${ROLES.map((role, i) => {
       const label = seats ? seats[i] : ROLE_SHORT[role];
       if (!label) return '';
