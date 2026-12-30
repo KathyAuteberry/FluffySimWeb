@@ -191,7 +191,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0d1020; col
 #binding button:hover { background: #3d4d8b; }
 .binding [data-bind].pointed { outline: 2px solid #ffb86b; outline-offset: 1px; }
 .binding .slot { cursor: grab; opacity: 1; touch-action: none; } .binding #hotbar { z-index: 7; }
-.free { width: 52px; height: 52px; border-radius: 8px; } body:not(.binding) .free { pointer-events: none; } .binding .free { border: 1px dashed #6b7391; background: #10142a99; }
+#hotbar .free { width: 52px; height: 52px; border-radius: 8px; } body:not(.binding) #hotbar .free { pointer-events: none; } .binding #hotbar .free { border: 1px dashed #6b7391; background: #10142a99; }
 .slot.dragged { z-index: 1; opacity: .85; pointer-events: none; cursor: grabbing; } .binding .onto { outline: 2px solid #ffd54d; outline-offset: 1px; }
  .binding .slot kbd { font-size: 13px; color: #ffd9a8; }
 .binding #self-status, .binding #own-cast { display: none; }
