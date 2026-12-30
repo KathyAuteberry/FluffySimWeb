@@ -351,6 +351,7 @@ interface EmitterDef {
   pos: Vec3Curve; rot: Vec3Curve; scl: Vec3Curve;
   color: ColorCurve | null;
   radius: Curve | null; length: Curve | null; model: number;
+  ring: number; // Its divisions, if it sends what it makes round them in turn.
   particles: EmitterItem[];
   emitters: EmitterItem[];
   effector: number;
@@ -468,6 +469,7 @@ class EffectDef {
         pos: new Vec3Curve(get(e, 'Pos'), 0), rot: new Vec3Curve(get(e, 'Rot'), 0), scl: new Vec3Curve(get(e, 'Scl'), 1),
         color: get(e, 'Col') ? new ColorCurve(get(e, 'Col')) : null,
         radius: Curve.of(get(data, 'Rads')) ?? Curve.of(get(data, 'Rad')), length: Curve.of(get(data, 'Len')), model: num(data, 'MdNo', -1),
+        ring: num(e, 'EVT') === 4 && num(data, 'GeMT') === 3 ? num(data, 'DivX') : 0,
         // The emitter items come after a repeat of the particle items.
         particles, emitters: items('ItEm').slice(particles.length), effector: num(e, 'EfNo', -1),
         // UNVERIFIED: a sound number other than 0 names a later sound of the file, which is not extracted.
@@ -710,6 +712,7 @@ const UNDRAWN: number[] = [Kind.ModelSkin, Kind.Dissolve, Kind.Line];
 function commutes(a: number, b: number): boolean { return a === b && (a === DrawMode.Add || a === DrawMode.Screen); }
 
 interface EmitterRun {
+  turns?: Map<EmitterItem, number>; // How many each item has sent round a ring.
   def: EmitterDef;
   age: number;
   life: number;
@@ -1131,7 +1134,7 @@ export class Effect {
         const start = (f: number): void => {
           if ((this.crowds.get(def) ?? 0) >= MAX_RUNS) return;
           this.crowds.set(def, (this.crowds.get(def) ?? 0) + 1);
-          const at = points ? new THREE.Vector3().fromArray(this.def.emitPoints[run.def.model], (n % points) * 6) : born(run.def, f, new THREE.Vector3());
+          const at = points ? new THREE.Vector3().fromArray(this.def.emitPoints[run.def.model], (n % points) * 6) : born(run, item, f, new THREE.Vector3());
           const child: EmitterRun = { def, age: 0, life: def.life, track: run.track, next: 0, matrix: new THREE.Matrix4(), rotation: new THREE.Quaternion(), binder: null, lens: run.lens, size: run.size, done: false, created: new Map(), pending: [], spread: { pos: def.pos.spread(), rot: def.rot.spread(), scl: def.scl.spread() }, parent: { run, at, scaled: item.scaled, injected: injected(item, nth, run.def.order) } };
           this.runs.push(child);
           this.sound(def);
@@ -1163,7 +1166,7 @@ export class Effect {
   }
 
   private spawn(def: ParticleDef, run: EmitterRun, frame: number, point: number | undefined, item: EmitterItem, nth = 0): void {
-    const origin = born(run.def, frame, new THREE.Vector3());
+    const origin = born(run, item, frame, new THREE.Vector3());
     if (point !== undefined) origin.fromArray(this.def.emitPoints[run.def.model], point * 6);
     else if (run.def.kind === 5 && run.def.model >= 0) {
       const v = this.def.modelVertices[run.def.model];
@@ -1781,12 +1784,19 @@ function holds(def: ParticleDef, life: number): boolean { return def.loop[1] > d
 
 function held(def: EmitterDef): boolean { return def.loop[1] > def.loop[0]; }
 
-// Where a sphere's or a cylinder's emitter sends its next particle or child, by chance.
-function born(def: EmitterDef, frame: number, out: THREE.Vector3): THREE.Vector3 {
+// Where a sphere's or a cylinder's emitter sends its next particle or child, by chance or in turn.
+function born(run: EmitterRun, item: EmitterItem, frame: number, out: THREE.Vector3): THREE.Vector3 {
+  const def = run.def;
   const radius = def.radius?.value(frame) ?? 0;
   if (radius <= 0) return out;
   if (def.kind === 3) return out.randomDirection().multiplyScalar(radius * Math.cbrt(Math.random()));
   if (def.kind !== 4) return out;
+  if (def.ring) {
+    const turns = run.turns ??= new Map(), nth = turns.get(item) ?? 0, a = nth / def.ring * Math.PI * 2;
+    turns.set(item, nth + 1);
+    // The first stands on Z. UNVERIFIED: which way round they go, and that they start at the foot.
+    return out.set(Math.sin(a) * radius, 0, Math.cos(a) * radius);
+  }
   const a = Math.random() * Math.PI * 2;
   return out.set(Math.cos(a) * radius, (Math.random() - 0.5) * (def.length?.value(frame) ?? 0), Math.sin(a) * radius);
 }
