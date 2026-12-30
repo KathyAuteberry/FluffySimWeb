@@ -1016,7 +1016,7 @@ export class Effect {
   }
 
   wantsDepth(): boolean {
-    return this.particles.some((p) => p.soft?.value && (p.object.visible || p.joined));
+    return this.particles.some((p) => (p.soft?.value || GROUND.includes(p.def.kind)) && (p.object.visible || p.joined));
   }
 
   // Adds this effect's camera shake to `out`: full inside the inner radius, gone past the outer.
@@ -1169,6 +1169,7 @@ export class Effect {
     if (def.fresnel && (object as THREE.Mesh).geometry?.getAttribute('normal')) withFresnel(material, def.fresnel);
     const soft = def.soft && !def.simple && (PLANAR.includes(def.kind) || def.kind === Kind.Model || def.kind === Kind.LightModel) ? { value: 0 } : null;
     if (soft) withSoftFade(material, soft, this.def.softRange);
+    if (GROUND.includes(def.kind)) withGround(material);
     if (def.drawMode === DrawMode.Reverse) object.onAfterRender = clearNegatives;
     object.renderOrder = def.priority; // Higher draw priority draws later, over the rest.
     return { object, material, masks, flips, distort, soft };
@@ -1304,7 +1305,7 @@ export class Effect {
       }
     }
     if (def.kind === Kind.DecalRing) {
-      o.scale.set(scale.x, 1, scale.x);
+      o.scale.set(scale.x, scale.y, scale.x);
       if (def.ring?.width && def.ring.width.keys.length > 1) (o as THREE.Mesh).geometry = ringGeometry(def.ring.width.value(f), def.ring.fan);
     }
     // A unit quad spans 1 m: a waymark letter stands about 1.6 m tall in game.
@@ -1534,6 +1535,28 @@ function withSoftFade(material: THREE.MeshBasicMaterial, on: { value: number }, 
 #include <alphatest_fragment>`);
   };
   material.customProgramCacheKey = () => `${key()}|soft`;
+}
+
+// A decal colours the arena inside its box, as high as its Y scale: past the arena's rim, where nothing lies in
+// the box, there is nothing to colour. UNVERIFIED: the box reaches half its height up and down, as it does along X and Z.
+const GROUND: number[] = [Kind.Decal, Kind.DecalRing];
+function withGround(material: THREE.MeshBasicMaterial): void {
+  const before = material.onBeforeCompile.bind(material);
+  const key = material.customProgramCacheKey.bind(material);
+  material.onBeforeCompile = (shader, renderer) => {
+    before(shader, renderer);
+    Object.assign(shader.uniforms, { softTex: softDepth.texture, softSize: softDepth.size, softNear: softDepth.near, softFar: softDepth.far, softReady: softDepth.ready });
+    shader.vertexShader = `varying vec3 vGroundView;\nflat varying vec3 vGroundUp;\n${shader.vertexShader}`
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvec3 upward = modelMatrix[1].xyz;\nvGroundView = mvPosition.xyz;\nvGroundUp = mat3(viewMatrix) * upward;');
+    shader.fragmentShader = `varying vec3 vGroundView;\nflat varying vec3 vGroundUp;\nuniform sampler2D softTex;\nuniform vec2 softSize;\nuniform float softNear, softFar, softReady;\n${shader.fragmentShader}`
+      .replace('#include <alphatest_fragment>', `if (softReady > 0.5) {
+  float sceneZ = softNear * softFar / ((softFar - softNear) * texture2D(softTex, gl_FragCoord.xy / softSize).x - softFar);
+  vec3 off = vGroundView * (sceneZ / vGroundView.z - 1.0);
+  if (abs(dot(off, vGroundUp)) > 0.5 * dot(vGroundUp, vGroundUp)) discard;
+}
+#include <alphatest_fragment>`);
+  };
+  material.customProgramCacheKey = () => `${key()}|ground`;
 }
 
 // UNVERIFIED: texture coordinates are scaled and turned about the texture's centre, then
