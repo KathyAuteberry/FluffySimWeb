@@ -232,13 +232,19 @@ export class SceneView {
   private readonly warmer: Warmer;
   // Settles once everything asked for so far is prepared.
   warmed: Promise<unknown> = Promise.resolve();
+  // How much of what was still missing at the call is ready by now.
+  preparing(): () => number | null {
+    const { warmer } = this, from = warmer.ready;
+    return () => (warmer.asked > from ? (warmer.ready - from) / (warmer.asked - from) : null);
+  }
+  lasts(scenario: string): Promise<number | null> { return this.warmer.lasts(scenario); }
   warm(scenario: string): void { this.also(this.warmer.scenario(scenario)); }
   async openArena(scenario: string): Promise<void> {
     const place = await this.warmer.place(scenario);
     if (place) this.setArena(place.territory, new THREE.Vector3(...place.origin), 20);
   }
   warmEffects(paths: Iterable<string>): void { this.also(this.warmer.paths(paths)); }
-  private also(work: Promise<unknown>): void { this.warmed = Promise.all([this.warmed, work]); }
+  private also(work: Promise<unknown>): void { this.warmed = Promise.all([this.warmed, this.warmer.step(work)]); }
   // Settles when nothing is left to prepare, counting what the preparing itself asked for.
   async prepared(): Promise<void> {
     for (let seen: unknown = null; seen !== this.warmed;) await (seen = this.warmed);
@@ -378,7 +384,7 @@ export class SceneView {
       stage.fog = this.arenaScene.fog;
       stage.add(new THREE.HemisphereLight(), new THREE.DirectionalLight());
       for (let i = 0; i < n; i++) { const spot = new THREE.SpotLight(); stage.add(spot, spot.target); }
-      await this.warmer.object(looks, stage);
+      await this.warmer.step(this.warmer.object(looks, stage));
     }
   }
 

@@ -23,7 +23,7 @@ export const JA: Record<string, string> = {
   'Development progress →': '開発状況 →', 'Licences': 'ライセンス', 'Source code:': 'ソースコード：', 'page': 'このページ',
   'Loading .NET runtime…': '.NET ランタイムを読み込み中…', 'Loading game data… {n}/{all}': 'ゲームデータを読み込み中… {n}/{all}', 'Booting simulator…': 'シミュレーターを起動中…',
   'Failed to load: {why}': '読み込めませんでした：{why}', 'Preparing the fight…': 'ギミックを準備中…', ' Press Start again to skip.': 'もう一度 Start を押すと待たずに始めます。', 'Ready.': '準備完了。',
-  'Rehearsing the fight… {n} s': 'ギミックを準備中… {n}秒',
+  'Rehearsing the fight…': 'ギミックを確認中…', ' · about {n} s left': ' · 残り約{n}秒',
   'Its files are made from your game when you first start it': '最初に始めるときに、必要なファイルを自分のゲームから作ります',
   'FluffySim has no Learn Mode for this mechanic yet.': 'このギミックはまだ Learn Mode に対応していません。', 'Learn Mode is for playing alone.': 'Learn Mode はひとりで練習するときだけ使えます。',
   'Start failed: {why}': '開始できませんでした：{why}',
