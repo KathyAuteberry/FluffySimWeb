@@ -1589,6 +1589,8 @@ function withSoftFade(material: THREE.MeshBasicMaterial, on: { value: number }, 
 
 // A decal colours the arena inside its box, as high as its Y scale: past the arena's rim, where nothing lies in
 // the box, there is nothing to colour. It fades out over the last fifth of its half height (apricot_decal.shpk).
+// Its depth is the floor's, 0.1 m nearer: in its own plane, at the height of most floors, the icicles' circles
+// flickered as the camera moved.
 const GROUND: number[] = [Kind.Decal, Kind.DecalRing];
 function withGround(material: THREE.MeshBasicMaterial): void {
   const before = material.onBeforeCompile.bind(material);
@@ -1605,7 +1607,9 @@ function withGround(material: THREE.MeshBasicMaterial): void {
   float within = 0.5 - abs(dot(off, vGroundUp)) / max(dot(vGroundUp, vGroundUp), 1e-9);
   if (within < 0.0) discard;
   diffuseColor.a *= min(1.0, 5.0 * within);
-}
+  float laid = min(sceneZ + 0.1, -softNear);
+  gl_FragDepth = softFar * (laid + softNear) / ((softFar - softNear) * laid);
+} else gl_FragDepth = gl_FragCoord.z;
 #include <alphatest_fragment>`);
   };
   material.customProgramCacheKey = () => `${key()}|ground`;
