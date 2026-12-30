@@ -23,7 +23,8 @@ namespace FluffySim.Dump;
 // --slip, with --add, has the player stop at a random moment of the known run, for what only a mistake shows.
 public static class Program
 {
-    private static float Step = 1f / 30f;
+    // The longest step the page takes (SimHost.LongestStep).
+    private static float Step = 1f / 60f;
 
     public static int Main(string[] args)
     {
@@ -33,7 +34,7 @@ public static class Program
         var seed = int.Parse(Arg(args, "--seed") ?? "7");
         var seeds = int.Parse(Arg(args, "--seeds") ?? "1");
         var limit = float.Parse(Arg(args, "--limit") ?? "900");
-        Step = 1f / float.Parse(Arg(args, "--fps") ?? "30");
+        Step = 1f / float.Parse(Arg(args, "--fps") ?? "60");
         Directory.CreateDirectory(outDir);
 
         WebServices.Install();
@@ -78,7 +79,13 @@ public static class Program
                 var run = Run(game, fake, recorder, bgm, scenario, strat, seed, limit, Until(strat, seed), assets, recorded);
                 run["strat"] = name;
                 // Only for what they show: another seed may deal out other mechanics, with effects of their own.
-                for (var more = 1; more < seeds; ++more) Run(game, fake, recorder, bgm, scenario, strat, seed + more, limit, Until(strat, seed + more), assets, null);
+                for (var more = 1; more < seeds; ++more) Failed(Run(game, fake, recorder, bgm, scenario, strat, seed + more, limit, Until(strat, seed + more), assets, null), seed + more);
+                Failed(run, seed);
+                void Failed(JsonObject one, int with)
+                {
+                    if (one["outcome"]!.GetValue<string>() == nameof(SessionStatus.Succeeded) && one["deaths"]!.AsArray().Count == 0) return;
+                    Console.WriteLine($"FAILED {id} [{name}] seed {with} as {(PartyRole)(with % 8)}: {one["outcome"]} at {one["duration"]}s, {one["deaths"]!.ToJsonString()}");
+                }
                 runs.Add(run);
                 packets ??= recorded;
                 Console.WriteLine($"{id} [{name}]: {run["outcome"]} at {run["duration"]}s");
