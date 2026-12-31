@@ -98,6 +98,9 @@ static class Human
         }
         const string common = "chara/human/c0101/animation/a0001/bt_common";
         if (pushed) Borrowed(game.GetFile($"{common}/resident/action.pap"), n => n.Contains("_pc_knockback_"));
+        // ModelState 28's pose: hanging in the air, as Floating Fetters holds a player. A woman has one of her own.
+        var of = int.Parse(race) / 100 % 2 == 0 ? "c0201" : "c0101";
+        Borrowed(game.GetFile($"chara/human/{of}/animation/a0001/bt_common/idle_sp/idle_sp_2.pap"), _ => true, from: of);
         // The file with a person's deaths, whose name nobody has worked out: only its hash is known.
         Borrowed(ByHash(game, $"{common}/resident", 0xDEEAB310), n => n.EndsWith("_ded"));
         foreach (var action in actions ?? [])
@@ -109,21 +112,21 @@ static class Human
             else if (game.GetFile($"chara/action/{key}.tmb") is { } tmb && Tmb.Clip(tmb.Data) is { } clip) Borrowed(game.GetFile($"{common}/resident/action.pap"), n => n == clip, $"act_{action.RowId}");
         }
 
-        // Only the Hyuran man has these. Another body keeps its own bone lengths and takes the turns;
+        // Only the Hyuran man, or one other race, has these. Another body keeps its own bone lengths and takes the turns;
         // what moves (the hips, a grip) moves in proportion to the leg. UNVERIFIED against the game.
-        void Borrowed(Lumina.Data.FileResource? file, Func<string, bool> wanted, string? name = null)
+        void Borrowed(Lumina.Data.FileResource? file, Func<string, bool> wanted, string? name = null, string from = "c0101")
         {
             if (file is null) { Console.WriteLine("  an animation to borrow is missing"); return; }
-            var lender = Skeleton.FromSklb(game.GetFile("chara/human/c0101/skeleton/base/b0001/skl_c0101b0001.sklb")!.Data);
+            var lender = Skeleton.FromSklb(game.GetFile($"chara/human/{from}/skeleton/base/b0001/skl_{from}b0001.sklb")!.Data);
             var hips = Array.IndexOf(lender.Names, "n_hara");
             var size = hips >= 0 && bones.TryGetValue("n_hara", out var own) ? skeleton.Translations[own].Length() / lender.Translations[hips].Length() : 1;
             var tf = Pap.Havok(file.Data);
             foreach (var info in Pap.Animations(file.Data).Where(i => wanted(i.Name)).Take(name is null ? int.MaxValue : 1))
                 try
                 {
-                    var from = Pap.Sample(tf, info, lender);
-                    var to = new SampledAnimation { Name = name ?? from.Name, Frames = from.Frames, FrameDuration = from.FrameDuration };
-                    foreach (var (bone, (t, r, sc)) in from.Tracks)
+                    var lent = Pap.Sample(tf, info, lender);
+                    var to = new SampledAnimation { Name = name ?? lent.Name, Frames = lent.Frames, FrameDuration = lent.FrameDuration };
+                    foreach (var (bone, (t, r, sc)) in lent.Tracks)
                         if (bones.TryGetValue(lender.Names[bone], out var mine))
                             to.Tracks[mine] = ([.. t.Select(v => skeleton.Translations[mine] + (v - lender.Translations[bone]) * size)], r, sc);
                     glb.Animation(to, joints, skeleton);

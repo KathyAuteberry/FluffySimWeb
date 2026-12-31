@@ -29,8 +29,10 @@ interface ActorView {
   marker: HTMLImageElement | null;
   anim: ActorAnimation | null;
   fade?: BodyFade;
+  person?: THREE.Object3D; // A party member's body.
   model: THREE.Object3D | null; parts: string; // The switched parts it shows.
   speed: number; thrown: number;
+  lift: number; floating: number; // How far up it is, 0 on the ground and 1 at the height a status holds it at, in metres.
   measured?: { height: number; at: number };
   bones?: { mesh: THREE.SkinnedMesh; byName: Map<string, THREE.Bone> };
 }
@@ -43,8 +45,14 @@ const UNLIT = [{ state: 0, at: 0 }, { state: 0, at: 0 }];
 const STILL = '_noanim_trans';
 const bindMatrix = new THREE.Matrix4();
 
+// Floating Fetters, whose parameter is how high it holds its bearer, in centimetres. Read off a recording, as is
+// the time they take to rise and to come down.
+const FLOATING = 2304, FLOAT_SECONDS = 1.15;
+
 // ModelState → the idle it stands for, as the game's BNpcState rows pair them; 11 is the plain one.
-const STATE_IDLES: Record<number, string> = { 4: '_idle_sp1', 5: '_idle_sp2', 6: '_idle_sp3', 7: '_idle_sp4', 8: '_idle_sp1_high', 9: '_idle_sp2_high', 10: '_idle_sp3_high' };
+const STATE_IDLES: Record<number, string> = { 4: '_idle_sp1', 5: '_idle_sp2', 6: '_idle_sp3', 7: '_idle_sp4', 8: '_idle_sp1_high', 9: '_idle_sp2_high', 10: '_idle_sp3_high', 28: '_idle_sp2' };
+
+const floatHeight = (view: ActorView): number => THREE.MathUtils.smoothstep(view.lift, 0, 1) * view.floating;
 
 class ActorAnimation {
   private readonly mixer: THREE.AnimationMixer;
@@ -842,6 +850,7 @@ export class SceneView {
       (view.body.material as THREE.MeshStandardMaterial).opacity = a.hp > 0 || !a.role ? 1 : 0.35;
       for (const clip of client?.takeClips(a.id) ?? []) view.anim?.play(clip);
       view.anim?.update(a.hp <= 0 && a.maxHp > 0, view.speed > 1.5 && !sliding, dt, a.cast && a.bnpcBase ? this.models.castLoop(a.bnpcBase, a.cast.action) : null, client?.modelStates.get(a.id), view.root.visible);
+      this.float(view, a, dt);
       this.updateCastOmen(a);
     }
     for (const [id, view] of this.actors) if (!live.has(id)) this.removeActor(id, view);
@@ -867,6 +876,16 @@ export class SceneView {
     this.waymarks.visible = !this.marks.some((m) => this.effects.has(`waymark:${m.slot}:${m.x}:${m.z}`));
     this.updateTethers(snap, client);
     this.updateLabels(snap, focus, client);
+  }
+
+  // The body goes up, with the bubble bound to it; the ring that shows where it stands stays below.
+  private float(view: ActorView, a: Actor, dt: number): void {
+    const held = a.hp > 0 ? a.statuses.find((s) => s.id === FLOATING) : undefined;
+    if (held) view.floating = held.param / 100;
+    else if (!view.lift) return;
+    view.lift = THREE.MathUtils.clamp(view.lift + (held ? dt : -dt) / FLOAT_SECONDS, 0, 1);
+    const height = floatHeight(view);
+    for (const part of [view.person, view.body]) if (part) part.position.y = (part.userData.restsAt ??= part.position.y) + height;
   }
 
   set heard(play: (path: string, from: THREE.Vector3) => void) { this.effects.heard = this.effects.vfx.heard = play; }
@@ -905,7 +924,7 @@ export class SceneView {
     const view = this.actors.get(id);
     if (!view) return 0;
     const now = performance.now();
-    if (!view.measured || (view.root.visible && now - view.measured.at > 1000)) {
+    if (!view.measured || (view.root.visible && !view.lift && now - view.measured.at > 1000)) {
       const box = new THREE.Box3();
       view.root.updateWorldMatrix(true, true);
       view.root.traverseVisible((o) => { if ((o as THREE.Mesh).isMesh) box.expandByObject(o, false); });
@@ -1029,13 +1048,14 @@ export class SceneView {
     const label = document.createElement('div');
     label.className = 'nameplate' + (isParty ? ' party' : ' enemy');
     this.overlay.appendChild(label);
-    const view: ActorView = { key: actorKey(a), root, body, ring, label, marker: null, anim: null, model: null, parts: '', speed: 0, thrown: 0 };
+    const view: ActorView = { key: actorKey(a), root, body, ring, label, marker: null, anim: null, model: null, parts: '', speed: 0, thrown: 0, lift: 0, floating: 0 };
     const job = isParty ? this.humanJob(a) : this.models.copies(a.bnpcBase) ? this.ownerJob(a) : 0;
     if (this.models.hasHuman(job)) {
       void this.models.human(job).then((model) => {
         if (!model) return;
         body.visible = false; nose.visible = false;
         root.add(model.object);
+        view.person = model.object;
         view.fade = new BodyFade(model.object);
         view.anim = new ActorAnimation(model.object, model.clips);
       });
@@ -1120,7 +1140,7 @@ export class SceneView {
       // even while it casts (the hourglasses of Ultimate Relativity).
       const show = !a.hidden && (isParty || (a.hostile && a.targetable));
       if (!show) { view.label.style.display = 'none'; continue; }
-      v.set(a.x, a.y + (isParty ? 2.2 : Math.max(3, a.radius * 1.5)), a.z).project(this.camera);
+      v.set(a.x, a.y + floatHeight(view) + (isParty ? 2.2 : Math.max(3, a.radius * 1.5)), a.z).project(this.camera);
       if (v.z > 1) { view.label.style.display = 'none'; continue; }
       view.label.style.display = '';
       // Under a limit cut number, whose lowest dots it would cover from afar.
