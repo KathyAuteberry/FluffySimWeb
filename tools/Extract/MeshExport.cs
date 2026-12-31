@@ -34,8 +34,9 @@ static class MeshExport
             var (positions, normals) = deform is null ? (mesh.Positions, mesh.Normals) : Deform(mesh, model.BoneNames, deform);
             // A light shaft is painted by its vertices; elsewhere their colours steer the shader instead.
             var colors = baked.Shader == "lightshaft.shpk" ? mesh.Colors : null;
-            // A layered material: a vertex's opacity says how much of the second layer shows.
-            var blend = baked.Constants?.ContainsKey("layers") == true && mesh.Uvs2 is not null ? mesh.Colors?.Select(c => c.W).ToArray() : null;
+            // A layered material: a vertex's opacity says how much of the second layer shows. UNVERIFIED: all of it
+            // where the vertices have no colours.
+            var blend = baked.Constants?.ContainsKey("layers") == true && mesh.Uvs2 is not null ? mesh.Colors?.Select(c => c.W).ToArray() ?? [.. mesh.Uvs2.Select(_ => 1f)] : null;
             var paint = baked.Constants?.ContainsKey("painted") == true ? mesh.Colors?.SelectMany(c => new[] { c.X, c.Y, c.Z, 1 }).Select(v => (byte)MathF.Round(Math.Clamp(v, 0, 1) * 255)).ToArray() : null;
             prims.Add(new(positions, normals, mesh.Uvs, colors, mesh.Indices, material, joints, weights, blend is null ? null : mesh.Uvs2, blend, paint));
         }

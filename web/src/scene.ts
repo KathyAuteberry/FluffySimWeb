@@ -153,10 +153,10 @@ const SUN = 1.9, AMBIENT = 0.8, MIST_SKY = 0.35, MIST = [40, 500];
 // A colour written past the shaders' encoding, given as the display value it should show as.
 const shownAs = (hex: number): THREE.Color => new THREE.Color().setHex(hex, THREE.LinearSRGBColorSpace);
 
-// The weathers lit with the game's own values: Futures Rewritten's P1 and P2 and Dancing Mad's P2. UNVERIFIED, a list of our
+// The weathers lit with the game's own values: Omega Protocol's, Futures Rewritten's P1 and P2 and Dancing Mad's P2. UNVERIFIED, a list of our
 // own: nothing in the weathers' values sets these apart, and each arena has one ambient light for all of them. Under the
 // others the same values make most floors too bright, so they keep the light matched to pictures.
-const GAME_LIT: Record<string, number[]> = { 1238: [2, 35], 1363: [79, 89] };
+const GAME_LIT: Record<string, number[]> = { 1122: [77, 78, 79, 89, 174, 175, 176], 1238: [2, 35], 1363: [79, 89] };
 // Futures Rewritten's P1 stands inside a tower. UNVERIFIED, by eye against a recording: that no sun gets in, how much
 // brighter its two lamps over the floor are than their strength over the square of their distance, and how much stronger
 // and bluer the light from all around is than the arena's own.
@@ -746,10 +746,12 @@ export class SceneView {
       if (state.mapEffects === 'any') return !states || [...states.values()].some((s) => s.has(sub));
       const effect = state.mapEffects.get(slot) ?? 0;
       const shown = states?.get(effect);
+      // UNVERIFIED: a table whose states all list the same pieces (Omega Protocol's Eyes) can't tell them apart.
+      const alike = !!states && states.size > 1 && [...states.values()].every((x) => x.size === shown?.size && [...x].every((id) => shown.has(id)));
       // A light shines while its piece does: the sub id's top byte names the sub-group.
       if (o.userData.light) return shown ? [...shown].some((s) => s >>> 24 === sub >>> 24) : effect !== 4 && effect !== 0;
       // The state table lists the models a capture saw; an effect it never lists follows the group.
-      const listed = !!shown && (!o.userData.effect || [...states!.values()].some((s) => s.has(sub)));
+      const listed = !!shown && !alike && (!o.userData.effect || [...states!.values()].some((s) => s.has(sub)));
       return listed ? shown!.has(sub) : effect !== 4 && effect !== 0;
     }
     if (!Number.isFinite(layerId)) return true;
@@ -1382,9 +1384,10 @@ function shadeAsGame(material: THREE.Material): THREE.Material {
   const dark = data.diffuse && Math.max(...data.diffuse) === 0;
   const glows = data.emissive && Math.max(...data.emissive) > 0;
   if (dark && (glows || Math.max(...data.multiEmissive ?? [0]) > 0) && material.map && !material.emissiveMap) {
-    const glow = glows ? new THREE.Color(...rgb(data.emissive!)) : new THREE.Color(NEBULA, NEBULA, NEBULA);
+    const blank = Number(material.map.userData.bytes) < BLANK;
+    const glow = glows ? new THREE.Color(...rgb(data.emissive!)) : blank ? new THREE.Color(...rgb(data.multiEmissive!)) : new THREE.Color(NEBULA, NEBULA, NEBULA);
     if (data.shader === 'bguvscroll.shpk') glow.multiplyScalar(SCROLLED_SKY);
-    const sky = new THREE.MeshBasicMaterial({ name: material.name, map: material.map, side: material.side, fog: false, color: glow.multiplyScalar(1 / Math.max(1, glow.r, glow.g, glow.b)) });
+    const sky = new THREE.MeshBasicMaterial({ name: material.name, map: material.map, side: material.side, alphaTest: material.alphaTest, fog: blank && !glows, color: glow.multiplyScalar(1 / Math.max(1, glow.r, glow.g, glow.b)) });
     sky.userData = material.userData;
     const [u, v] = data.uvScale ?? [1, 1];
     if (u !== 1 || v !== 1) {
@@ -1395,7 +1398,7 @@ function shadeAsGame(material: THREE.Material): THREE.Material {
     }
     // Plain light without a picture (Trine's rings) shows through the fog above it: drawn after the fog's plane.
     // UNVERIFIED how: by the fog's own formula they lie too deep to be seen, but the game shows them.
-    if (Number(material.map.userData.bytes) < BLANK) sky.transparent = true;
+    if (blank) sky.transparent = true;
     if (/_a3_spa\d/.test(material.name)) skies.push(sky);
     // UNVERIFIED: the weather tints this dome like the clouds'; strength and colour fitted to a recording's stars.
     if (/n4gw_a0_spa\d/.test(material.name)) sky.color.setRGB(0.5, 1.2, 2);
@@ -1412,8 +1415,9 @@ function shadeAsGame(material: THREE.Material): THREE.Material {
   // ring, which the game doesn't show. Its nebulae have one too.
   const layered = !!data.layers && !(material.aoMap && Number(material.aoMap.userData.bytes) < BLANK);
   if (data.layers && !layered) material.aoMap = null;
-  const ground = data.shader === 'bg.shpk' && !material.emissiveMap && !!material.map;
+  const ground = /^bg(uvscroll)?\.shpk$/.test(data.shader) && !material.emissiveMap && !!material.map;
   if (ground) drawGround(material, data, layered);
+  else if (layered) material.aoMap = null;
   else if (data.diffuse) material.color.multiply(new THREE.Color(...rgb(data.diffuse)));
   if (material.emissiveMap && data.emissive) {
     material.emissiveMap.colorSpace = THREE.NoColorSpace;

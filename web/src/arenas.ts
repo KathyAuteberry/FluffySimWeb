@@ -1,9 +1,10 @@
 // Pieces no phase shows. UNVERIFIED: Unending Coil's red blade, as wide as Nael, stands in the middle of the floor
 // where the party and the boss fight. Its shared group likely brings it down at a cutscene; no packet names it.
-export const NEVER_SHOWN: Record<number, RegExp> = { 733: /f1b4_q2_swod1/ };
+// Omega Protocol's cutscene layers hold floors and lamps of their own, under the same weathers as the fight's.
+export const NEVER_SHOWN: Record<number, RegExp> = { 733: /f1b4_q2_swod1/, 1122: /^\w*?\d+:?cut_/ };
 
 // Layers named after a boss belong to its phase alone; without this every phase's floor, sky and lights
-// show at once. Read from the names, UNVERIFIED against the game. Layers of the cutscenes never show.
+// show at once. Read from the names, UNVERIFIED against the game.
 // Dragonsong's names count stages rather than phases, so it stays as it is. Where the extracted weather table
 // names a piece, that decides instead.
 const PHASE_LAYERS: Record<number, { layer: RegExp; phases: RegExp }[]> = {
@@ -18,7 +19,6 @@ const PHASE_LAYERS: Record<number, { layer: RegExp; phases: RegExp }[]> = {
     { layer: /boss1/, phases: /P1|I1/ }, { layer: /boss2/, phases: /P2|I2/ }, { layer: /boss3/, phases: /P3/ }, { layer: /boss4/, phases: /P4/ },
   ],
   1122: [ // Omega Protocol
-    { layer: /cut_/, phases: /(?!)/ },
     { layer: /p1_/, phases: /P1/ }, { layer: /p2_/, phases: /P2/ }, { layer: /p3_/, phases: /P3/ }, { layer: /p4_/, phases: /P4/ },
     { layer: /p5_/, phases: /P5/ }, { layer: /p7_/, phases: /P6/ },
   ],

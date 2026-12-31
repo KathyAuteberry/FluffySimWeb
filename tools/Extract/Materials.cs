@@ -129,8 +129,9 @@ static class Materials
                     found[name] = m.ShaderValues.Skip(c.ValueOffset / 4).Take(c.ValueSize / 4).ToArray();
             // bg.shpk: the vertices' colours, less a half, are added to the picture.
             if (m.ShaderKeys.Any(k => k.Category == 0x4F4F0636 && k.Value == 0xBD94649A)) found["painted"] = [1];
-            // GetValues = GetMultiValues: two layers, each with its own texture layout and colour.
-            if (m.ShaderKeys.Any(k => k.Category == 0xB616DC5A && k.Value == 0x1DF2985C)) found["layers"] = [2];
+            // GetValues = GetMultiValues: two layers, each with its own texture layout and colour. UNVERIFIED: what sets
+            // the second value apart; Omega Protocol's golden rings have it, and their gold is their second picture.
+            if (m.ShaderKeys.Any(k => k.Category == 0xB616DC5A && k.Value is 0x1DF2985C or 0xE49AD72B)) found["layers"] = [2];
             else { found.Remove("multiDiffuse"); found.Remove("multiEmissive"); }
             // bg.shpk lays its colour pictures by the normal maps' scale times their own.
             if (found.Remove("uvBase", out var under) && shader == "bg.shpk") found["uvScale"] = [.. found.GetValueOrDefault("uvScale", [1, 1, 1, 1]).Zip(under, (x, y) => x * y)];
