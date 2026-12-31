@@ -410,6 +410,10 @@ interface BinderDef { start: BinderPoint; goal: BinderPoint; carry: Curve | null
 // they look the same.
 const LENS_SCALE = 5;
 
+// The limit cut numbers. UNVERIFIED, by eye against recordings of two fights: how much of their light shows. In full, the
+// page's glow washed their patterned dots together into white, where the game keeps them apart.
+export const NUMBERS = /^vfx\/lockon\/eff\/(m0361trg_a\d|sph_lockon\d_num|r1fz_lockon_num)/, NUMBER_TONE = 0.6;
+
 class EffectDef {
   readonly timelines: TimelineDef[];
   // Its timelines that start by themselves, and those that wait for a trigger, by number.
@@ -433,12 +437,12 @@ class EffectDef {
   readonly drawOrder: number;
   readonly tint: THREE.Color;
 
-  constructor(tree: Tree, private readonly base: string, readonly omen = false) {
+  constructor(tree: Tree, private readonly base: string, readonly omen = false, tone = 1) {
     const root = get<Tree>(tree, 'AVFX')!;
     this.revised = new THREE.Matrix4().compose(
       new THREE.Vector3(num(root, 'RvPx'), num(root, 'RvPy'), num(root, 'RvPz')), new THREE.Quaternion(),
       new THREE.Vector3(num(root, 'RvSx', 1), num(root, 'RvSy', 1), num(root, 'RvSz', 1)));
-    this.tint = new THREE.Color(num(root, 'RvR', 1), num(root, 'RvG', 1), num(root, 'RvB', 1));
+    this.tint = new THREE.Color(num(root, 'RvR', 1), num(root, 'RvG', 1), num(root, 'RvB', 1)).multiplyScalar(tone);
     this.drawOrder = num(root, 'DwOT');
     this.softRange = Math.max(0.01, num(root, 'SPFR', 1));
     const schd = all<Tree>(root, 'Schd')[0];
@@ -1102,7 +1106,11 @@ export class Effect {
     // 40) came 1 s after the game's; read on the timeline's frame, the Oracle's cast lost its
     // white burst (counts at 5–13 on an emitter started at 17).
     const count = Math.max(0, Math.round(run.def.count?.count(frame) ?? 1));
-    const steady = run.def.interval?.keys.length === 1 && run.def.interval.value(0) === DEFAULT_INTERVAL && run.def.count?.keys.length === 1;
+    const counts = run.def.count?.keys ?? [];
+    // One at a time until a step to none is steady too: a limit cut's 21 dots and as many lit ones as its number
+    // cannot come one a second before it stops at frame 120.
+    const stops = counts.length === 2 && counts[0][4] === 1 && counts[1][0] >= DEFAULT_INTERVAL && counts[1][1] === KeyType.Step && counts[1][4] === 0;
+    const steady = run.def.interval?.keys.length === 1 && run.def.interval.value(0) === DEFAULT_INTERVAL && (counts.length === 1 || stops);
     if (count === 0) return;
     const allowed = (item: EmitterItem) => {
       const made = run.created.get(item) ?? 0, n = Math.min(steady && item.limit !== Infinity ? item.limit : count, item.limit - made);
@@ -1143,7 +1151,7 @@ export class Effect {
         const start = (f: number): void => {
           if ((this.crowds.get(def) ?? 0) >= MAX_RUNS) return;
           this.crowds.set(def, (this.crowds.get(def) ?? 0) + 1);
-          const at = points ? new THREE.Vector3().fromArray(this.def.emitPoints[run.def.model], (n % points) * 6) : born(run, item, f, new THREE.Vector3());
+          const at = points ? new THREE.Vector3().fromArray(this.def.emitPoints[run.def.model], (nth % points) * 6) : born(run, item, f, new THREE.Vector3());
           const child: EmitterRun = { def, age: 0, life: def.life, track: run.track, next: 0, matrix: new THREE.Matrix4(), rotation: new THREE.Quaternion(), binder: null, lens: run.lens, size: run.size, done: false, created: new Map(), pending: [], spread: { pos: def.pos.spread(), rot: def.rot.spread(), scl: def.scl.spread() }, parent: { run, at, scaled: item.scaled, injected: injected(item, nth, run.def.order) } };
           this.runs.push(child);
           this.sound(def);
@@ -1917,7 +1925,7 @@ export class VfxSystem {
     if (!p) {
       p = this.ready.then(() => (this.index?.absent?.includes(path) ? null : fetch(`${this.base}${path.replace(/\.avfx$/, '.json')}`)))
         .then((r) => (r?.ok ? r.json() : null))
-        .then((tree) => (tree ? new EffectDef(tree as Tree, this.base, path.startsWith('vfx/omen/')) : null))
+        .then((tree) => (tree ? new EffectDef(tree as Tree, this.base, path.startsWith('vfx/omen/'), NUMBERS.test(path) ? NUMBER_TONE : 1) : null))
         .catch(() => null);
       this.defs.set(path, p);
     }

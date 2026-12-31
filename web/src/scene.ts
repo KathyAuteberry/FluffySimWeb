@@ -18,7 +18,7 @@ import { lightByLamps, takeLamps, type Lamp } from './lamps';
 import { Sky, type WeatherLook } from './sky';
 import { SceneEffects, tethers } from './effects';
 import { ScreenPipeline } from './screenfx';
-import { softDepth } from './vfx';
+import { NUMBERS, softDepth } from './vfx';
 
 interface ActorView {
   key: string;
@@ -1121,7 +1121,9 @@ export class SceneView {
       v.set(a.x, a.y + (isParty ? 2.2 : Math.max(3, a.radius * 1.5)), a.z).project(this.camera);
       if (v.z > 1) { view.label.style.display = 'none'; continue; }
       view.label.style.display = '';
-      view.label.style.transform = `translate(-50%, -100%) translate(${((v.x + 1) / 2) * w}px, ${((1 - v.y) / 2) * h}px)`;
+      // Under a limit cut number, whose lowest dots it would cover from afar.
+      const numbered = [...client?.lockons.values() ?? []].some((l) => l.actor === a.id && NUMBERS.test(l.path ?? this.effects.vfx.lockonPath(l.id!) ?? ''));
+      view.label.style.transform = `translate(-50%, ${numbered ? 0 : -100}%) translate(${((v.x + 1) / 2) * w}px, ${((1 - v.y) / 2) * h}px)`;
       // Only for a marker without an effect to show.
       const lockons = [...client?.lockons ?? []].filter(([key, l]) => l.actor === a.id && l.id !== undefined && !this.effects.has(key));
       const text = (isParty ? (a.role ? shortRole(a.role) : t('You')) : npcName(a.displayName || a.name)) + lockons.map(([, l]) => ` ◎${l.id}`).join('');
