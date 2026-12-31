@@ -1,25 +1,26 @@
 // Where the page draws the player between the sim's answers (src/walk.ts).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Walk } from './src/walk.ts';
+import { Steps, Walk } from './src/walk.ts';
 
 const RUN = 6.5;
 // A sim that answers `late` frames after it is asked, one question at a time, as sim.ts's worker does.
 function play({ frames, dt = 1 / 144, late = () => 1, input, sim = {} }) {
   const walk = new Walk(), at = { x: 0, z: 0, rot: 0 }, out = [];
-  let snapshot = { ...at }, asked = null, due = 0, owed = 0;
+  let snapshot = { ...at }, asked = null, due = 0;
+  const owed = new Steps(5);
   for (let n = 0; n < frames; n++) {
     const i = { x: 0, z: 0, facing: NaN, ...input(n) };
     let answered = null;
-    owed += dt;
+    owed.add({ dt, ...i });
     if (asked && n >= due) {
       const m = sim.move?.(n) ?? { x: asked.x * RUN * asked.dt, z: asked.z * RUN * asked.dt };
       at.x += m.x; at.z += m.z;
-      if (asked.x || asked.z) at.rot = Math.atan2(asked.x, asked.z);
+      if (!Number.isNaN(asked.facing)) at.rot = asked.facing;
       answered = asked; asked = null; snapshot = { ...at };
     }
-    if (!asked) { asked = { dt: owed, ...i }; due = n + late(n); owed = 0; }
-    out.push({ sim: { ...snapshot }, ...walk.place(snapshot, dt, answered, [asked, ...(owed ? [{ dt: owed, ...i }] : [])], 1, false) });
+    if (!asked) { asked = owed.take(); due = n + late(n); }
+    out.push({ sim: { ...snapshot }, ...walk.place(snapshot, dt, answered, [asked, owed.sum(), { dt: 0, ...i }], 1, false) });
   }
   return out;
 }
@@ -56,4 +57,16 @@ test('a turn about is drawn within a sixth of a second', () => {
   const o = play({ frames: 60, input: (n) => ({ z: n < 20 ? 1 : -1 }) });
   assert.ok(Math.abs(o[24].rot) > 0.1 && Math.abs(o[24].rot) < 1);
   assert.ok(Math.abs(Math.cos(o[20 + 24].rot) + 1) < 1e-6);
+});
+
+test('however slow the sim is, letting go or turning ends where the keys said, with nothing taken back', () => {
+  for (const late of [1, 2, 5, 9]) for (let end = 60; end < 60 + late + 1; end++) {
+    const stop = play({ frames: 120, dt: 1 / 60, late: () => late, input: (n) => ({ x: n >= 10 && n < end ? 1 : 0 }) });
+    const reached = (end - 10) * RUN / 60;
+    assert.ok(Math.abs(stop.at(-1).x - reached) < 1e-6, `late ${late}: ${stop.at(-1).x}, not ${reached}`);
+    assert.ok(paces(stop, 1 / 60).every((v) => v > -1e-6), `late ${late}: pulled back`);
+    const turn = play({ frames: 120, dt: 1 / 60, late: () => late, input: (n) => (n < end ? { x: 1 } : n < 90 ? { z: 1 } : {}) });
+    assert.ok(Math.abs(turn.at(-1).x - end * RUN / 60) < 1e-6 && Math.abs(turn.at(-1).z - (90 - end) * RUN / 60) < 1e-6, `late ${late}: turn`);
+    assert.ok(turn.every((p, i) => !i || p.x >= turn[i - 1].x - 1e-6), `late ${late}: pulled back in a turn`);
+  }
 });

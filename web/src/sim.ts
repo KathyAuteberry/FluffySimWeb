@@ -6,7 +6,7 @@ import { startRuntime, type HostExports, type SimReply, type SimRequest } from '
 import type { Button } from './hotbar';
 import type { Form } from './settings';
 import type { CatalogEntry, Snapshot } from './types';
-import type { Sent } from './walk';
+import { Steps, type Sent } from './walk';
 
 // The sheets DataminingGameData reads; tools/Extract writes them from the game install.
 const SHEETS = [
@@ -36,7 +36,8 @@ export abstract class Sim {
   // Takes the sim `dt` seconds on. From a worker the answer comes a frame later: this returns the
   // newest state there is, and never the same packets twice.
   abstract frame(dt: number, moveX: number, moveZ: number, facing: number): Snapshot | null;
-  // Of the player's walking, what the last frame()'s snapshot was the first to take in, and what it hasn't yet.
+  // Of the player's walking, what the last frame()'s snapshot was the first to take in, and what it hasn't yet:
+  // last comes what the player does right now, which takes no time of its own.
   answered: Sent | null = null;
   underway: Sent[] = [];
 
@@ -158,6 +159,7 @@ class PageSim extends Sim {
     this.cost.parse = performance.now() - t1;
     this.cost.bytes = json.length;
     this.answered = { dt, x: moveX, z: moveZ, facing };
+    this.underway = [{ ...this.answered, dt: 0 }];
     return snapshot;
   }
 }
@@ -172,7 +174,7 @@ class WorkerSim extends Sim {
   private nextId = 1;
   // The frame asked for and not yet answered; time passing meanwhile goes with the next one.
   private asked = 0;
-  private owed = 0;
+  private readonly owed = new Steps(CATCH_UP);
   private flight: Sent | null = null;
   private arrived: string[] = [];
   private latest: Snapshot | null = null;
@@ -210,7 +212,8 @@ class WorkerSim extends Sim {
   // What the run before still had to say must not reach the new one.
   async start(id: string, strat: number, seed: number, role: number, job: number, bot: boolean): Promise<string> {
     this.arrived = [];
-    this.asked = this.owed = 0;
+    this.asked = 0;
+    this.owed.take();
     this.flight = null;
     this.latest = null;
     const error = await super.start(id, strat, seed, role, job, bot);
@@ -228,15 +231,15 @@ class WorkerSim extends Sim {
   }
 
   frame(dt: number, moveX: number, moveZ: number, facing: number): Snapshot | null {
-    this.owed = Math.min(CATCH_UP, this.owed + dt);
+    const now: Sent = { dt, x: moveX, z: moveZ, facing };
+    this.owed.add(now);
     this.answered = this.asked ? null : this.flight;
     if (!this.asked) {
       this.asked = this.nextId++;
-      this.flight = { dt: this.owed, x: moveX, z: moveZ, facing };
-      this.send({ id: this.asked, frame: { dt: this.owed, moveX, moveZ, facing } });
-      this.owed = 0;
+      this.flight = this.owed.take();
+      this.send({ id: this.asked, frame: { dt: this.flight.dt, moveX: this.flight.x, moveZ: this.flight.z, facing: this.flight.facing } });
     }
-    this.underway = [...(this.flight ? [this.flight] : []), ...(this.owed ? [{ dt: this.owed, x: moveX, z: moveZ, facing }] : [])];
+    this.underway = [...(this.flight ? [this.flight] : []), this.owed.sum(), { ...now, dt: 0 }];
     const began = performance.now(), snapshots = this.arrived.map((json) => JSON.parse(json) as Snapshot);
     this.cost.bytes = this.arrived.reduce((n, json) => n + json.length, 0);
     this.arrived = [];

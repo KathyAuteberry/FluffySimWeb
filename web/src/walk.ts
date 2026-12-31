@@ -19,6 +19,35 @@ const TURN = 20;
 export const turned = (from: number, to: number): number => Math.atan2(Math.sin(to - from), Math.cos(to - from));
 const heading = (s: Sent): number => (Number.isNaN(s.facing) ? (s.x || s.z ? Math.atan2(s.x, s.z) : NaN) : s.facing);
 
+// Frames the sim is too busy to hear of yet, made into one that ends where they do. Sent with the newest
+// keys alone, a key let go meanwhile took back the last steps of the run.
+export class Steps {
+  private dt = 0;
+  private x = 0;
+  private z = 0;
+  private facing = NaN;
+  private readonly longest: number;
+
+  constructor(longest: number) { this.longest = longest; }
+
+  add(s: Sent): void {
+    const dt = Math.min(s.dt, this.longest - this.dt), h = heading(s);
+    this.dt += dt;
+    this.x += s.x * dt;
+    this.z += s.z * dt;
+    if (!Number.isNaN(h)) this.facing = h;
+  }
+
+  sum(): Sent { return { dt: this.dt, x: this.dt ? this.x / this.dt : 0, z: this.dt ? this.z / this.dt : 0, facing: this.facing }; }
+
+  take(): Sent {
+    const sum = this.sum();
+    this.dt = this.x = this.z = 0;
+    this.facing = NaN;
+    return sum;
+  }
+}
+
 export class Walk {
   private seen: { x: number; z: number } | null = null;
   private at: Placed | null = null;
@@ -31,7 +60,7 @@ export class Walk {
   reset(): void { this.seen = this.at = null; this.rate = RUN; this.carried = this.refused = false; }
 
   // `answered`: what the newest snapshot has taken in since the last look, null if it is the same one.
-  // `underway`: what it has not. `speed`: how fast the sim's clock runs.
+  // `underway`: what it has not, the newest last. `speed`: how fast the sim's clock runs.
   place(me: { x: number; z: number; rot: number }, dt: number, answered: Sent | null, underway: Sent[], speed: number, paused: boolean): Placed {
     if (answered && !paused) this.learn(me, answered, speed);
     if (!this.seen || answered) this.seen = { x: me.x, z: me.z };
