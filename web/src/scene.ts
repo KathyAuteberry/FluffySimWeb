@@ -763,8 +763,9 @@ export class SceneView {
       if (state.mapEffects === 'any') return !states || [...states.values()].some((s) => s.has(sub));
       const effect = state.mapEffects.get(slot) ?? 0;
       const shown = states?.get(effect);
-      // UNVERIFIED: a table whose states all list the same pieces (Omega Protocol's Eyes) can't tell them apart.
-      const alike = !!states && states.size > 1 && [...states.values()].every((x) => x.size === shown?.size && [...x].every((id) => shown.has(id)));
+      // UNVERIFIED: a table whose states all list the same pieces (Omega Protocol's Eyes) can't tell them apart. A piece
+      // such a table leaves out stays hidden: the mask of Dancing Mad's P3 clouds lay under its floor in red and white.
+      const alike = !!states && states.size > 1 && !!shown?.has(sub) && [...states.values()].every((x) => x.size === shown?.size && [...x].every((id) => shown.has(id)));
       // A light shines while its piece does: the sub id's top byte names the sub-group.
       if (o.userData.light) return shown ? [...shown].some((s) => s >>> 24 === sub >>> 24) : effect !== 4 && effect !== 0;
       // The state table lists the models a capture saw; an effect it never lists follows the group.
