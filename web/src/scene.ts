@@ -161,14 +161,21 @@ const SUN = 1.9, AMBIENT = 0.8, MIST_SKY = 0.35, MIST = [40, 500];
 // A colour written past the shaders' encoding, given as the display value it should show as.
 const shownAs = (hex: number): THREE.Color => new THREE.Color().setHex(hex, THREE.LinearSRGBColorSpace);
 
-// The weathers lit with the game's own values: Omega Protocol's, Futures Rewritten's P1 and P2 and Dancing Mad's P2. UNVERIFIED, a list of our
-// own: nothing in the weathers' values sets these apart, and each arena has one ambient light for all of them. Under the
+// The weathers lit with the game's own values: Dragonsong's, Omega Protocol's, Futures Rewritten's P1 and P2 and Dancing Mad's P2. UNVERIFIED, a list of our
+// own: nothing in the weathers' values sets these apart. Under the
 // others the same values make most floors too bright, so they keep the light matched to pictures.
-const GAME_LIT: Record<string, number[]> = { 1122: [77, 78, 79, 89, 174, 175, 176], 1238: [2, 35], 1363: [79, 89] };
-// Futures Rewritten's P1 stands inside a tower. UNVERIFIED, by eye against a recording: that no sun gets in, how much
-// brighter its two lamps over the floor are than their strength over the square of their distance, and how much stronger
-// and bluer the light from all around is than the arena's own.
-const INDOORS: Record<string, { weather: number; lamps: number; around: number[] }> = { 1238: { weather: 2, lamps: 30, around: [1.2, 1.8, 3.6] } };
+const GAME_LIT: Record<string, number[]> = { 968: [2, 3, 44, 45, 46, 47, 66, 170], 1122: [77, 78, 79, 89, 174, 175, 176], 1238: [2, 35], 1363: [79, 89] };
+// Arenas under a roof, by territory and weather: Futures Rewritten's P1 and Dragonsong's P2. UNVERIFIED, by eye against
+// recordings: that no sun gets in, how much brighter the lamps over the floor are than their strength over the square of
+// their distance, and how the light from all around differs from the arena's own.
+const INDOORS: Record<string, { lamps: number; around: number[] }> = {
+  '1238 2': { lamps: 30, around: [1.2, 1.8, 3.6] },
+  '968 45': { lamps: 18, around: [0.3, 0.15, 0.1] },
+};
+// UNVERIFIED, measured on the floors of a recording: how much of each colour of a weather's light shows in Dragonsong.
+const DIMMED: Record<string, number[]> = { '968 3': [0.4, 0.3, 0.25], '968 46': [0.55, 0.6, 0.75], '968 47': [0.42, 0.5, 0.84], '968 66': [0.6, 0.55, 0.5] };
+// UNVERIFIED: what everything far away fades into where a recording shows another colour than the weather's fog, sky included.
+const FAR_HAZE: Record<string, number> = { '968 2': 0xa5582c };
 // The game multiplies a surface's colour by the light on it, where three.js also divides by pi. Its lights are their
 // colour, linear, times their strength.
 const GAME_LIGHT = Math.PI;
@@ -684,7 +691,7 @@ export class SceneView {
   private lightArena(): void {
     const { phase, weather } = this.shownState, look = this.weather?.looks[weather], own = FILLS[`${this.arenaTerritory} ${phase}`];
     const around = GAME_LIT[this.arenaTerritory]?.includes(weather) ? look?.around : undefined;
-    const indoors = INDOORS[this.arenaTerritory]?.weather === weather ? INDOORS[this.arenaTerritory] : undefined, lamps: Lamp[] = [];
+    const place = `${this.arenaTerritory} ${weather}`, indoors = INDOORS[place], far = FAR_HAZE[place], dim = DIMMED[place], lamps: Lamp[] = [];
     this.arena?.traverse((o) => {
       if (o.userData.light) { lightLamp(o as THREE.SpotLight, !!around); if (indoors) (o as THREE.SpotLight).intensity *= indoors.lamps; }
       if (o.userData.lamp && o.visible && around) lamps.push(o.userData.lamp as Lamp);
@@ -699,6 +706,7 @@ export class SceneView {
     if (around) {
       this.arenaFill.color.fromArray(around.map((v, i) => v * (indoors?.around[i] ?? 1))); this.arenaFill.groundColor.copy(this.arenaFill.color); this.arenaFill.intensity = GAME_LIGHT;
       squared(look.sun, this.arenaSun.color); this.arenaSun.intensity = indoors ? 0 : GAME_LIGHT * look.sun[3];
+      if (dim) for (const light of [this.arenaFill.color, this.arenaFill.groundColor, this.arenaSun.color]) light.multiply(new THREE.Color().fromArray(dim));
     } else if (!own) {
       const [above, , below] = look.ambient;
       this.arenaFill.color.setRGB(above[0] / 255, above[1] / 255, above[2] / 255, THREE.SRGBColorSpace);
@@ -709,15 +717,16 @@ export class SceneView {
     }
     const mist = look.mist * MIST_SKY, high = new THREE.Color().setRGB(...look.skyHigh.slice(0, 3).map((c) => c / 255) as [number, number, number], THREE.SRGBColorSpace).toArray();
     this.haze.color.setRGB(...[0, 1, 2].map((i) => Math.min(1, look.fog[i] / 255 + mist * high[i])) as [number, number, number], THREE.LinearSRGBColorSpace);
+    if (far !== undefined) this.haze.color.copy(shownAs(far));
     this.haze.near = look.fogNear;
     this.haze.far = look.fogNear + (look.fogFar - look.fogNear) / Math.max(0.001, look.fogMost);
     if (mist) { this.haze.near = MIST[0]; this.haze.far = MIST[1]; }
     lightBackdrop(look, this.haze, !mist);
-    this.sky.show(look.sky ? `${import.meta.env.BASE_URL}assets/territory/${this.arenaTerritory}/sky-${look.sky}.png` : null, this.haze.color, new THREE.Color().setRGB(mist * high[0], mist * high[1], mist * high[2], THREE.LinearSRGBColorSpace), look.fogOnSky * Math.min(1, look.fogMost), mist ? 1 : 0);
+    this.sky.show(look.sky ? `${import.meta.env.BASE_URL}assets/territory/${this.arenaTerritory}/sky-${look.sky}.png` : null, this.haze.color, new THREE.Color().setRGB(mist * high[0], mist * high[1], mist * high[2], THREE.LinearSRGBColorSpace), far !== undefined ? 1 : look.fogOnSky * Math.min(1, look.fogMost), mist ? 1 : 0);
   }
 
-  // Where nobody knows which layers belong to a phase, the lights of every phase shine at once (46 in
-  // Dragonsong, 111 in Alexander) and burn the floor white. UNVERIFIED: the layer that lights the floor
+  // Where nobody knows which layers belong to a phase, the lights of every phase shine at once (111 in
+  // Alexander) and burn the floor white. UNVERIFIED: the layer that lights the floor
   // most stands for all, and no part of the floor gets more than Futures Rewritten's does.
   private dimLights(): number {
     const layers = new Map<string, THREE.SpotLight[]>();

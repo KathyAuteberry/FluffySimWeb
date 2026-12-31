@@ -5,8 +5,8 @@ export const NEVER_SHOWN: Record<number, RegExp> = { 733: /f1b4_q2_swod1/, 1122:
 
 // Layers named after a boss belong to its phase alone; without this every phase's floor, sky and lights
 // show at once. Read from the names, UNVERIFIED against the game.
-// Dragonsong's names count stages rather than phases, so it stays as it is. Where the extracted weather table
-// names a piece, that decides instead.
+// Dragonsong's names count stages rather than phases, so it has no rules here: its weathers tell its phases apart.
+// Where the extracted weather table names a piece, that decides instead.
 const PHASE_LAYERS: Record<number, { layer: RegExp; phases: RegExp }[]> = {
   733: [ // Unending Coil
     { layer: /Boss1/, phases: /Twintania/ }, { layer: /Boss2/, phases: /Nael/ }, { layer: /Boss3/, phases: /I1|P3|P4|P5/ },
@@ -31,6 +31,10 @@ export function otherPhase(territory: number, phase: string | undefined, layerNa
 
 // The weathers a phase goes through, to read its pieces ahead of a fight nobody rehearsed.
 const PHASE_WEATHERS: Record<number, Record<string, number[]>> = {
+  968: {
+    'P1 The Holy See': [2], 'P2 King Thordan': [45], 'P3 Nidhogg': [66], 'P4 Eyes': [3, 2], 'P5 Alternate Thordan': [46],
+    'P6 Double Dragons': [3], 'P7 Dragon-king Thordan': [47],
+  },
   1238: { P1: [2], P2: [35], P3: [105, 106], P4: [105, 106], P5: [108] },
   1363: { P1: [78], P2: [79, 89], P3: [174], P4: [174], P5: [175] },
 };
