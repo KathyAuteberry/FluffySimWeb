@@ -90,6 +90,14 @@ static class Arena
         foreach (var sky in looks.Values.Select(l => l.Sky).Where(s => s != 0).Distinct())
             if (game.GetFile<TexFile>($"bgcommon/nature/sky/texture/sky_{sky:D3}.tex") is { } picture)
                 File.WriteAllBytes(Path.Combine(dir, $"sky-{sky}.png"), Png.FromBgra(picture.ImageData, picture.Header.Width, picture.Header.Height));
+        // Their pictures: red how much light a place gets (the blue of a surface direction), green how much cloud there is.
+        foreach (var (kind, number) in looks.Values.Select(l => l.Clouds).OfType<Env.Cloud>().SelectMany(c => new[] { ("cloud", c.Above), ("cloudside", c.Around) }).Where(c => c.Item2 != 0).Distinct())
+            if (game.GetFile<TexFile>($"bgcommon/nature/cloud/texture/{kind}_{number:D3}.tex") is { } picture)
+            {
+                var all = picture.ImageData.ToArray();
+                for (var at = 0; at < all.Length; at += 4) (all[at], all[at + 1], all[at + 2], all[at + 3]) = (0, all[at + 3], all[at], 255);
+                File.WriteAllBytes(Path.Combine(dir, $"{kind}-{number}.png"), Png.FromBgra(all, picture.Header.Width, picture.Header.Height));
+            }
         File.WriteAllText(Path.Combine(dir, "weather.json"), System.Text.Json.JsonSerializer.Serialize(new { weathers, shown = weathered, looks }, new System.Text.Json.JsonSerializerOptions { PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase }));
         // The endless motions of its pieces: a model's fifth name field lists its own, innermost first.
         File.WriteAllText(Path.Combine(dir, "motions.json"), System.Text.Json.JsonSerializer.Serialize(motions, new System.Text.Json.JsonSerializerOptions { PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase }));

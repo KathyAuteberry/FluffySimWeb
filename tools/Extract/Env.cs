@@ -38,8 +38,12 @@ static class Env
     // mist is that lies below a height; sky: the colours above and below, and the number of its picture.
     // The sky's two colours are also those of the fog planes, whose strengths are veil: the even part's and the clouds'.
     // around: the arena's own ambient light, linear, the same from every side.
+    // clouds: the numbers of the picture overhead and of the one around the horizon, the power their light is raised to
+    // (UNVERIFIED), and their colours on the sun's side and away from it.
     // filter: the colour filter's brightness, contrast, and the ends of its curve (0 and 1 leave colours alone).
-    public sealed record Look(float[] Sun, float[][] Ambient, float[] Fog, float FogNear, float FogMost, float FogFar, float FogOnSky, float Mist, float[] SkyHigh, float[] SkyLow, uint Sky, float[] Veil, float[] Filter, float[]? Around);
+    public sealed record Look(float[] Sun, float[][] Ambient, float[] Fog, float FogNear, float FogMost, float FogFar, float FogOnSky, float Mist, float[] SkyHigh, float[] SkyLow, uint Sky, float[] Veil, float[] Filter, float[]? Around, Cloud? Clouds);
+
+    public sealed record Cloud(uint Above, uint Around, float Power, float[] Lit, float[] Shaded);
 
     public static SortedDictionary<uint, Look> Looks(GameData game, string level, string? ambient)
     {
@@ -56,11 +60,12 @@ static class Env
             float F(int at) => BinaryPrimitives.ReadSingleLittleEndian(d.AsSpan(at));
             // A colour stands apart, its place counted from the key: red, green, blue, 255 and a strength.
             float[] Colour(int key, int field) { var at = key + I(d, key + field); return [d[at], d[at + 1], d[at + 2], F(at + 4)]; }
-            int sun = Key(0), glints = Key(1), fog = Key(13), sky = Key(7), filter = Key(10);
+            int sun = Key(0), glints = Key(1), fog = Key(13), sky = Key(7), filter = Key(10), clouds = Key(2);
             if (sun < 0 || glints < 0 || fog < 0) continue;
             looks[weather] = new(Colour(sun, 4), [Colour(glints, 4), Colour(glints, 8), Colour(glints, 12)], Colour(fog, 4), F(fog + 8), F(fog + 12) * F(fog + 20), F(fog + 16), F(fog + 20) * F(fog + 24), F(fog + 36),
                 sky < 0 ? [0, 0, 0, 0] : Colour(sky, 8), sky < 0 ? [0, 0, 0, 0] : Colour(sky, 12), (uint)I(d, pictures + 4),
-                sky < 0 ? [0, 0] : [F(sky + 16), F(sky + 20)], filter < 0 ? [0, 0, 0, 1] : [F(filter + 12), F(filter + 16), F(filter + 40), F(filter + 44)], around.Count == 0 ? null : around[Math.Clamp(order.IndexOf(weather), 0, around.Count - 1)]);
+                sky < 0 ? [0, 0] : [F(sky + 16), F(sky + 20)], filter < 0 ? [0, 0, 0, 1] : [F(filter + 12), F(filter + 16), F(filter + 40), F(filter + 44)], around.Count == 0 ? null : around[Math.Clamp(order.IndexOf(weather), 0, around.Count - 1)],
+                clouds < 0 || I(d, clouds + 4) + I(d, clouds + 8) == 0 ? null : new((uint)I(d, clouds + 4), (uint)I(d, clouds + 8), F(clouds + 16), Colour(clouds, 20), Colour(clouds, 24)));
         }
         return looks;
     }

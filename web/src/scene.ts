@@ -14,7 +14,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { type ArenaParts, loadArenaFile } from './arenafile';
 import { otherPhase, phaseWeathers, NEVER_SHOWN, SHOWN_TOO } from './arenas';
 import { poseLikeHavok } from './bones';
-import { fogMaterial, lightBackdrop, runBackdrop, shaftMaterial, type BackdropData } from './backdrop';
+import { fogMaterial, fogWantsDepth, lightBackdrop, runBackdrop, shaftMaterial, type BackdropData } from './backdrop';
 import { lightByLamps, takeLamps, type Lamp } from './lamps';
 import { Sky, type WeatherLook } from './sky';
 import { SceneEffects, tethers } from './effects';
@@ -725,14 +725,16 @@ export class SceneView {
     const mist = look.mist * MIST_SKY, high = new THREE.Color().setRGB(...look.skyHigh.slice(0, 3).map((c) => c / 255) as [number, number, number], THREE.SRGBColorSpace).toArray();
     this.haze.color.setRGB(...[0, 1, 2].map((i) => Math.min(1, look.fog[i] / 255 + mist * high[i])) as [number, number, number], THREE.LinearSRGBColorSpace);
     if (far !== undefined) this.haze.color.copy(shownAs(far));
-    // With a colour of its own for what is far away, only the fog under the arena takes the void's.
-    const lift = new THREE.Color().fromArray(VOIDS[place] ?? [1, 1, 1]), tint = far === undefined ? lift : new THREE.Color(1, 1, 1);
+    const tint = new THREE.Color().fromArray(VOIDS[place] ?? [1, 1, 1]);
     this.haze.color.multiply(tint);
     this.haze.near = look.fogNear;
     this.haze.far = FAR_REACH[place] ?? look.fogNear + (look.fogFar - look.fogNear) / Math.max(0.001, look.fogMost);
     if (mist) { this.haze.near = MIST[0]; this.haze.far = MIST[1]; }
-    lightBackdrop(look, far === undefined ? this.haze : new THREE.Fog(this.haze.color.clone().multiply(lift), look.fogNear, look.fogFar), !mist);
-    this.sky.show(look.sky ? `${import.meta.env.BASE_URL}assets/territory/${this.arenaTerritory}/sky-${look.sky}.png` : null, this.haze.color, new THREE.Color().setRGB(mist * high[0], mist * high[1], mist * high[2], THREE.LinearSRGBColorSpace), look.fogOnSky * Math.min(1, look.fogMost), mist || far !== undefined ? 1 : 0, tint, SKIES[place] === undefined ? null : shownAs(SKIES[place]));
+    // UNVERIFIED: where recordings show one colour all around, the fog below is it from close by.
+    lightBackdrop(look, far === undefined ? this.haze : new THREE.Fog(this.haze.color, 0, this.haze.far / 10), !mist, PRESET.has(String(this.arenaTerritory)));
+    const shown = (c: number[]) => c.slice(0, 3).map((v) => v / 255 * c[3]), picture = (kind: string, n: number) => (n ? `${import.meta.env.BASE_URL}assets/territory/${this.arenaTerritory}/${kind}-${n}.png` : null);
+    this.sky.show(look.sky ? `${import.meta.env.BASE_URL}assets/territory/${this.arenaTerritory}/sky-${look.sky}.png` : null, this.haze.color, new THREE.Color().setRGB(mist * high[0], mist * high[1], mist * high[2], THREE.LinearSRGBColorSpace), look.fogOnSky * Math.min(1, look.fogMost), mist || far !== undefined ? 1 : 0, tint, SKIES[place] === undefined ? null : shownAs(SKIES[place]),
+      look.clouds && { ring: picture('cloudside', look.clouds.around), roof: picture('cloud', look.clouds.above), power: look.clouds.power, lit: shown(look.clouds.lit), shaded: shown(look.clouds.shaded) });
   }
 
   // Where nobody knows which layers belong to a phase, the lights of every phase shine at once (111 in
@@ -964,7 +966,7 @@ export class SceneView {
     const vfx = this.effects.vfx;
     this.camera.position.add(vfx.cameraQuake(this.camera, this.quake));
     vfx.follow(this.camera);
-    this.renderSoftDepth(vfx.wantsDepth());
+    this.renderSoftDepth(vfx.wantsDepth() || fogWantsDepth());
     this.screen.begin(this.renderer);
     this.renderer.autoClear = true;
     this.renderer.render(this.arenaScene, this.camera);

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { softDepth } from './vfx';
 
 // What an arena shows around itself, drawn as the game's own shaders do: light shafts (lightshaft.shpk) and planes
 // of fog with clouds in them (verticalfog.shpk). Both write display values.
@@ -19,8 +20,12 @@ const weather = {
 };
 // UNVERIFIED: under a weather with mist (Dancing Mad's P3 to P5) their clouds come out too pale; there the sky draws its own.
 const fogs = new Set<THREE.ShaderMaterial>();
-export function lightBackdrop(look: { skyHigh: number[]; skyLow: number[]; veil?: number[] }, haze: THREE.Fog, planes: boolean): void {
+// Whether the fog covers by degrees, as in the game, for which the arena's depth has to be drawn first.
+const deepFog = { value: 0 };
+export function fogWantsDepth(): boolean { return deepFog.value > 0 && [...fogs].some((m) => m.visible); }
+export function lightBackdrop(look: { skyHigh: number[]; skyLow: number[]; veil?: number[] }, haze: THREE.Fog, planes: boolean, deep: boolean): void {
   for (const m of fogs) m.visible = planes;
+  deepFog.value = deep ? 1 : 0;
   const shown = (target: THREE.Color, c: number[]) => target.setRGB(c[0] / 255, c[1] / 255, c[2] / 255, THREE.LinearSRGBColorSpace);
   shown(weather.high.value, look.skyHigh).multiplyScalar(look.skyHigh[3]);
   shown(weather.low.value, look.skyLow).multiplyScalar(look.skyLow[3]);
@@ -59,8 +64,8 @@ void main() { gl_FragColor = vec4(texture2D(first, at.xy).rgb * texture2D(second
   });
 }
 
-// In the game the fog covers a thing the more, the deeper below the plane it lies. Here nothing is half covered: the fog
-// hides what the game covers by more than half. Below the horizon it is endless, above there is none.
+// In the game the fog covers a thing the more, the deeper below the plane it lies. Without the arena's depth nothing is
+// half covered: the fog hides what the game covers by more than half. Below the horizon it is endless, above there is none.
 export function fogMaterial(name: string, data: BackdropData, picture: THREE.Texture): THREE.ShaderMaterial {
   picture.colorSpace = THREE.NoColorSpace;
   picture.wrapS = picture.wrapT = THREE.RepeatWrapping;
@@ -68,6 +73,7 @@ export function fogMaterial(name: string, data: BackdropData, picture: THREE.Tex
   const material = new THREE.ShaderMaterial({
     name, side: THREE.DoubleSide, transparent: true, depthWrite: false, forceSinglePass: true, toneMapped: false,
     uniforms: {
+      deepFog, softTex: softDepth.texture, softSize: softDepth.size, softNear: softDepth.near, softFar: softDepth.far, softReady: softDepth.ready,
       picture: { value: picture }, time, ...weather, even: { value: vec3(color) }, most: { value: color[3] ?? 1 }, cloud: { value: vec3(data.cloudColor) },
       glide: { value: new THREE.Vector4(roundEven(2 * scroll[0]), roundEven(2 * scroll[1]), roundEven(scroll[0]), roundEven(scroll[1])) },
       density: { value: density }, falloff: { value: data.fogFalloff?.[0] ?? 0 },
@@ -87,7 +93,8 @@ void main() {
   gl_Position = projectionMatrix * view;
   gl_Position.z = 0.999999 * gl_Position.w; // It reaches farther than the camera sees; its depth is written below.
 }`,
-    fragmentShader: `uniform sampler2D picture; uniform vec3 high, low, haze, even, cloud; uniform vec2 strength, layers, reach; uniform float density, falloff, depth, most;
+    fragmentShader: `uniform sampler2D softTex; uniform vec2 softSize; uniform float softNear, softFar, softReady, deepFog;
+uniform sampler2D picture; uniform vec3 high, low, haze, even, cloud; uniform vec2 strength, layers, reach; uniform float density, falloff, depth, most;
 varying vec4 sides; varying vec2 middle, lens; varying vec4 world;
 void main() {
   if (sign(density) * (cameraPosition.y - world.y) <= 0.0) discard;
@@ -101,7 +108,14 @@ void main() {
   float halfway = 0.5 * most / max(strength.x * abs(density), 1e-6);
   float reached = world.w * (1.0 + halfway / max(abs(cameraPosition.y - world.y), 0.001));
   gl_FragDepth = min(0.5 * (lens.y / reached - lens.x) + 0.5, 0.9999995);
-  gl_FragColor = vec4(mix(c, haze, far), clouds + rest);
+  float covered = 1.0;
+  if (deepFog * softReady > 0.5) {
+    float sceneZ = softNear * softFar / (softFar - (softFar - softNear) * texture2D(softTex, gl_FragCoord.xy / softSize).x);
+    float below = abs(cameraPosition.y - world.y) * (sceneZ / world.w - 1.0);
+    covered = sceneZ > 0.999 * softFar ? 1.0 : clamp(0.5 * below / halfway, 0.0, 1.0);
+    gl_FragDepth = min(0.5 * (lens.y / world.w - lens.x) + 0.5, 0.9999995);
+  }
+  gl_FragColor = vec4(mix(c, haze, far), (clouds + rest) * covered);
 }`,
   });
   fogs.add(material);
