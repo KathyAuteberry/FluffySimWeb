@@ -64,6 +64,11 @@ export class Library {
       };
       const numbers = new Map(names.map(([id], i) => [id, items[i]])), whole = seconds(this.needs, items), lost: string[] = [];
       let left = whole, waiting = false, began = 0;
+      // The estimate comes from one computer, so what this one has shown soon counts for more.
+      const paceNow = (): number => {
+        const done = whole - left;
+        return began && done > 20 ? (this.pace * 60 + (performance.now() - began) / 1000) / (60 + done) : this.pace;
+      };
       const run = (job: ExtractRequest) => new Promise<Extract<ExtractMessage, { kind: 'done' }> | null>((resolve) => {
         const worker = new Worker(new URL('./extract-worker.ts', import.meta.url), { type: 'module' });
         const finish = (m: Extract<ExtractMessage, { kind: 'done' }> | null): void => { worker.terminate(); resolve(m); };
@@ -77,7 +82,7 @@ export class Library {
             began ||= performance.now();
             for (const k of m.items) { left -= seconds(this.needs, [numbers.get(k.id)!]); if (k.lost) lost.push(k.id); }
           }
-          progress(1 - left / Math.max(whole, 0.01), Math.max(0, left * this.pace), waiting);
+          progress(1 - left / Math.max(whole, 0.01), Math.max(0, left * paceNow()), waiting);
         };
         worker.postMessage(job);
       });
