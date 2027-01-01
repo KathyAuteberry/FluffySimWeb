@@ -222,6 +222,8 @@ export class SceneEffects {
       // next thing it does.
       this.switchParts(f.actor, fx.release);
       const fades = fx.release ? this.vfx.fades(fx.release, this.skeleton(f.actor)) : [];
+      // One kept under "show" brings out an actor spawned unseen, fading it in or not.
+      if (fx.release?.includes('/show/')) this.revealed.add(f.actor);
       const last = fades.at(-1);
       if (last) this.fade(f.actor, fades, fx.release!.includes('/hide/') ? Infinity : this.clock + (last.time + last.frames) / 30);
       else if (this.fading.get(f.actor)?.until) this.fading.delete(f.actor);
