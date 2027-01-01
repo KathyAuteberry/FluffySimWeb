@@ -32,6 +32,12 @@ function num(t: Tree | undefined, name: string, fallback = 0): number {
   return typeof v === 'number' ? v : fallback;
 }
 
+// A particle's model; of several, UNVERIFIED, the first.
+function modelOf(data: Tree | undefined): number {
+  const listed = get<unknown>(data, 'MdNo');
+  return typeof listed === 'string' ? atob(listed).charCodeAt(0) : num(data, 'MdNo', num(data, 'MNO', -1));
+}
+
 // Repeated groups flattened into one chunk ("Item", "ItPr"): each group starts with `first`. The
 // file keeps one such chunk per count, each repeating the earlier ones; the last holds them all.
 function groups(chunks: Tree[], first: string): Tree[] {
@@ -232,6 +238,7 @@ interface ParticleDef {
   // A list of pictures it shows in turn, or one of them by chance.
   flips: { list: number[]; at: Curve | null; random: boolean } | null;
   additive: boolean;
+  bare: boolean;
   drawMode: number;
   billboard: boolean;
   axisY: boolean;
@@ -538,7 +545,7 @@ class EffectDef {
           // half-shifted layout of a quarter ring with a whole glow, which it would cut in four (the pale
           // faces of the Quicken and Slow clocks).
           .map((u) => (num(p, 'PrVT') === Kind.Powder && u.scale.still && u.scroll.still ? { ...u, scale: new Vec3Curve(undefined, 1), scroll: new Vec3Curve(undefined, 0) } : u)),
-        model: num(data, 'MdNo', num(data, 'MNO', -1)),
+        model: modelOf(data), bare: [Kind.Model, Kind.LightModel].includes(num(p, 'PrVT')) && modelOf(data) < 0,
         strip: STRIPS.includes(num(p, 'PrVT')) ? stripOf(num(p, 'PrVT'), data, rbdt) : null,
         depthTest: num(p, 'DsDt', 1) !== 0,
         soft: num(p, 'DsSp') !== 0 && num(p, 'DsDt', 1) !== 0,
@@ -1183,6 +1190,8 @@ export class Effect {
   }
 
   private spawn(def: ParticleDef, run: EmitterRun, frame: number, point: number | undefined, item: EmitterItem, nth = 0): void {
+    // One that names no model has nothing to draw.
+    if (def.bare) return;
     const origin = born(run, item, frame, new THREE.Vector3());
     if (point !== undefined) origin.fromArray(this.def.emitPoints[run.def.model], point * 6);
     else if (run.def.kind === 5 && run.def.model >= 0) {
