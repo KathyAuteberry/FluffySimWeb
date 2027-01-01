@@ -49,7 +49,7 @@ static class Human
 
     // A figure's body, gear and hair on its race's skeleton, with the clips it stands and runs in.
     private static Glb Build(GameData game, Options opts, string race, Dictionary<string, (int Model, int Variant)> gear, int face, int hair, int? tail,
-        Func<Materials.Baked, Vector4?>? tint, Func<Glb, int[], Dictionary<string, int>, Dictionary<string, byte[]?>, string?>? arm, bool pushed, IEnumerable<Lumina.Excel.Sheets.Action>? actions = null)
+        Func<Materials.Baked, Vector4?>? tint, Func<Glb, int[], Dictionary<string, int>, Dictionary<string, byte[]?>, string?>? arm, bool pushed, IEnumerable<Lumina.Excel.Sheets.Action>? actions = null, Dictionary<string, string>? casts = null)
     {
         var pbd = new Pbd(game.GetFile("chara/xls/boneDeformer/human.pbd")!.Data);
         var skeleton = Skeleton.FromSklb((game.GetFile($"chara/human/c{race}/skeleton/base/b0001/skl_c{race}b0001.sklb") ?? throw new FileNotFoundException($"no skeleton for c{race}")).Data);
@@ -101,6 +101,8 @@ static class Human
         // ModelState 28's pose: hanging in the air, as Floating Fetters holds a player. A woman has one of her own.
         var of = int.Parse(race) / 100 % 2 == 0 ? "c0201" : "c0101";
         Borrowed(game.GetFile($"chara/human/{of}/animation/a0001/bt_common/idle_sp/idle_sp_2.pap"), _ => true, from: of);
+        // An NPC's other pose (ModelState 27), as Haurchefant's behind his shield, belongs to its own race.
+        if (casts is not null) Own("idle_sp/idle_sp_1", null);
         // The file with a person's deaths, whose name nobody has worked out: only its hash is known.
         Borrowed(ByHash(game, $"{common}/resident", 0xDEEAB310), n => n.EndsWith("_ded"));
         foreach (var action in actions ?? [])
@@ -108,8 +110,22 @@ static class Human
             // UNVERIFIED: a weapon's own version of an action, where it has one, before the common one.
             var key = action.AnimationEnd.ValueNullable?.Key.ToString() ?? "";
             var own = armed is null ? null : game.GetFile($"chara/human/c0101/animation/a0001/{armed}/{key}.pap");
+            if (casts is not null)
+            {
+                if (Own(action.AnimationStart.ValueNullable?.Name.ValueNullable?.Key.ToString() ?? "", $"cast_{action.RowId}")) casts[action.RowId.ToString()] = $"={action.RowId}";
+                if (Own(key, $"act_{action.RowId}")) continue;
+            }
             if ((own ?? game.GetFile($"{common}/{key}.pap")) is { } file) Borrowed(file, _ => true, $"act_{action.RowId}");
             else if (game.GetFile($"chara/action/{key}.tmb") is { } tmb && Tmb.Clip(tmb.Data) is { } clip) Borrowed(game.GetFile($"{common}/resident/action.pap"), n => n == clip, $"act_{action.RowId}");
+        }
+
+        // An animation made for this body itself.
+        bool Own(string key, string? name)
+        {
+            key = key.Replace("[SKL_ID]", $"c{race}");
+            if (key == "" || game.GetFile($"chara/human/c{race}/animation/a0001/bt_common/{key}.pap") is not { Data.Length: > 32 } file) return false;
+            Borrowed(file, _ => true, name, $"c{race}");
+            return true;
         }
 
         // Only the Hyuran man, or one other race, has these. Another body keeps its own bone lengths and takes the turns;
@@ -156,8 +172,9 @@ static class Human
 
     // A human among the battle NPCs, from the look and gear the sheets give it. Null when they give none:
     // a copy of a player takes theirs from its spawn packet.
-    public static Glb? Npc(GameData game, Options opts, BNpcBase npc)
+    public static Glb? Npc(GameData game, Options opts, BNpcBase npc, out Dictionary<string, string> casts)
     {
+        casts = [];
         if (npc.BNpcCustomize.ValueNullable is not { } c || npc.NpcEquip.ValueNullable is not { RowId: not 0 } worn || c.Race.RowId == 0) return null;
         // Bodies are numbered by race, the Highlander having one apart from the other Hyur.
         var body = c.Tribe.RowId switch { 1 => 1, 2 => 3, _ => (int)c.Race.RowId switch { 2 => 5, 3 => 11, 4 => 7, 5 => 9, var r => 13 + (r - 6) * 2 } } + c.Gender;
@@ -168,10 +185,14 @@ static class Human
             if (id != 0 || slot != "met") gear[slot] = ((int)(id & 0xFFFF), (int)Math.Max(1, (id >> 16) & 0xFF));
         // UNVERIFIED: only the cat's and the dragon's tail; a lion's or a rabbit's ears are left out.
         int? tail = c.Race.RowId is 4 or 6 ? Existing(game, race, "tail", "t", "til", c.ExtraFeature1) : null;
+        var acted = casts;
+        var sheet = game.GetExcelSheet<Lumina.Excel.Sheets.Action>()!;
+        var actions = (opts.ActionsOf?.GetValueOrDefault(npc.RowId) ?? [.. opts.Actions]).Select(sheet.GetRowOrDefault).OfType<Lumina.Excel.Sheets.Action>();
         Console.WriteLine($"  c{race} face {c.Face} hair {c.HairStyle}: {string.Join(", ", gear.Select(g => $"{g.Key} e{g.Value.Model:D4} v{g.Value.Variant}"))}");
         Eid.Add(game, $"c{race}");
         var tint = Palette.Tint(game, new((byte)c.Tribe.RowId, c.Face, c.HairStyle, 0, c.SkinColor, c.EyeColor, c.HairColor, (byte)c.Gender));
-        return Build(game, opts, race, gear, Existing(game, race, "face", "f", "fac", c.Face), Existing(game, race, "hair", "h", "hir", c.HairStyle), tail, tint, null, pushed: false);
+        return Build(game, opts, race, gear, Existing(game, race, "face", "f", "fac", c.Face), Existing(game, race, "hair", "h", "hir", c.HairStyle), tail, tint,
+            (glb, joints, bones, textures) => Weapons.Equip(game, glb, $"c{race}", worn, joints, bones, textures, opts.MaxTexture), pushed: false, actions, casts: acted);
     }
 
     private static string GearPath(int race, int model, string slot) => $"chara/equipment/e{model:D4}/model/c{race:D4}e{model:D4}_{slot}.mdl";

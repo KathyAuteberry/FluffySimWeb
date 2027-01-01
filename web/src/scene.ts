@@ -51,7 +51,7 @@ const bindMatrix = new THREE.Matrix4();
 const FLOATING = 2304, FLOAT_SECONDS = 1.15;
 
 // ModelState → the idle it stands for, as the game's BNpcState rows pair them; 11 is the plain one.
-const STATE_IDLES: Record<number, string> = { 4: '_idle_sp1', 5: '_idle_sp2', 6: '_idle_sp3', 7: '_idle_sp4', 8: '_idle_sp1_high', 9: '_idle_sp2_high', 10: '_idle_sp3_high', 28: '_idle_sp2' };
+const STATE_IDLES: Record<number, string> = { 4: '_idle_sp1', 5: '_idle_sp2', 6: '_idle_sp3', 7: '_idle_sp4', 8: '_idle_sp1_high', 9: '_idle_sp2_high', 10: '_idle_sp3_high', 27: '_idle_sp1', 28: '_idle_sp2' };
 
 const floatHeight = (view: ActorView): number => THREE.MathUtils.smoothstep(view.lift, 0, 1) * view.floating;
 

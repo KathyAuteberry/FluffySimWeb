@@ -30,10 +30,10 @@ static class Bnpc
             // The generic helper body: retail never draws it, the encounter's VFX stand in.
             if (mc.Type == 3 && mc.Model == 9994) { Save(id, new(null, scale, mc.Type, true, Skeleton: skl)); Console.WriteLine($"bnpc {id}: invisible helper"); return; }
             if (skl is not null) Eid.Add(game, skl);
-            if (mc.Type == 1 && bases.GetRowOrDefault(id) is { } person && Human.Npc(game, opts, person) is { } figure)
+            if (mc.Type == 1 && bases.GetRowOrDefault(id) is { } person && Human.Npc(game, opts, person, out var acted) is { } figure)
             {
                 figure.Save(Path.Combine(dir, $"{id}.glb"));
-                Save(id, new($"{id}.glb", scale, mc.Type));
+                Save(id, new($"{id}.glb", scale, mc.Type, Casts: acted.Count > 0 ? acted : null));
                 Console.WriteLine($"bnpc {id}: a person, scale {scale} → {id}.glb");
                 return;
             }
@@ -61,12 +61,15 @@ static class Bnpc
                 for (var n = 0; n < Imc.Switched.Length; n++)
                     if (Build(a => Worn(a) && a.Contains(Imc.Switched[n])) is { } part) glb.Node($"part{n + 1}", part, Matrix4x4.Identity, skin?.Item1);
             }
+            string? stance = null;
+            if (mc.Type is 2 or 3 && skin is { } held && id < Form && bases.GetRowOrDefault(id)?.NpcEquip.ValueNullable is { RowId: not 0 } hands)
+                stance = Weapons.Equip(game, glb, skl!, hands, held.Item2, bones!, textures, opts.MaxTexture);
             var casts = new Dictionary<string, string>();
             var castFx = new Dictionary<string, List<Tmb.CastFx>>();
             if (skeleton is not null && skin is { } sk) 
             {
-                var resident = AddAnimations(game, glb, mc.Type, mc.Model, skeleton, sk.Item2, castFx);
-                AddActionAnimations(game, glb, mc.Type, mc.Model, skeleton, sk.Item2, resident, opts.ActionsOf?.GetValueOrDefault(id) ?? [.. opts.Actions], opts.TimelinesOf?.GetValueOrDefault(id) ?? [], casts);
+                var resident = AddAnimations(game, glb, mc.Type, mc.Model, skeleton, sk.Item2, castFx, stance);
+                AddActionAnimations(game, glb, mc.Type, mc.Model, skeleton, sk.Item2, resident, opts.ActionsOf?.GetValueOrDefault(id) ?? [.. opts.Actions], opts.TimelinesOf?.GetValueOrDefault(id) ?? [], casts, stance);
             }
             if (meshes == 0) { Console.WriteLine($"bnpc {id}: no model at {main.Path}"); Save(id, new(null, scale, mc.Type, Skeleton: skl)); return; }
             var file = $"{id}.glb";
@@ -110,12 +113,14 @@ static class Bnpc
     // state picks, and the effects each cast loop's timelines start: those of "_sp_<x>_1", the motion that
     // leads into the loop, end as their timeline says; those of "_sp_<x>_2lp" begin after it and last the cast.
     // Returns the names of the clips it stored.
-    private static HashSet<string> AddAnimations(GameData game, Glb glb, byte type, ushort model, Skeleton skeleton, int[] joints, Dictionary<string, List<Tmb.CastFx>> castFx)
+    private static HashSet<string> AddAnimations(GameData game, Glb glb, byte type, ushort model, Skeleton skeleton, int[] joints, Dictionary<string, List<Tmb.CastFx>> castFx, string? stance)
     {
-        var dir = $"chara/{Kind(type)}/{Prefix(type, model)}/animation/a0001/bt_common";
+        var dir = $"chara/{Kind(type)}/{Prefix(type, model)}/animation/a0001/{stance ?? "bt_common"}";
         var names = new HashSet<string>();
         // A demihuman's set is spread over the files a person's is, some of them empty.
-        foreach (var name in new[] { Kind(type), "idle", "move_a" }) Add($"{dir}/resident/{name}.pap");
+        void Residents() { foreach (var name in new[] { Kind(type), "idle", "move_a" }) Add($"{dir}/resident/{name}.pap"); }
+        Residents();
+        if (stance is not null) { dir = $"chara/{Kind(type)}/{Prefix(type, model)}/animation/a0001/bt_common"; Residents(); }
         var stands = names.Any(n => n.EndsWith("_id0"));
         for (var n = 1; n <= 5; n++)
         {
@@ -161,7 +166,7 @@ static class Bnpc
     // the loop's letter, or "=<id>" for a file of its own, clip "cast_<id>". Per timeline a scenario plays by
     // number, clip "tl_<id>".
     private static void AddActionAnimations(GameData game, Glb glb, byte type, ushort model, Skeleton skeleton, int[] joints, HashSet<string> resident,
-        IEnumerable<uint> actions, IEnumerable<uint> timelines, Dictionary<string, string> casts)
+        IEnumerable<uint> actions, IEnumerable<uint> timelines, Dictionary<string, string> casts, string? stance)
     {
         var skl = Prefix(type, model);
         var stored = new Dictionary<string, string?>();
@@ -188,7 +193,7 @@ static class Bnpc
             if (!stored.TryGetValue(key, out var twin))
             {
                 twin = null;
-                if (game.GetFile($"chara/{Kind(type)}/{skl}/animation/a0001/bt_common/{key}.pap") is { Data.Length: > 32 } file)
+                if (new[] { stance, "bt_common" }.Where(s => s is not null).Select(s => game.GetFile($"chara/{Kind(type)}/{skl}/animation/a0001/{s}/{key}.pap")).FirstOrDefault(f => f is { Data.Length: > 32 }) is { Data.Length: > 32 } file)
                     try
                     {
                         var sampled = Pap.Sample(Pap.Havok(file.Data), Pap.Animations(file.Data).First(), skeleton);

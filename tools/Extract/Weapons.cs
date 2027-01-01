@@ -41,24 +41,62 @@ static class Weapons
         }
         return held ? kind.Stance : null;
 
-        bool Hold(string type, ulong model, int state)
+        bool Hold(string type, ulong model, int state) => Weapons.Hold(game, glb, type, model, Place(game, $"c{race}", type, state), joints, bones, textures, maxTexture);
+    }
+
+    // What an NPC's gear row puts in its hands. Returns the stance folder a person holding it stands in.
+    public static string? Equip(GameData game, Glb glb, string skeleton, Lumina.Excel.Sheets.NpcEquip gear, int[] joints, IReadOnlyDictionary<string, int> bones,
+        Dictionary<string, byte[]?> textures, int maxTexture)
+    {
+        // A demihuman's own sets of motions tell what it was made to hold.
+        string[] made = skeleton[0] == 'd' ? [.. Kinds.Values.Select(k => k.Stance).Append(TwoHanded.Stance).Distinct().Where(s => game.FileExists($"chara/demihuman/{skeleton}/animation/a0001/{s}/resident/demihuman.pap"))] : [];
+        string? stance = null;
+        foreach (var (model, off) in new[] { (gear.ModelMainHand, false), (gear.ModelOffHand, true) })
         {
-            int set = (ushort)model, body = (ushort)(model >> 16), variant = (ushort)(model >> 32);
-            if (set == 0 || Place(game, race, type, state) is not { } place || !bones.TryGetValue(place.Bone, out var bone)) return false;
-            var folder = $"chara/weapon/w{set:D4}/obj/body/b{body:D4}";
-            var path = $"{folder}/model/w{set:D4}b{body:D4}.mdl";
-            if (MeshExport.Build(game, glb, path, Imc.Read(game, folder, variant)?.Material ?? variant, textures, maxTexture) is not { } mesh) { Console.WriteLine($"  missing {path}"); return false; }
-            glb.Child(joints[bone], Path.GetFileNameWithoutExtension(path), mesh, place.At);
-            Console.WriteLine($"  {type} {path} v{variant} on {place.Bone}");
-            return true;
+            if ((ushort)model == 0) continue;
+            var (type, stands) = TypeOf(game, (ushort)model) ?? (made.Length == 1 && !off ? Kinds.Values.Where(k => k.Stance == made[0]).Select(k => ((string, string)?)(k.Main, k.Stance)).FirstOrDefault() : null) ?? (null, null);
+            // UNVERIFIED: a weapon no player has goes to the main or the off hand as it is.
+            var place = (type is null ? null : Place(game, skeleton, type, Drawn)) ?? (off ? "n_buki_l" : "n_buki_r", Matrix4x4.Identity);
+            if (Hold(game, glb, type ?? "weapon", model, place, joints, bones, textures, maxTexture) && !off) stance = stands;
         }
+        return stance ?? (made.Length == 1 ? made[0] : null);
+    }
+
+    private static readonly (string Type, string Stance) TwoHanded = ("2st", "bt_2st_emp");
+
+    // A weapon model's type and stance, from the players' weapons of the same set.
+    private static (string, string)? TypeOf(GameData game, ushort set)
+    {
+        foreach (var item in game.GetExcelSheet<Item>()!)
+        {
+            if ((ushort)item.ModelMain != set || item.EquipSlotCategory.ValueNullable is not { } slot || slot.MainHand != 1 && slot.OffHand != 1) continue;
+            var job = Kinds.Keys.FirstOrDefault(j => item.ClassJobCategory.ValueNullable is { } c && typeof(ClassJobCategory).GetProperty(j)?.GetValue(c) is true);
+            if (job is null) continue;
+            // The two-handed arms of thaumaturges and conjurers.
+            if (item.ItemUICategory.RowId is 7 or 9) return TwoHanded;
+            return (slot.OffHand == 1 ? "sld" : Kinds[job].Main, Kinds[job].Stance);
+        }
+        return null;
+    }
+
+    private static bool Hold(GameData game, Glb glb, string type, ulong model, (string Bone, Matrix4x4 At)? place, int[] joints, IReadOnlyDictionary<string, int> bones,
+        Dictionary<string, byte[]?> textures, int maxTexture)
+    {
+        int set = (ushort)model, body = (ushort)(model >> 16), variant = (ushort)(model >> 32);
+        if (set == 0 || place is not { } at || !bones.TryGetValue(at.Bone, out var bone)) return false;
+        var folder = $"chara/weapon/w{set:D4}/obj/body/b{body:D4}";
+        var path = $"{folder}/model/w{set:D4}b{body:D4}.mdl";
+        if (MeshExport.Build(game, glb, path, Imc.Read(game, folder, variant)?.Material ?? variant, textures, maxTexture) is not { } mesh) { Console.WriteLine($"  missing {path}"); return false; }
+        glb.Child(joints[bone], Path.GetFileNameWithoutExtension(path), mesh, at.At);
+        Console.WriteLine($"  {type} {path} v{variant} on {at.Bone}");
+        return true;
     }
 
     // chara/xls/attachoffset: per weapon type (its three letters stored backwards) and state, a bone, a
     // scale, an offset and a turn.
-    private static (string Bone, Matrix4x4 At)? Place(GameData game, string race, string type, int state)
+    private static (string Bone, Matrix4x4 At)? Place(GameData game, string skeleton, string type, int state)
     {
-        if (game.GetFile($"chara/xls/attachoffset/c{race}.atch")?.Data is not { } d) return null;
+        if (game.GetFile($"chara/xls/attachoffset/{skeleton}.atch")?.Data is not { } d) return null;
         int count = BitConverter.ToUInt16(d, 0), states = BitConverter.ToUInt16(d, 2);
         for (var i = 0; i < count; i++)
         {
