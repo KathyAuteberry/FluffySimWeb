@@ -209,7 +209,8 @@ combine flags `TCCT`/`TCAT`, `Data`) reads `web/public/assets/vfx/**/<name>.json
 - Screen effectors: the radial blur at the big hits (t≈12, 17, 25.9, 30) is the effect files'
   own `Efct` effectors, attached by an emitter's `EfNo` and run with it at its position
   (`vfx.ts`, drawn by `screenfx.ts`). EfVT 7 radial blur, 6 and 9 camera quake, by VFXEditor's
-  `EffectorType`; point lights (0) are still not read. Each live blur sends the frame through a
+  `EffectorType`; point lights (0) light the
+  arena (`glows.ts`, below). Each live blur sends the frame through a
   half-float target and one zoom-blur pass; only the strongest blur draws. UNVERIFIED readings,
   matched by eye: radii in half screen heights, the blur ramping in from the inner to the outer
   radius, curved by gradation; length the share of the way to the centre a streak reaches;
@@ -303,6 +304,9 @@ combine flags `TCCT`/`TCAT`, `Data`) reads `web/public/assets/vfx/**/<name>.json
   and the root taken again: about 3,400 particles, nearly all of them alpha-blended smoke and debris, which used to show pure white. UNVERIFIED: that the sun
   counts whole (the shader has a strength and a share of `n.l` for it, filled from fields the files mostly leave out), and that
   `EnvT`/`DirT` 1, a second pair of lights, may be read as the first.
+- Point lights (`EfVT` 0, 422 files): one pass over the finished arena brightens what is there, by depth. UNVERIFIED, fitted to one
+  light in one recording (the green under the meteor circles of Death of the Heavens): strength, a reach of 12 m, and that it
+  fades by twice `Attn`. `DstS` is not read. They do not light characters.
 - Not applied: the particle shaders multiply every colour by a factor from the tone map (`g_ToneMapParameter`, `g_ToneMapSampler`),
   whose values are not in the files; `bATM` is the likely switch for it (UNVERIFIED). In recordings of dark arenas (Omega's P3, Dancing Mad's P1) all glows are brighter and paler
   than the page's. UNVERIFIED that this factor is why; the owner's ReShade is the other candidate.

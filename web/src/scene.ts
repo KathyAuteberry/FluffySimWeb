@@ -19,6 +19,7 @@ import { lightByLamps, takeLamps, type Lamp } from './lamps';
 import { Sky, type WeatherLook } from './sky';
 import { SceneEffects, tethers } from './effects';
 import { ScreenPipeline } from './screenfx';
+import { Glows } from './glows';
 import { effectLight, NUMBERS, softDepth } from './vfx';
 
 interface ActorView {
@@ -188,6 +189,7 @@ export class SceneView {
   // The arena draws first in a scene of its own, lit by its layout's lights, because three.js
   // lights reach every object and FFXIV lights characters apart from the background.
   private readonly arenaScene = new THREE.Scene();
+  private readonly glows = new Glows();
   // UNVERIFIED: a faint fill so the arena outside its spotlights is not black.
   private readonly arenaSun = new THREE.DirectionalLight(0xffffff, PLAIN_SUN);
   private readonly haze = new THREE.Fog(0, 60, 160);
@@ -236,7 +238,7 @@ export class SceneView {
     this.scene.fog = this.arenaScene.fog = this.haze;
     this.arenaSun.position.set(30, 60, 20);
     this.sky.mesh.visible = false;
-    this.arenaScene.add(this.arenaFill, this.arenaSun, this.sky.mesh);
+    this.arenaScene.add(this.glows.mesh, this.arenaFill, this.arenaSun, this.sky.mesh);
     // Nothing in the arena moves: its thousands of nodes are placed once, when it loads.
     this.arenaScene.matrixWorldAutoUpdate = false;
     this.arenaScene.updateMatrixWorld(true);
@@ -974,7 +976,8 @@ export class SceneView {
     const vfx = this.effects.vfx;
     this.camera.position.add(vfx.cameraQuake(this.camera, this.quake));
     vfx.follow(this.camera);
-    this.renderSoftDepth(vfx.wantsDepth() || fogWantsDepth());
+    this.glows.show(vfx.lights(this.camera), this.camera);
+    this.renderSoftDepth(this.glows.mesh.visible || vfx.wantsDepth() || fogWantsDepth());
     this.screen.begin(this.renderer);
     this.renderer.autoClear = true;
     this.renderer.render(this.arenaScene, this.camera);

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { Glow } from './glows';
 import { canJoin, inOrder, ParticleBatch, fitsBatch, type Seen } from './batch';
 
 // The game's AVFX effects, from the chunk trees tools/Extract writes (assets/vfx/**.json).
@@ -160,6 +161,12 @@ class ColorCurve {
     out.set(c[0] * (this.scale[0]?.value(frame) ?? 1) * b, c[1] * (this.scale[1]?.value(frame) ?? 1) * b,
       c[2] * (this.scale[2]?.value(frame) ?? 1) * b, (this.a?.value(frame) ?? 1) * (this.scale[3]?.value(frame) ?? 1));
     return out;
+  }
+
+  // What a light of this colour gives: the colour squared, times its scales and brightness.
+  squared(frame: number, { x, y, z, w }: THREE.Vector4): [number, number, number] {
+    const c = this.rgb ? this.rgb.sample(frame, [0, 0, 0]) : [1, 1, 1];
+    return [x * c[0] * w, y * c[1] * w, z * c[2] * w];
   }
 }
 
@@ -372,13 +379,14 @@ interface EmitterDef {
   effector: number;
 }
 
-// Screen effectors, by VFXEditor's EffectorType: 6 and 9 shake the camera, 7 blurs the screen
+// Effectors, by VFXEditor's EffectorType: 0 lights the arena, 6 and 9 shake the camera, 7 blurs the screen
 // radially. An emitter names the one it carries; it runs with the emitter and sits where it is.
-const enum EffectorKind { CameraQuakeVariable = 6, RadialBlur = 7, CameraQuake = 9 }
+const enum EffectorKind { PointLight = 0, CameraQuakeVariable = 6, RadialBlur = 7, CameraQuake = 9 }
 interface EffectorDef {
   kind: number;
   length: Curve | null; strength: Curve | null; gradation: Curve | null; inner: Curve | null; outer: Curve | null;
   fade: [number, number];
+  color: ColorCurve | null; fall: number; loop: [number, number];
   attenuation: Curve | null; radiusIn: Curve | null; radiusOut: Curve | null; offset: Vec3Curve;
   // The last frame any of its curves keys.
   end: number;
@@ -567,16 +575,17 @@ class EffectDef {
     });
     this.effectors = all<Tree>(root, 'Efct').map((e) => {
       const kind = num(e, 'EfVT');
-      if (![EffectorKind.CameraQuakeVariable, EffectorKind.RadialBlur, EffectorKind.CameraQuake].includes(kind)) return null;
+      if (![EffectorKind.PointLight, EffectorKind.CameraQuakeVariable, EffectorKind.RadialBlur, EffectorKind.CameraQuake].includes(kind)) return null;
       const data = get<Tree>(e, 'Data');
       const c = (name: string) => Curve.of(get(data, name));
       const def: EffectorDef = {
         kind, length: c('Len'), strength: c('Str'), gradation: c('Gra'), inner: c('IRad'), outer: c('ORad'),
         fade: [num(data, 'FSDc'), num(data, 'FEDc')],
+        color: kind === EffectorKind.PointLight ? new ColorCurve(get(data, 'Col')) : null, fall: num(data, 'Attn', 2), loop: [num(e, 'LpSt'), num(e, 'LpEd')],
         attenuation: c('Att'), radiusIn: c('RdI'), radiusOut: c('RdO'), offset: new Vec3Curve(get(data, 'Pos'), 0),
         end: 0,
       };
-      const curves = [def.length, def.strength, def.gradation, def.inner, def.outer, def.attenuation];
+      const curves = [Curve.of(get(get<Tree>(data, 'Col'), 'Bri')), def.length, def.strength, def.gradation, def.inner, def.outer, def.attenuation];
       const offset = get<Tree>(data, 'Pos');
       for (const axis of ['X', 'Y', 'Z']) curves.push(Curve.of(get(offset, axis)));
       def.end = Math.max(1, ...curves.map((k) => (k ? k.keys[k.keys.length - 1][0] : 0)));
@@ -1016,7 +1025,10 @@ export class Effect {
     for (let i = this.effectorRuns.length - 1; i >= 0; i--) {
       const fx = this.effectorRuns[i];
       fx.age += step;
-      if (this.stopped || fx.run.track?.killed || fx.age > fx.life) this.effectorRuns.splice(i, 1);
+      // A light with a loop shines on as long as its effect has anything to show: that of a meteor's circle for the
+      // circle's whole stay, though its emitter is over after 43 frames.
+      const stays = fx.def.kind === EffectorKind.PointLight && fx.def.loop[1] > fx.def.loop[0] && this.particles.length > 0;
+      if (this.stopped || fx.run.track?.killed || (fx.age > fx.life && !stays)) this.effectorRuns.splice(i, 1);
     }
 
     for (let i = this.runs.length - 1; i >= 0; i--) if (this.runs[i].done && this.runs[i].parent) { this.crowds.set(this.runs[i].def, this.crowds.get(this.runs[i].def)! - 1); this.runs.splice(i, 1); }
@@ -1107,6 +1119,18 @@ export class Effect {
       out.outer = d.outer?.value(f) ?? 0;
     }
     return best;
+  }
+
+  lights(camera: THREE.Camera, out: Glow[]): void {
+    for (const { def, run, age } of this.effectorRuns) {
+      if (!def.color) continue;
+      const c = def.color.sample(loopFrame(age, def.loop), new THREE.Vector4());
+      // The colour squared, its brightness as it is (see lamps.ts).
+      const [red, green, blue] = def.color.squared(loopFrame(age, def.loop), c);
+      if (red + green + blue <= 0) continue;
+      const at = def.offset.sample(age, new THREE.Vector3()).applyMatrix4(run.matrix);
+      out.push({ at: run.lens ? at.applyMatrix4(camera.matrixWorld) : at, color: new THREE.Vector3(red, green, blue), fall: def.fall });
+    }
   }
 
   wantsDepth(): boolean {
@@ -2032,6 +2056,13 @@ export class VfxSystem {
   wantsDepth(): boolean {
     for (const e of this.live) if (e.wantsDepth()) return true;
     return false;
+  }
+
+  private readonly glowing: Glow[] = [];
+  lights(camera: THREE.Camera): Glow[] {
+    this.glowing.length = 0;
+    for (const e of this.live) e.lights(camera, this.glowing);
+    return this.glowing;
   }
 
   cameraQuake(camera: THREE.Camera, out: THREE.Vector3): THREE.Vector3 {
