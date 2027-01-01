@@ -88,9 +88,15 @@ export class SceneEffects {
   // Whether an actor is hidden still. One spawned unseen appears by the timeline that fades it in, which the
   // sim's stand-in for the client doesn't know of an action's. One hidden after it was seen, its scenario hides.
   private readonly seen = new Set<number>();
+  private readonly revealed = new Set<number>();
   hides(a: { id: number; hidden: boolean }): boolean {
     if (!a.hidden) this.seen.add(a.id);
-    return a.hidden && (this.seen.has(a.id) || !this.fading.get(a.id)?.fades.some((k) => k.from < k.to));
+    return a.hidden && (this.seen.has(a.id) || !this.revealed.has(a.id));
+  }
+
+  private fade(id: number, fades: Fade[], until?: number): void {
+    this.fading.set(id, { fades, at: this.clock, until });
+    if (fades.some((k) => k.from < k.to)) this.revealed.add(id);
   }
 
   statusLoops(row: number): string[] { return this.loops[row] ?? []; }
@@ -100,14 +106,14 @@ export class SceneEffects {
 
   update(snap: Snapshot, client: PacketClient | undefined, dt: number, camera: THREE.Camera, waymarks: Waymark[]): void {
     // A run starting over shows everyone again.
-    if ((snap.t ?? 0) < this.runTime) { this.groups.clear('eobj:'); this.models.clear(); this.objects.clear(); this.fading.clear(); this.parting.clear(); this.seen.clear(); this.queued.length = this.ringing.length = 0; }
+    if ((snap.t ?? 0) < this.runTime) { this.groups.clear('eobj:'); this.models.clear(); this.objects.clear(); this.fading.clear(); this.parting.clear(); this.seen.clear(); this.revealed.clear(); this.queued.length = this.ringing.length = 0; }
     this.runTime = snap.t ?? 0;
     this.actors.clear();
     for (const a of snap.actors ?? []) this.actors.set(a.id, a);
 
     for (const id of client?.leaving.splice(0) ?? []) this.fading.set(id, { fades: [{ time: 0, frames: LEAVING_FRAMES, from: 1, to: 0 }], at: this.clock });
     for (const id of this.fading.keys()) if (!this.actors.has(id) && !snap.eobjs?.some((o) => o.id === id)) this.fading.delete(id);
-    for (const id of this.seen) if (!this.actors.has(id)) this.seen.delete(id);
+    for (const ids of [this.seen, this.revealed]) for (const id of ids) if (!this.actors.has(id)) ids.delete(id);
 
     for (const t of tethers(snap, client)) {
       const path = this.vfx.tetherPath(t.id);
@@ -211,7 +217,7 @@ export class SceneEffects {
       this.switchParts(f.actor, fx.release);
       const fades = fx.release ? this.vfx.fades(fx.release, this.skeleton(f.actor)) : [];
       const last = fades.at(-1);
-      if (last) this.fading.set(f.actor, { fades, at: this.clock, until: fx.release!.includes('/hide/') ? Infinity : this.clock + (last.time + last.frames) / 30 });
+      if (last) this.fade(f.actor, fades, fx.release!.includes('/hide/') ? Infinity : this.clock + (last.time + last.frames) / 30);
       else if (this.fading.get(f.actor)?.until) this.fading.delete(f.actor);
       const spot = f.x || f.y || f.z ? new THREE.Vector3(f.x, f.y, f.z) : null;
       // A release's goal stays where its target stood when the action landed: the donut that
@@ -227,7 +233,7 @@ export class SceneEffects {
       if (!key) continue;
       this.queueTimeline(key, p.actor, this.follow(p.actor));
       this.switchParts(p.actor, key);
-      this.fading.set(p.actor, { fades: this.vfx.fades(key, this.skeleton(p.actor)), at: this.clock });
+      this.fade(p.actor, this.vfx.fades(key, this.skeleton(p.actor)));
     }
     for (let i = this.ringing.length - 1; i >= 0; i--) {
       if (this.ringing[i].at > this.clock) continue;
