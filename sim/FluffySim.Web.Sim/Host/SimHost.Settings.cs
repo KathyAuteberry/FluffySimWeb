@@ -39,6 +39,11 @@ public static partial class SimHost
     public static string SettingsApply(string scenarioId, int role, string values)
         => Form(scenarioId, role, s => s.Apply(JsonSerializer.Deserialize<Dictionary<string, string>>(values)!));
 
+    // As the plugin's own button writes them into its address.
+    [JSExport]
+    public static string SettingsOwn(string scenarioId, int role, string word)
+        => Form(scenarioId, role, s => s.ApplyOwn(word));
+
     private static string Form(string scenarioId, int role, Func<ScenarioSettings, IReadOnlyList<string>?> does)
     {
         var chosen = game!.Catalog.Scenarios.First(s => s.FullName() == scenarioId);

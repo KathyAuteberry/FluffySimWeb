@@ -60,6 +60,15 @@ public sealed class ScenarioSettings(IScenario scenario)
         return true;
     }
 
+    // The settings of a plugin elsewhere, whether a control here shows them or not. Returns the names that meant nothing.
+    public IReadOnlyList<string> ApplyOwn(string word)
+    {
+        Draw();
+        var ignored = ScenarioSettingsLink.Read(scenario, word);
+        Draw();
+        return ignored;
+    }
+
     // Everything as `values` has it, and what it doesn't name as FluffySim has it. One control may show, hide or move
     // others, so each step looks at the form afresh. Returns the names that meant nothing.
     public IReadOnlyList<string> Apply(IReadOnlyDictionary<string, string> values)

@@ -88,6 +88,7 @@ export abstract class Sim {
   setTankMitigation(required: boolean): void { void this.call('SetTankMitigation', required); }
   async settings(id: string, role: number): Promise<Form> { return JSON.parse(await this.call('Settings', id, role)); }
   async changeSetting(id: string, role: number, key: string, value: string): Promise<Form> { return JSON.parse(await this.call('SettingsChange', id, role, key, value)); }
+  async ownSettings(id: string, role: number, word: string): Promise<Form> { return JSON.parse(await this.call('SettingsOwn', id, role, word)); }
   async applySettings(id: string, role: number, set: Record<string, string>): Promise<Form> { return JSON.parse(await this.call('SettingsApply', id, role, JSON.stringify(set))); }
   setOptions(hardBots: boolean, showParty: boolean, godMode: boolean, alone: boolean, waymarks: number): void { void this.call('SetOptions', hardBots, showParty, godMode, alone, waymarks); }
   // The fights this page offers, null for all. Before hosting or joining.

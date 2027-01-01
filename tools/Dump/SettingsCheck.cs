@@ -11,7 +11,7 @@ namespace FluffySim.Dump;
 // and writes what was changed out and in again. Says what FluffySim's own reset button leaves changed. --list prints the forms.
 public static class SettingsCheck
 {
-    private static int bad;
+    private static int bad, longest;
 
     public static int Run(Game game, string? filter, bool list)
     {
@@ -50,6 +50,7 @@ public static class SettingsCheck
                             if (Find(settings, c.Key)?.Written != value) Fail(name, $"{c.Key} set to {value} says {Find(settings, c.Key)?.Written}");
                             if (c.Key.StartsWith(ScenarioSettings.Players)) continue;
                             var set = settings.Changed;
+                            if (!hosting) Own(name, scenario, settings, set);
                             settings.Apply(new Dictionary<string, string>());
                             if (settings.Changed.Count > 0) Fail(name, $"after {c.Key}={value} a reset leaves {Text(settings.Changed)}");
                             var ignored = settings.Apply(set);
@@ -79,8 +80,20 @@ public static class SettingsCheck
             }
             PerRole.ForceSeats = false;
         }
-        Console.WriteLine($"{scenarios} scenarios, {controls} controls, {changes} changes, {bad} failures");
+        Console.WriteLine($"{scenarios} scenarios, {controls} controls, {changes} changes, the plugin's settings at most {longest} letters, {bad} failures");
         return bad == 0 && scenarios > 0 ? 0 : 1;
+    }
+
+    // The same settings through the address the plugin's button opens, on a page that had others before.
+    private static void Own(string name, IScenario scenario, ScenarioSettings settings, IReadOnlyDictionary<string, string> set)
+    {
+        var word = ScenarioSettingsLink.Write(scenario);
+        if (word is null) { if (set.Count > 0) Fail(name, $"the plugin's address says nothing of {Text(set)}"); return; }
+        longest = Math.Max(longest, word.Length);
+        settings.Apply(new Dictionary<string, string>());
+        var ignored = settings.ApplyOwn(word);
+        if (ignored.Count > 0 || Text(settings.Changed) != Text(set) || ScenarioSettingsLink.Write(scenario) != word)
+            Fail(name, $"the plugin's {Text(set)} came as {Text(settings.Changed)}, ignored {string.Join(",", ignored)}");
     }
 
     // What FluffySim's own button would leave, read without disturbing the form.
