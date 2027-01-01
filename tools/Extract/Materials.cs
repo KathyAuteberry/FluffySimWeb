@@ -8,7 +8,7 @@ using Lumina.Data.Files;
 static class Materials
 {
     public sealed record Baked(byte[]? Png, bool Cutout, string Key, Vector4? Factor, string? Shader = null,
-        IReadOnlyDictionary<string, float[]>? Constants = null, byte[]? Mask = null, byte[]? Second = null, byte[]? Normal = null);
+        IReadOnlyDictionary<string, float[]>? Constants = null, byte[]? Mask = null, byte[]? Second = null, byte[]? Normal = null, bool OneSided = false);
 
     // The shader constants the page applies, by name. IDs are CRC32s of the names.
     private static readonly Dictionary<uint, string> Named = new()
@@ -37,6 +37,14 @@ static class Materials
         [0x0A00B0A1] = "cloudSpread",
         [0xBFCC6602] = "cloudScale",
     };
+
+    // The shader's flags behind a material's tables: 0x1 hides back faces, 0x10 draws it see-through.
+    public static uint Flags(byte[] raw)
+    {
+        ushort At(int at) => BitConverter.ToUInt16(raw, at);
+        var tables = 16 + 4 * (raw[12] + raw[13] + raw[14]) + At(8) + raw[15] + At(6);
+        return BitConverter.ToUInt32(raw, tables + 8);
+    }
 
     private static readonly Dictionary<string, Baked> cache = new();
 
@@ -80,7 +88,9 @@ static class Materials
         if (mtrl.Shader == "crystal.shpk" && mtrl.Textures.FirstOrDefault(t => t.EndsWith("_n.tex")) is { } bumps && Texture(game, bumps, maxTexture) is { } n)
             normal = Png.FromBgra(Upright(n.Bgra), n.W, n.H);
         var baked = BakeTextures(game, materialPath, mtrl, maxTexture);
-        return baked with { Shader = mtrl.Shader, Constants = constants, Mask = mask ?? baked.Mask, Second = second, Normal = normal };
+        return baked with { Shader = mtrl.Shader, Constants = constants, Mask = mask ?? baked.Mask, Second = second, Normal = normal,
+            // Arenas lay pieces face down over others: seen from above they are not there.
+            OneSided = materialPath.StartsWith("bg") && (Flags(raw) & 1) != 0 };
     }
 
     // The game reads two directions of a normal map (red, green) and works out the third.
