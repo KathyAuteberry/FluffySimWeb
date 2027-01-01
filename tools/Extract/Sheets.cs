@@ -36,7 +36,7 @@ static class Sheets
             ("CastType", r => r.CastType), ("EffectRange", r => r.EffectRange), ("XAxisModifier", r => r.XAxisModifier), ("ActionCategory", r => r.ActionCategory.RowId),
             ("AttackType", r => (int)r.AttackType.RowId), ("Aspect", r => r.Aspect), ("ClassJobLevel", r => r.ClassJobLevel), ("ClassJobCategory", r => r.ClassJobCategory.RowId),
             ("CooldownGroup", r => r.CooldownGroup), ("AdditionalCooldownGroup", r => r.AdditionalCooldownGroup), ("CanTargetSelf", r => r.CanTargetSelf),
-            ("CanTargetParty", r => r.CanTargetParty), ("TargetArea", r => r.TargetArea), ("IsPlayerAction", r => r.IsPlayerAction), ("IsPvP", r => r.IsPvP));
+            ("CanTargetParty", r => r.CanTargetParty), ("TargetArea", r => r.TargetArea), ("IsPlayerAction", r => r.IsPlayerAction), ("IsPvP", r => r.IsPvP), ("Range", r => r.Range));
         Write<S.BNpcBase>(("Scale", r => r.Scale), ("ModelChara", r => r.ModelChara.RowId));
         Write<S.BNpcName>(("Singular", r => r.Singular));
         Write<S.CharaMakeCustomize>(("FeatureID", r => r.FeatureID));

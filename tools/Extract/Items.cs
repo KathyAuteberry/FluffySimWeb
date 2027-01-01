@@ -12,7 +12,7 @@ using Lumina;
 static class Items
 {
     // What every fight needs.
-    public static readonly string[] Common = ["sheets", "names/ja", "icons", "tables", .. Vfx.Waymarks];
+    public static readonly string[] Common = ["sheets", "names/ja", "icons", "tables", Vfx.Aim, .. Vfx.Waymarks];
 
     // The items the one being made asks for, and the lines it adds to lists that many items share.
     private static readonly SortedSet<string> uses = [];

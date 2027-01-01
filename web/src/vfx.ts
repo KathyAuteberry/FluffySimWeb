@@ -291,7 +291,9 @@ interface SimpleDef {
   count: number; endless: boolean; perInterval: number; interval: number; intervalRandom: number; life: number;
   area: THREE.Vector3; gravity: THREE.Vector3; scatter: boolean;
   scaleStart: [number, number]; scaleEnd: [number, number];
-  scaleCurve: number; scaleRandom: [number, number];
+  scaleCurve: number; scaleRandom: [number, number, number, number];
+  // Random height and width in one; sized by the particle and all above it; carried along by the particle.
+  linked: boolean; byParent: boolean; bound: boolean;
   vmin: number; vmax: number;
   drag: THREE.Vector3; // The share of its speed a sprite keeps each frame.
   // A sprite's roll: where it starts, how fast it turns, and the random spread of each.
@@ -302,7 +304,7 @@ interface SimpleDef {
   colors: THREE.Vector4[]; frames: number[];
 }
 
-interface SimpleSprite { pos: THREE.Vector3; vel: THREE.Vector3; age: number; size: number; roll: number; turn: number; cell: number }
+interface SimpleSprite { pos: THREE.Vector3; vel: THREE.Vector3; age: number; size: [number, number]; roll: number; turn: number; cell: number }
 
 // when (CrTm): 1 makes all of `amount` (CrCn) as its emitter starts, whatever the emitter's count says; 0 makes the
 // emitter's count there and then every interval; 2 makes `amount` as its emitter ends.
@@ -778,7 +780,7 @@ interface EmitterRun {
   created: Map<EmitterItem, number>;
   pending: { at: number; start: (frame: number) => void }[];
   // A child emitter rides its parent, from one of the parent model's emit points.
-  parent?: { run: EmitterRun; at: THREE.Vector3; scaled: boolean; injected: THREE.Quaternion | null };
+  parent?: { run: EmitterRun; at: THREE.Vector3; scaled: boolean; turned: boolean; injected: THREE.Quaternion | null };
 }
 
 // A curve's first value: a disc's shape and colours are read as constants. Keys are
@@ -1072,12 +1074,16 @@ export class Effect {
 
   // Where a child emitter hangs: at its point on the parent, with the parent's scale only if its
   // item takes it (a black hole's smoke comes from a shell scaled 16 and is not itself 16 times
-  // as large).
+  // as large), and its turn on the same terms: the lasers of TOP's Wave Repeater stand upright on a ring that lies on
+  // its side.
   private parentMatrix(parent: NonNullable<EmitterRun['parent']>): THREE.Matrix4 {
     m1.copy(parent.run.matrix).multiply(m2.makeTranslation(parent.at));
     if (parent.injected) m1.multiply(m2.makeRotationFromQuaternion(parent.injected));
-    if (parent.scaled) return m1;
+    const turned = parent.turned || parent.run.lens;
+    if (parent.scaled && turned) return m1;
     m1.decompose(v9, q3, v10);
+    if (!turned) { q3.copy(this.ownerTurn); if (parent.injected) q3.multiply(parent.injected); }
+    if (parent.scaled) return m1.compose(v9, q3, v10);
     return m1.compose(v9, q3, parent.run.lens ? v10.setScalar(LENS_SCALE) : v10.copy(this.ownerScale).multiplyScalar(parent.run.size));
   }
 
@@ -1215,7 +1221,7 @@ export class Effect {
         run.alive++; run.carries++;
         this.crowds.set(def, (this.crowds.get(def) ?? 0) + 1);
         const at = from !== undefined ? new THREE.Vector3().fromArray(this.def.emitPoints[run.def.model], from * 6) : born(run, item, f, new THREE.Vector3());
-        const child: EmitterRun = { def, age: 0, life: def.life, track: run.track, next: 0, matrix: new THREE.Matrix4(), rotation: new THREE.Quaternion(), binder: null, lens: run.lens, size: run.size, done: false, alive: 0, carries: 0, created: new Map(), pending: [], spread: { pos: def.pos.spread(), rot: def.rot.spread(), scl: def.scl.spread() }, parent: { run, at, scaled: item.scaled, injected: injected(item, nth, run.def.order) } };
+        const child: EmitterRun = { def, age: 0, life: def.life, track: run.track, next: 0, matrix: new THREE.Matrix4(), rotation: new THREE.Quaternion(), binder: null, lens: run.lens, size: run.size, done: false, alive: 0, carries: 0, created: new Map(), pending: [], spread: { pos: def.pos.spread(), rot: def.rot.spread(), scl: def.scl.spread() }, parent: { run, at, scaled: item.scaled, turned: item.turned, injected: injected(item, nth, run.def.order) } };
         this.runs.push(child);
         this.sound(def);
         this.startEffector(child, -1);
@@ -1484,7 +1490,7 @@ export class Effect {
     const sd = pt.def.simple!, sprites = pt.sprites!, mesh = pt.spriteMesh!;
     pt.object.visible = false;
     const step = this.lastStep;
-    // An emitter's scale spreads where its sprites are born; their size and speed are their own.
+    // An emitter's scale spreads where its sprites are born; their size and speed are their own unless the file says so.
     const own = pt.emitter.lens ? v6 : v7.copy(this.ownerScale).multiplyScalar(pt.placed ? pt.emitter.size : 1);
     while (!this.stopped && pt.age / pt.pace >= pt.nextSprite) {
       for (let i = 0; i < sd.perInterval && sprites.length < sd.count && (sd.endless || pt.released < sd.count); i++) {
@@ -1493,9 +1499,10 @@ export class Effect {
           .multiply(scale).multiply(v6).applyQuaternion(q2).add(world);
         const dir = sd.scatter ? new THREE.Vector3().randomDirection() : new THREE.Vector3(0, 1, 0).applyQuaternion(q2);
         const vel = dir.multiplyScalar((sd.vmin + Math.random() * (sd.vmax - sd.vmin)) * own.y);
-        const [low, high] = sd.scaleRandom;
+        const [low, high, short, tall] = sd.scaleRandom, wide = low + Math.random() * (high - low);
+        if (sd.bound) pos.sub(world);
         sprites.push({
-          pos, vel, age: 0, size: low + Math.random() * (high - low),
+          pos, vel, age: 0, size: [wide, sd.linked ? wide : short + Math.random() * (tall - short)],
           roll: sd.roll + (Math.random() * 2 - 1) * sd.rollRandom, turn: sd.rollSpeed + (Math.random() * 2 - 1) * sd.rollSpeedRandom,
           cell: Math.floor(Math.random() * Math.max(1, sd.cellRandom)),
         });
@@ -1506,6 +1513,7 @@ export class Effect {
     const cells = mesh.geometry.getAttribute('spriteCell') as THREE.InstancedBufferAttribute;
     const [across, down] = sd.cells;
     const facing = pt.def.flat ? q2 : pt.emitter.lens ? UPRIGHT : camera.quaternion;
+    const size = sd.byParent ? v12.copy(v6).multiply(scale) : own;
     let n = 0;
     pt.middle.copy(world);
     pt.reach = 0;
@@ -1521,13 +1529,13 @@ export class Effect {
       const c = simpleColor(sd, sp.age, c2);
       // A scale is the sprite's distance from its middle to its edge, so the usual pivot of 1 hangs it by that edge
       // and a square waymark's rising squares are as wide as the one on the ground. A quad particle's is its whole
-      // width. UNVERIFIED: the particle's own scale spreads the sprites' create area instead of sizing them;
-      // multiplied in, the fragment of fate's 8→44 scale made its smoke sprites hundreds of metres wide.
-      const sx = (sd.scaleStart[0] + (sd.scaleEnd[0] - sd.scaleStart[0]) * t) * own.x * sp.size;
-      const sy = (sd.scaleStart[1] + (sd.scaleEnd[1] - sd.scaleStart[1]) * t) * own.y * sp.size;
+      // width.
+      const sx = (sd.scaleStart[0] + (sd.scaleEnd[0] - sd.scaleStart[0]) * t) * size.x * sp.size[0];
+      const sy = (sd.scaleStart[1] + (sd.scaleEnd[1] - sd.scaleStart[1]) * t) * size.y * sp.size[1];
       v9.set(2 * sx, pt.def.flat ? 1 : 2 * sy, pt.def.flat ? 2 * sy : 1);
       q3.copy(facing).multiply(q1.setFromAxisAngle(pt.def.flat ? UP : FORWARD, sp.roll));
       v10.set(sd.pivot[0] * sx, pt.def.flat ? 0 : sd.pivot[1] * sy, pt.def.flat ? -sd.pivot[1] * sy : 0).applyQuaternion(q3).add(sp.pos);
+      if (sd.bound) v10.add(world);
       m1.compose(v10, q3, v9);
       pt.reach = Math.max(pt.reach, v10.distanceTo(pt.middle) + Math.hypot(sx, sy));
       mesh.setMatrixAt(n, m1);
@@ -1879,7 +1887,8 @@ function simpleOf(t: Tree | undefined): SimpleDef | null {
     area: new THREE.Vector3(num(t, 'CrAX'), num(t, 'CrAY'), num(t, 'CrAZ')), gravity: new THREE.Vector3(num(t, 'CGX'), num(t, 'CGY'), num(t, 'CGZ')),
     scatter: [1, 5].includes(num(t, 'SIDT')),
     scaleStart: [num(t, 'SBX', 1), num(t, 'SBY', 1)], scaleEnd: [num(t, 'SEX', 1), num(t, 'SEY', 1)],
-    scaleCurve: num(t, 'SC', 1), scaleRandom: [num(t, 'SRX0', 1), num(t, 'SRX1', 1)],
+    scaleCurve: num(t, 'SC', 1), scaleRandom: [num(t, 'SRX0', 1), num(t, 'SRX1', 1), num(t, 'SRY0', 1), num(t, 'SRY1', 1)],
+    linked: num(t, 'bSRL', 1) !== 0, byParent: num(t, 'bSnP') !== 0, bound: num(t, 'bBnP') !== 0,
     vmin: num(t, 'VMin'), vmax: num(t, 'VMax'),
     drag: new THREE.Vector3(num(t, 'CAX', 1), num(t, 'CAY', 1), num(t, 'CAZ', 1)),
     roll: num(t, 'RIZ'), rollSpeed: num(t, 'RAZ'), rollRandom: num(t, 'RBZ'), rollSpeedRandom: num(t, 'RVZ'),

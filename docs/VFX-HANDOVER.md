@@ -146,6 +146,9 @@ combine flags `TCCT`/`TCAT`, `Data`) reads `web/public/assets/vfx/**/<name>.json
   to the edge, so a sprite of scale 1 is 2 m wide: a square waymark's rising squares are as wide as the one on the
   ground. A plain quad's scale is its whole width (the waymark letters). UNVERIFIED: a powder without the simple
   animation is drawn as the quad.
+  Three switches of theirs (0 or 255, by VFXEditor's names) are followed: `bSnP` sizes them by the particle and its emitter too (the
+  fragment of fate, scaled 8 to 44, has it off; the rays of Light Rampant's towers, scaled 0.3, have it on), `bBnP` carries them
+  along with the particle, and `bSRL` makes one random size of width and height. UNVERIFIED: that `bBnP` leaves out the turn.
 - The depth offset is not applied behind the camera, where it cut floor-wide planes across.
 - An emitter's child emitter items (`ItEm`) begin with a repeat of its particle items, in all ten
   emitters of the extracted effects that have both. Read as children, they made emitters start
@@ -195,7 +198,6 @@ combine flags `TCCT`/`TCAT`, `Data`) reads `web/public/assets/vfx/**/<name>.json
   - a figure's bind points (`bindpoints.json`) give a bone, an offset and a turn; the turn is not used
   - distortion textures (`TD`): the Crystallize Time release ring (`d1049sp08c0k1` particle
     20) is a broad faint band where the game shows a thin white line
-  - a powder's simple-animation sprites ignore the particle scale, which spreads their area
   - binder carry-over (`COF`)
 - Quicken/Slow clocks: faces and hands match; the tether through them is a faint line where the game draws a
   bright wavy white one.
@@ -361,6 +363,13 @@ combine flags `TCCT`/`TCAT`, `Data`) reads `web/public/assets/vfx/**/<name>.json
   `GenD`; 2 makes `CrCn` as the emitter ends. `CrPr` is rolled for each thing. UNVERIFIED: nothing of 2 when the effect is stopped.
 - A model emitter gives each thing one point, its items sharing one counter: the next (`GeMT` 1, 3; in the order of `VNum`, which is 0, 1, 2… in every file) or
   any (0, 2). Sent from every point, Wave Cannon 2's sparks were five times as many and hid the arena in white.
+- `vfx/common/eff/gl_target1.avfx` is the ring of an action being placed, scaled by its `EffectRange`: the bright
+  ring is drawn at about 0.9 of that range, in the game too. It fades in over 16 frames and out by its first trigger, and keeps its
+  colour at the edge of the range. Any other action ends the aiming and goes off. The words above it are Addon row 3343.
+- A child emitter takes its parent's turn by the same item flags as a particle (`PICd`, `ICbR`). 233 files turn an emitter and have a
+  child that does not take it; TOP's Wave Repeater lasers stand upright on a ring turned 90 degrees.
+- An actor spawned unseen appears by an action whose release is kept under `show`, whether that timeline fades it in or not (P3 Omega's
+  does not). FluffySim relies on the client for it.
 - An emitter that is over goes on placing what it made, until its owner leaves: P4 Eyes' orbs grow long after their emitters' 60 frames.
 - UNVERIFIED and not copied: the client's interval timer seems to make a round both as it runs out and as it is set again a frame later.
 - A body's own effect ends by its first trigger (KILL over some frames), not at once.

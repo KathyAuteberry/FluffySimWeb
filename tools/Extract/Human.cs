@@ -112,7 +112,16 @@ static class Human
             var own = armed is null ? null : game.GetFile($"chara/human/c0101/animation/a0001/{armed}/{key}.pap");
             if (casts is not null)
             {
-                if (Own(action.AnimationStart.ValueNullable?.Name.ValueNullable?.Key.ToString() ?? "", $"cast_{action.RowId}")) casts[action.RowId.ToString()] = $"={action.RowId}";
+                var start = action.AnimationStart.ValueNullable?.Name.ValueNullable?.Key.ToString() ?? "";
+                if (Own(start, $"cast_{action.RowId}")) casts[action.RowId.ToString()] = $"={action.RowId}";
+                // A school of magic's lead-in and loop, "cbbm_mgc_<school>_1" and "…_2lp".
+                else if (start.StartsWith("battle/magic_") && game.GetFile($"chara/action/{start}.tmb") is { } begins
+                    && System.Text.RegularExpressions.Regex.Match(Tmb.Clip(begins.Data) ?? "", "_(mgc_[a-z0-9]+)_1$") is { Success: true } school)
+                {
+                    var spell = school.Groups[1].Value;
+                    if (!casts.ContainsValue(spell)) Borrowed(game.GetFile($"{common}/resident/action.pap"), n => n.EndsWith($"_{spell}_1") || n.EndsWith($"_{spell}_2lp"));
+                    casts[action.RowId.ToString()] = spell;
+                }
                 if (Own(key, $"act_{action.RowId}")) continue;
             }
             if ((own ?? game.GetFile($"{common}/{key}.pap")) is { } file) Borrowed(file, _ => true, $"act_{action.RowId}");

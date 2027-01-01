@@ -125,6 +125,33 @@ public static partial class SimHost
         return Resolve(player, id, aimed, spot);
     }
 
+    // How far each action goes. FluffySim has no use for it, so its sheet reader leaves it out.
+    private static readonly Dictionary<uint, float> ranges = new();
+
+    private static void ReadRanges(string csv)
+    {
+        ranges.Clear();
+        var lines = csv.Split('\n');
+        if (!lines[0].TrimEnd().EndsWith(",Range")) return; // A folder from before.
+        foreach (var line in lines.Skip(1))
+            if (uint.TryParse(line.AsSpan(0, Math.Max(0, line.IndexOf(','))), out var id) && float.TryParse(line.AsSpan(line.LastIndexOf(',') + 1), out var range) && range > 0)
+                ranges[id] = range;
+    }
+
+    // Range and radius of the action a button stands for now, when it is placed on the ground; else "".
+    [JSExport]
+    public static string Ground(int action)
+    {
+        if (game is not { Status: >= SessionStatus.Running, Paused: false } || DebugBotControl.Enabled || casting is not null) return "";
+        if (game.World.Party.Player is not { } player || !player.IsAlive() || player.ActionsLocked) return "";
+        var job = fake!.BattleCharas.Player.ClassJob;
+        var (button, id) = Buttons(game.ActiveScenario ?? scenario, job).FirstOrDefault(b => b.Id == (uint)action);
+        if (button is null || recasts.GetValueOrDefault(Group(button, id)) > Recast(button, id) * (button.Charges - 1) + 0.0001f) return "";
+        if (button.Kind == ButtonKind.LimitBreak) id = LimitBreakHandler.ActionId(job, game.World.Party.LimitBreak.FilledBars);
+        return id != 0 && Natives.Data.Action(id) is { TargetArea: true } row && ranges.TryGetValue(id, out var range)
+            ? FormattableString.Invariant($"{range},{row.EffectRange}") : "";
+    }
+
     // Where a ground action goes, scenario-local: under the pointer, or at the picked character, or at the player.
     private static Vector3 Spot(SimPlayer player, uint picked, double x, double z)
     {

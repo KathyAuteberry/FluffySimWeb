@@ -46,6 +46,8 @@ export const JA: Record<string, string> = {
   'FluffySim has no Learn Mode for this mechanic yet.': 'このギミックはまだ Learn Mode に対応していません。', 'Learn Mode is for playing alone.': 'Learn Mode はひとりで練習するときだけ使えます。',
   'Start failed: {why}': '開始できませんでした：{why}',
   'The autopilot is playing your seat: switch it off in the menu to press buttons.': 'オートパイロットが操作中です。自分でボタンを押すには、メニューでオフにしてください。',
+  'GROUND TARGETING MODE': 'GROUND TARGET MODE',
+  'Click or press it again to place it, right-click or Esc to cancel. For the same in the game, turn on “Limit ring movement to targeting range.” and “Press action twice to execute.” under Ground Targeting Settings.': 'クリックかもう一度同じボタンで発動、右クリックかEscでキャンセル。ゲームでも「グラウンドターゲット設定」の「GTアクションの有効範囲内のみ操作可能にする」と「GTモード中に同一アクション押下でGTアクションを実行する」をオンにすると、同じ操作になります。',
   'job’s': 'ジョブ', 'You': '自分',
 
   // ---- Playing together
