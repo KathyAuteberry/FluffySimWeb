@@ -16,9 +16,11 @@ export const DIMMED: Record<string, number[]> = {
 };
 // UNVERIFIED, measured on the bosses of recordings: how much of each colour of their light reaches the characters.
 export const FIGURES: Record<string, number[]> = {
-  '968 2': [1, 1, 1], '968 3': [0.4, 0.55, 1], '968 45': [0.4, 0.55, 0.8], '968 46': [0.3, 0.35, 0.8], '968 47': [1, 1.4, 2], '968 66': [0.6, 0.4, 0.8],
+  '968 2': [1, 1, 1], '968 3': [0.28, 0.38, 0.56], '968 45': [0.4, 0.55, 0.8], '968 46': [0.3, 0.35, 0.8], '968 47': [1, 1.4, 2], '968 66': [0.6, 0.4, 0.8],
   '1122 77': [0.22, 0.36, 0.51], '1122 78': [0.85, 0.87, 1.11], '1122 79': [0.95, 1.4, 1.7], '1122 89': [0.94, 0.7, 0.99], '1122 174': [0.9, 0.9, 0.84], '1122 175': [0.85, 0.87, 1.11], '1122 176': [1.69, 1.49, 1.68],
 };
+// UNVERIFIED, measured on both dragons of Dragonsong's P6: how much more light the characters get from below than elsewhere.
+export const SHADES: Record<string, number[]> = { '968 3': [16, 11, 5] };
 // UNVERIFIED, measured in the same recordings: how much brighter the fog and the sky under the horizon show than in the weather.
 export const VOIDS: Record<string, number[]> = { '968 3': [0.75, 0.74, 0.94], '968 47': [5.9, 1.49, 0.97], '968 66': [2.28, 2.72, 2.57], '1122 79': [1.11, 1.4, 1.35], '1122 176': [1.27, 0.51, 1.37] };
 // UNVERIFIED: what everything far away fades into where a recording shows another colour than the weather's fog, sky included.

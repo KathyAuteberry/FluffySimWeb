@@ -1,5 +1,5 @@
 import { t } from './i18n';
-import { DIMMED, FAR_HAZE, FAR_REACH, FIGURES, INDOORS, LAMPS, METALS, PRESET, SKIES, VOIDS } from './looks';
+import { DIMMED, FAR_HAZE, FAR_REACH, FIGURES, INDOORS, LAMPS, METALS, PRESET, SHADES, SKIES, VOIDS } from './looks';
 import { npcName } from './names';
 import * as THREE from 'three';
 import type { Actor, Snapshot, Waymark } from './types';
@@ -706,7 +706,7 @@ export class SceneView {
     const cast = new THREE.Color().fromArray(FIGURES[place] ?? [1, 1, 1]);
     for (const { light, own: [color, ground] } of this.figureLights) {
       light.color.copy(color).multiply(cast);
-      if (light instanceof THREE.HemisphereLight) light.groundColor.copy(ground).multiply(cast);
+      if (light instanceof THREE.HemisphereLight) light.groundColor.copy(ground).multiply(cast).multiply(new THREE.Color().fromArray(SHADES[place] ?? [1, 1, 1]));
     }
     const lit = !!look || this.dimLights() >= FLOOR_LIGHT / 4, fill = own ?? (lit ? FILL : UNLIT_FILL);
     this.arenaFill.color.setHex(fill.sky); this.arenaFill.groundColor.setHex(fill.ground); this.arenaFill.intensity = fill.strength;
