@@ -60,7 +60,8 @@ The other fights: [FIGHTS.md](FIGHTS.md).
 - **Donut inner radius** comes from the omen path and is UNVERIFIED.
 - **Map-effect pieces** come from the shared groups' own timelines. 154 of 156 states agree with a retail
   capture (`tools/mapstates.py` reads one, for checking).
-- **Materials.** Base colour only: no normal maps, specular, emissive or dye. Skin, hair and eyes
+- **Materials.** Base colour and glow: no normal maps or dye, and what armour reflects only as an even share of its
+  specular colour (UNVERIFIED). Skin, hair and eyes
   take the character creator's swatch colour from `human.cmp` (skin and iris textures multiplied,
   hair by its mask's strand shading, opacity from the normal map's alpha), not what the shaders
   compute from the colour parameters; highlights aren't drawn. Face paint is hidden, and the

@@ -4,7 +4,7 @@ using Lumina.Data.Files;
 
 // A material's base colour as one texture. Character gear keeps its colour in the material's
 // colour table, picked per pixel by the id map (or, for legacy gear, the normal map's alpha), so
-// that colour is baked into the diffuse here. Specular, emissive and dye are not modelled.
+// that colour is baked into the diffuse here. Specular is baked in only roughly, dye not at all.
 static class Materials
 {
     public sealed record Baked(byte[]? Png, bool Cutout, string Key, Vector4? Factor, string? Shader = null,
@@ -147,7 +147,8 @@ static class Materials
         var diffusePath = mtrl.Shader is "lightshaft.shpk" or "verticalfog.shpk" ? mtrl.Textures.FirstOrDefault() : Find("_d.tex", "_base.tex")
                           ?? mtrl.Textures.FirstOrDefault(t => !new[] { "_n.tex", "_norm.tex", "_s.tex", "_m.tex", "_mask.tex", "_id.tex" }.Any(t.EndsWith) && !t.Contains("dummy") && !t.EndsWith("_e.tex"));
         var character = mtrl.Shader.StartsWith("character");
-        var idPath = character ? Find("_id.tex") : null;
+        // id_16.tex names one row for a whole material.
+        var idPath = character ? Find("_id.tex", "/id_16.tex") : null;
         var indexPath = !character ? null : idPath ?? Find("_n.tex", "_norm.tex");
         var useTable = character && mtrl.Table is not null && indexPath is not null;
 
@@ -165,6 +166,9 @@ static class Materials
         if (diffuse is null && !useTable) return new(null, false, materialPath, null);
         // These two keep a surface's opacity in the blue of its normal map: feathers are cut out of plain cards by it.
         var opacity = mtrl.Shader is "character.shpk" or "characterlegacy.shpk" && Find("_n.tex", "_norm.tex") is { } normal ? Texture(game, normal, maxTexture) : null;
+        var shine = useTable && mtrl.Shader == "characterlegacy.shpk" && Find("_s.tex") is { } shinePath ? Texture(game, shinePath, maxTexture) : null;
+        // UNVERIFIED: a map in red alone is a mask, not a colour (the cloaks of King Thordan and his knights).
+        if (shine is { } map && !Enumerable.Range(0, map.W * map.H).Any(i => Math.Max(map.Bgra[i * 4], map.Bgra[i * 4 + 1]) > 64)) shine = null;
         var (w, h) = diffuse is { } d ? (d.W, d.H) : scroll is { } sc ? (sc.W, sc.H) : (index!.Value.W, index!.Value.H);
         var outBgra = new byte[w * h * 4];
         var glowing = new byte[w * h * 4];
@@ -179,9 +183,10 @@ static class Materials
                 var ix = index!.Value;
                 var px = Sample(ix, x * ix.W / w, y * ix.H / h);
                 // An id map's red picks a pair of rows and its green mixes them, full green being the first.
-                var (row, glow) = idPath is not null ? Row(mtrl, px.Z /* red, BGRA order */, 1 - px.Y) : Row(mtrl, px.W, 0);
+                var (row, glow, shines) = idPath is not null ? Row(mtrl, px.Z /* red, BGRA order */, 1 - px.Y) : Row(mtrl, px.W, 0);
                 if (scroll is { } over) { var o4 = Sample(over, x * over.W / w, y * over.H / h); glow *= new Vector3(o4.X, o4.Y, o4.Z); }
                 c = new Vector4(c.X * row.X, c.Y * row.Y, c.Z * row.Z, c.W);
+                if (shine is { } sh) { var s4 = Sample(sh, x * sh.W / w, y * sh.H / h); c = new Vector4(Shone(c.X, s4.X * shines.X), Shone(c.Y, s4.Y * shines.Y), Shone(c.Z, s4.Z * shines.Z), c.W); }
                 // Light of its own, which the game adds after lighting the surface.
                 for (var k = 0; k < 3; k++) glowing[o + k] = (byte)Math.Clamp(glow[k] * 255, 0, 255);
                 glowing[o + 3] = 255;
@@ -228,13 +233,19 @@ static class Materials
         return new Vector4(t.Bgra[o], t.Bgra[o + 1], t.Bgra[o + 2], t.Bgra[o + 3]) / 255f;
     }
 
-    // The table's diffuse and glow, BGR to match the texel order. The table stores colour squared.
-    private static (Vector3 Diffuse, Vector3 Glow) Row(Mtrl m, float key, float mix)
+    // UNVERIFIED, by eye against recordings of Dragonsong: what a surface reflects, as if it did so evenly from every side.
+    // Gold and silver armour has next to no colour of its own.
+    private const float Shine = 0.5f;
+    private static float Shone(float own, float shine) => MathF.Sqrt(own * own + Shine * shine * shine);
+
+    // The table's diffuse, glow and specular, BGR to match the texel order. The table stores colour squared.
+    private static (Vector3 Diffuse, Vector3 Glow, Vector3 Shine) Row(Mtrl m, float key, float mix)
     {
         var pair = Math.Clamp((int)MathF.Round(key * 15f), 0, 15);
         static Vector3 Bgr(Vector3 v) => new(MathF.Sqrt(MathF.Max(0, v.Z)), MathF.Sqrt(MathF.Max(0, v.Y)), MathF.Sqrt(MathF.Max(0, v.X)));
         Vector3 Pick(Vector3[]? rows) => rows is null ? Vector3.Zero : rows.Length < 32 ? Bgr(rows[pair]) : Bgr(Vector3.Lerp(rows[pair * 2], rows[pair * 2 + 1], mix));
-        return (Pick(m.Table), Pick(m.Glow));
+        var shine = Pick(m.Shine);
+        return (Pick(m.Table), Pick(m.Glow), shine / MathF.Max(1, MathF.Max(shine.X, MathF.Max(shine.Y, shine.Z))));
     }
 
     private static readonly Dictionary<string, (byte[] Bgra, int W, int H)?> textures = new();
@@ -253,7 +264,7 @@ static class Materials
         return textures[path] = t;
     }
 
-    public sealed record Mtrl(string Shader, string[] Textures, Vector3[]? Table, Vector3[]? Glow = null);
+    public sealed record Mtrl(string Shader, string[] Textures, Vector3[]? Table, Vector3[]? Glow = null, Vector3[]? Shine = null);
 
     public static Mtrl Parse(byte[] d)
     {
@@ -270,21 +281,23 @@ static class Materials
         }
         var textures = Enumerable.Range(0, texCount).Select(i => Str(BitConverter.ToUInt16(d, 16 + i * 4))).ToArray();
         var dataAt = stringsAt + stringSize + additional;
-        Vector3[]? table = null, glow = null;
+        Vector3[]? table = null, glow = null, shine = null;
         int rows = dataSetSize >= 2048 ? 32 : dataSetSize >= 512 ? 16 : 0;
         if (rows > 0)
         {
             var rowBytes = rows == 32 ? 64 : 32;
             table = new Vector3[rows];
             glow = new Vector3[rows];
+            shine = new Vector3[rows];
             for (var r = 0; r < rows; r++)
             {
                 var at = dataAt + r * rowBytes;
                 table[r] = new Vector3((float)BitConverter.ToHalf(d, at), (float)BitConverter.ToHalf(d, at + 2), (float)BitConverter.ToHalf(d, at + 4));
+                shine[r] = new Vector3((float)BitConverter.ToHalf(d, at + 8), (float)BitConverter.ToHalf(d, at + 10), (float)BitConverter.ToHalf(d, at + 12));
                 // Halves 8-10 of a row: its emissive colour, squared like the diffuse.
                 glow[r] = new Vector3((float)BitConverter.ToHalf(d, at + 16), (float)BitConverter.ToHalf(d, at + 18), (float)BitConverter.ToHalf(d, at + 20));
             }
         }
-        return new(Str(shaderOffset), textures, table, glow);
+        return new(Str(shaderOffset), textures, table, glow, shine);
     }
 }
