@@ -859,11 +859,14 @@ function ringGeometry(width: number, fan: number): THREE.BufferGeometry {
   if (cached) return cached;
   const half = Math.acos(THREE.MathUtils.clamp(1 - 2 * fan, -1, 1)), segments = Math.max(4, Math.ceil(64 * half / Math.PI));
   const low = 0.5 - width, inner = Math.max(0, low), outer = 0.5 + width;
+  // Bands between its edges, each a little narrower: in one wide band every segment's picture leans, and a breath breaks up into strips.
+  const rims = [inner];
+  for (let d = outer; d > Math.max(inner, 0.01); d *= 0.7) rims.splice(1, 0, d);
   const pos: number[] = [], uv: number[] = [], index: number[] = [];
   for (let s = 0; s <= segments; s++) {
     const a = half * (2 * s / segments - 1);
-    for (const d of [inner, outer]) { pos.push(Math.sin(a) * d, 0, Math.cos(a) * d); uv.push(width > 0 ? (outer - d) / (2 * width) : 0, 0.5 - a / (Math.PI * 2)); }
-    if (s > 0) { const i = s * 2 - 2; index.push(i, i + 1, i + 2, i + 2, i + 1, i + 3); }
+    for (const d of rims) { pos.push(Math.sin(a) * d, 0, Math.cos(a) * d); uv.push(width > 0 ? (outer - d) / (2 * width) : 0, 0.5 - a / (Math.PI * 2)); }
+    if (s > 0) for (let n = 1; n < rims.length; n++) { const i = s * rims.length + n - 1, h = i - rims.length; index.push(h, h + 1, i, i, h + 1, i + 1); }
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
