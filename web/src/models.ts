@@ -158,7 +158,8 @@ function ownGlow(object: THREE.Object3D): void {
     if (pieces) mesh.material = joinedMaterial(pieces);
     else {
       const own = cloneBare(m);
-      own.userData = { ...m.userData, glows: [{ index: placeOf(m), colour: own.emissive }] };
+      // The states scale the glow a material has: one with none of its own (Dragonsong's comets) stays dark.
+      own.userData = { ...m.userData, ...(m.emissiveMap ? { glows: [{ index: placeOf(m), colour: own.emissive }] } : {}) };
       mesh.material = own;
     }
     makeFadable(mesh);
