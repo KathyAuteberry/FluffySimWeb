@@ -19,7 +19,7 @@ import { lightByLamps, takeLamps, type Lamp } from './lamps';
 import { Sky, type WeatherLook } from './sky';
 import { SceneEffects, tethers } from './effects';
 import { ScreenPipeline } from './screenfx';
-import { NUMBERS, softDepth } from './vfx';
+import { effectLight, NUMBERS, softDepth } from './vfx';
 
 interface ActorView {
   key: string;
@@ -699,6 +699,8 @@ export class SceneView {
       if (o.userData.lamp && o.visible && around) lamps.push(o.userData.lamp as Lamp);
     });
     lightByLamps(lamps, this.arenaCentre);
+    effectLight.sun = look ? squared(look.sun, new THREE.Color()).multiplyScalar(look.sun[3]).toArray() : [1, 1, 1];
+    effectLight.around = look?.around?.slice(0, 3) ?? [0, 0, 0];
     const cast = new THREE.Color().fromArray(FIGURES[place] ?? [1, 1, 1]);
     for (const { light, own: [color, ground] } of this.figureLights) {
       light.color.copy(color).multiply(cast);

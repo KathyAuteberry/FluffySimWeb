@@ -253,6 +253,8 @@ interface ParticleDef {
   loop: [number, number];
   pos: Vec3Curve; rot: Vec3Curve; scl: Vec3Curve;
   color: ColorCurve;
+  // How much of the arena's sun and ambient light it takes, 0 to 1.
+  sunlit: number; ambient: number;
   texture: number; uvSet: number; uvSets: UvSet[]; wrap: [THREE.Wrapping, THREE.Wrapping]; colorToAlpha: boolean;
   tint: boolean; cutout: boolean; // Whether the first texture gives its colour and its opacity.
   distort: DistortDef | null;
@@ -527,6 +529,7 @@ class EffectDef {
         loop: [num(p, 'LpSt'), num(p, 'LpEd')] as [number, number],
         pos: new Vec3Curve(get(p, 'Pos'), 0), rot: new Vec3Curve(get(p, 'Rot'), 0), scl: new Vec3Curve(get(p, 'Scl'), 1),
         color: new ColorCurve(get(p, 'Col')),
+        sunlit: num(p, 'DlAR') / 100, ambient: num(p, 'EvAR') / 100,
         // Chunks holding their default value are left out of the file, so a missing index is 0.
         texture: tc1 && num(tc1, 'bEna') ? flips?.list[0] ?? num(tc1, 'TLst', num(tc1, 'TxNo', 0)) : -1,
         flips,
@@ -1348,6 +1351,7 @@ export class Effect {
       if (pt.tone) color.multiply(tone); else color.w *= tone.w;
     }
     pt.material.color.setRGB(color.x, color.y, color.z).multiply(this.def.tint);
+    lightParticle(pt.material.color, def);
     pt.material.opacity = Math.max(0, color.w) * this.leaving * this.left(pt.emitter.track);
     const uv = def.uvSets[def.uvSet];
     if (pt.flips) pt.material.map = pt.flips[Math.min(pt.flips.length - 1, Math.max(0, Math.floor((def.flips!.at?.value(f) ?? 0) + pt.flip)))];
@@ -1639,6 +1643,16 @@ function withSprites(material: THREE.MeshBasicMaterial, cells: [number, number])
 
 // The arena's depth, drawn by the scene before the effects while a soft particle is live.
 export const softDepth = { texture: { value: null as THREE.Texture | null }, size: { value: new THREE.Vector2(1, 1) }, near: { value: 0.1 }, far: { value: 1000 }, ready: { value: 0 } };
+// The arena's light on smoke and debris, linear: white and none where its weather is not known.
+export const effectLight = { sun: [1, 1, 1], around: [0, 0, 0] };
+// A particle that takes none of either glows by itself. The others' squared colour is multiplied by the sun's, as far
+// from white as its share goes, plus their share of the ambient light. UNVERIFIED: that the sun counts whole; the game
+// has a strength for it that the files mostly leave out, and turns shapes away from it.
+function lightParticle(color: THREE.Color, { sunlit, ambient }: ParticleDef): void {
+  if (sunlit <= 0 && ambient <= 0) return;
+  const { sun, around } = effectLight, light = (i: number) => Math.sqrt(1 + (sun[i] - 1) * sunlit + around[i] * ambient);
+  color.setRGB(color.r * light(0), color.g * light(1), color.b * light(2));
+}
 // A soft particle fades over its file's own range (SPFR, metres) in front of the arena behind it.
 // UNVERIFIED: whether the depth offset (DpOf) shifts it. Only shapes that stand off the ground
 // fade: lying in the floor, a ground glow would fade away entirely.

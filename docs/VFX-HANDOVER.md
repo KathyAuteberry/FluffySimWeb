@@ -70,7 +70,7 @@ combine flags `TCCT`/`TCAT`, `Data`) reads `web/public/assets/vfx/**/<name>.json
 - Draw priority (`DwPr`) orders particles within one effect. Effects draw one after another, the one
   with the nearest particle last. By priority across effects, the Maelstrom's ring covered the
   Oracle's black ball; by distance alone, the black holes lost their blue eye.
-- Within one priority, decals go under the rest, then the file's `DwOT` decides. UNVERIFIED reading, from pictures: 0 (3,290 of
+- Within one effect, decals go under the rest whatever their priority (they are part of the ground), then priority, then the file's `DwOT` decides. UNVERIFIED reading, from pictures: 0 (3,290 of
   3,457 files) by emitter, then by the emitter's item list, then by birth; 1 the other way round; 2 farthest first. Tried and wrong:
   by distance (white hourglass beams), by birth alone (the same), by the particle list (a tether's line over its dots).
 - A disc's width counts to both sides of its radius: radius 1 and width 1 span 0 to 2.
@@ -298,8 +298,13 @@ combine flags `TCCT`/`TCAT`, `Data`) reads `web/public/assets/vfx/**/<name>.json
 - UNVERIFIED, not applied: on a floor that is fading out, the waymarks' spikes reach about 0.25 m below the ground. An offset of ten
   times `DpOf` metres gives that, `DpOf` metres gives almost nothing. It would move some 18,000 particles
   and made no visible difference in 31 moments of eleven scenarios.
+- Light on particles, from the game's code and particle shaders: `EvAR` and `DlAR` are percentages of the arena's ambient and sun light.
+  A particle with neither glows by itself. For the others the squared colour is multiplied by `lerp(white, sun, DlAR) + ambient x EvAR`
+  and the root taken again: about 3,400 particles, nearly all of them alpha-blended smoke and debris, which used to show pure white. UNVERIFIED: that the sun
+  counts whole (the shader has a strength and a share of `n.l` for it, filled from fields the files mostly leave out), and that
+  `EnvT`/`DirT` 1, a second pair of lights, may be read as the first.
 - Not applied: the particle shaders multiply every colour by a factor from the tone map (`g_ToneMapParameter`, `g_ToneMapSampler`),
-  whose values are not in the files. In recordings of dark arenas (Omega's P3, Dancing Mad's P1) all glows are brighter and paler
+  whose values are not in the files; `bATM` is the likely switch for it (UNVERIFIED). In recordings of dark arenas (Omega's P3, Dancing Mad's P1) all glows are brighter and paler
   than the page's. UNVERIFIED that this factor is why; the owner's ReShade is the other candidate.
 - A soft particle's opacity is `(distance to the scene / SPFR)²`, for flat ones too, and its place includes `DpOf`, which
   adds `DpOf / w` to clip z. The page squares the fade but still reads `DpOf` as metres and leaves flat particles whole: the
