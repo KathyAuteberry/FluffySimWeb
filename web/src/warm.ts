@@ -8,6 +8,7 @@ interface Assets {
 }
 
 const DUMP = `${import.meta.env.BASE_URL}data/dump/`;
+export const AIM = 'vfx/common/eff/gl_target1.avfx';
 const WAYMARKS = ['a', 'b', 'c', 'd', '1', '2', '3', '4'].map((f) => `vfx/common/eff/fld_mark_${f}0f.avfx`);
 
 // Loads what a scenario will show and compiles its shaders before the scenario needs them: met for
@@ -69,7 +70,7 @@ export class Warmer {
     await this.vfx.ready;
     const bases = this.bodies(assets);
     const skeletons = [null, ...new Set(bases.map((b) => this.models.skeleton(b)).filter((s) => s))];
-    const paths = new Set<string>([...WAYMARKS, ...(assets.vfx ?? [])]);
+    const paths = new Set<string>([AIM, ...WAYMARKS, ...(assets.vfx ?? [])]);
     const add = (path: string | null | undefined): void => { if (path?.endsWith('.avfx')) paths.add(path); };
     for (const id of assets.tether ?? []) add(this.vfx.tetherPath(id));
     for (const id of assets.lockon ?? []) add(this.vfx.lockonPath(id));

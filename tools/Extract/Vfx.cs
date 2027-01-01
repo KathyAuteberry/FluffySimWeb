@@ -56,6 +56,8 @@ static class Vfx
     }
 
     // The ground markers the field-marker sheet draws, A-D then 1-4.
+    // The circle under the pointer while a player places an action on the ground.
+    public const string Aim = "vfx/common/eff/gl_target1.avfx";
     public static readonly string[] Waymarks = new[] { "a", "b", "c", "d", "1", "2", "3", "4" }.Select(m => $"vfx/common/eff/fld_mark_{m}0f.avfx").ToArray();
 
     // The sim has no game sheets: a head marker a scenario attaches itself carries its number for a name.

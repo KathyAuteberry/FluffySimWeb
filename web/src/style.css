@@ -158,6 +158,12 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0d1020; col
 .needs-files > dialog.files { display: block; }
 
 /* The player's buttons. */
+/* The game's own words while an action is being placed, where it shows them. */
+#aim-mode { position: fixed; left: 0; right: 0; top: 11.3%; text-align: center; color: #fff; font-size: clamp(11px, 1.05vw, 26px); font-weight: 600; font-stretch: expanded; letter-spacing: .16em; text-shadow: 0 0 2px #c8641e, 0 0 4px #c8641e, 0 0 8px #a0461499; pointer-events: none; z-index: 5; transition: opacity .1s, display .1s allow-discrete; }
+body:has(#learn-card) #aim-mode { top: 44px; }
+#aim-mode[hidden] { display: none; opacity: 0; }
+#aim-hint { position: fixed; left: 14px; bottom: 14px; width: fit-content; max-width: min(300px, calc(100vw - 28px)); padding: 5px 12px; border-radius: 8px; background: #10142acc; color: #dfe4ff; font-size: 12px; pointer-events: none; z-index: 5; }
+#aim-hint[hidden] { display: none; }
 #hotbar { position: fixed; left: 0; right: 0; bottom: 14px; width: fit-content; margin: 0 auto; display: grid; grid-template-columns: repeat(var(--row, 13), 52px); gap: 5px; z-index: 5; }
 /* Too narrow for a full row. */
 @media (max-width: 768px) { #hotbar { display: flex; flex-wrap: wrap; justify-content: center; max-width: calc(100vw - 28px); } body:not(.binding) #hotbar .free { display: none; } }

@@ -659,12 +659,15 @@ export class SceneView {
   }
 
   // The spot on the arena's floor under a point of the window.
-  groundAt(x: number, y: number): { x: number; z: number } | null {
+  groundAt(x: number, y: number): { x: number; z: number } {
     const box = this.renderer.domElement.getBoundingClientRect(), ray = new THREE.Raycaster();
     ray.setFromCamera(new THREE.Vector2(((x - box.left) / box.width) * 2 - 1, 1 - ((y - box.top) / box.height) * 2), this.camera);
-    const at = ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -this.arenaCentre.y), new THREE.Vector3());
-    return at && { x: at.x, z: at.z };
+    const { origin, direction } = ray.ray, at = ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -this.arenaCentre.y), new THREE.Vector3());
+    // Above the horizon: as far as it goes that way.
+    return at ?? { x: origin.x + direction.x * 1e4, z: origin.z + direction.z * 1e4 };
   }
+
+  aimAt(spot: { x: number; z: number } | null, radius = 0): void { this.effects.aim = spot && { ...spot, y: this.arenaCentre.y, radius }; }
 
   private applyLayerFilter(): void {
     this.showAllPieces();

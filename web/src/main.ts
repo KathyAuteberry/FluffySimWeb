@@ -16,6 +16,7 @@ import { fightNamed, linkTo, readLink, writeSet } from './links';
 import { Seeds } from './seed';
 import { Settings } from './settings';
 import { Hud } from './hud';
+import { Placing, type Spot } from './placing';
 import { Hotbar, type Button } from './hotbar';
 import { KeyBinder } from './keybind';
 import { Keys } from './keys';
@@ -437,7 +438,7 @@ const learn = new Learn(keys, hotbar, {
   menu: () => menu.classList.remove('hidden'),
 });
 view.guide = learn.ground.scene;
-window.addEventListener('keydown', (e) => { if (e.code === 'Escape' && !targeting.clear()) menu.classList.toggle('hidden'); });
+window.addEventListener('keydown', (e) => { if (!placing.key(e.code) && e.code === 'Escape' && !targeting.clear()) menu.classList.toggle('hidden'); });
 hud.onPick((id) => { targeting.id = id; });
 
 // The fight waits while keys are set.
@@ -456,14 +457,46 @@ function showKeys(): void {
 }
 showKeys();
 
-// The mouse while it is over the fight, where an action placed on the ground goes.
+// An action placed on the ground: its circle follows the mouse until a click or the same button places it.
 let pointer: { x: number; y: number } | null = null;
-window.addEventListener('pointermove', (e) => { pointer = e.pointerType === 'mouse' && e.target === view.renderer.domElement ? { x: e.clientX, y: e.clientY } : null; });
+const placing = new Placing((id, spot) => void fire(id, spot));
+const pointed = (): Spot | null => pointer && view.groundAt(pointer.x, pointer.y);
+const standing = (): Spot | null => { const me = last?.actors?.find((a) => a.player); return me ? { x: me.x, z: me.z } : null; };
+// The click that places or cancels is nobody else's: neither the camera nor the target hears of it until the button is up.
+let taken = -1;
+const overFight = (e: Event): boolean => e.target === view.renderer.domElement || $('overlay').contains(e.target as Node);
+const settle = (button: number): boolean => placing.click(button, standing(), pointed());
+window.addEventListener('pointermove', (e) => {
+  pointer = { x: e.clientX, y: e.clientY };
+  if (taken >= 0) e.stopImmediatePropagation();
+  // A second button while one is held down comes as a move.
+  else if (placing.active && overFight(e) && e.button >= 0 && e.buttons & (e.button === 2 ? 2 : 1)) settle(e.button);
+}, true);
+window.addEventListener('pointerdown', (e) => {
+  pointer = { x: e.clientX, y: e.clientY };
+  if (!placing.active || !overFight(e) || !settle(e.button)) return;
+  taken = e.button; e.preventDefault(); e.stopImmediatePropagation();
+}, true);
+window.addEventListener('pointerup', (e) => { if (taken >= 0) { taken = -1; e.stopImmediatePropagation(); dropClick = performance.now(); } }, true);
+let dropClick = -Infinity;
+window.addEventListener('click', (e) => { if (performance.now() - dropClick < 50 && overFight(e)) e.stopImmediatePropagation(); dropClick = -Infinity; }, true);
+window.addEventListener('blur', () => { taken = -1; });
+function showAim(): void {
+  const me = last?.actors?.find((a) => a.player);
+  if (placing.active && (!me || me.hp <= 0 || last?.status !== 'Running' || botPlays())) placing.cancel();
+  view.aimAt(placing.spot(standing(), pointed()), placing.ground?.radius);
+  $('aim-mode').hidden = $('aim-hint').hidden = !placing.active;
+}
 
 async function useAction(button: Button): Promise<void> {
   if (learn.watching) return;
   if (autopilot.checked) { hud.addLog(() => t('The autopilot is playing your seat: switch it off in the menu to press buttons.')); return; }
-  const result = await sim?.useAction(button.id, targeting.id ?? 0, pointer && view.groundAt(pointer.x, pointer.y));
+  const ground = placing.button === button.id ? null : await sim?.ground(button.id) ?? null;
+  if (!placing.press(button.id, ground, standing(), pointed())) await fire(button.id, null);
+}
+
+async function fire(id: number, spot: Spot | null): Promise<void> {
+  const result = await sim?.useAction(id, targeting.id ?? 0, spot);
   if (result) hud.addLog(result.includes(':') ? result : `You use ${result}.`);
 }
 
@@ -519,6 +552,7 @@ function loop(now: number): void {
       if (!idle || !view.arenaLook) view.setArenaState(last.phase, client.weather.id, last.layers ?? [], client.mapEffects, client.mapVersion);
     }
     view.setWaymarks(last.waymarks ?? []);
+    showAim();
     if (last.origin) view.setBoundary(last.boundary, new THREE.Vector3(...last.origin));
     const me = last.actors?.find((a) => a.player);
     // Only the picture: everything else goes by the sim's own place.

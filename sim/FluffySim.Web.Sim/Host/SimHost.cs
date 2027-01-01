@@ -48,6 +48,7 @@ public static partial class SimHost
         // A sheet of row ids alone (Weather) has no commas, and the reader finds a row's id by the comma after it.
         if (!csv.AsSpan(0, Math.Max(0, csv.IndexOf('\n'))).Contains(',')) csv = csv.Replace("\r", "").Replace("\n", ",\n");
         File.WriteAllText(Path.Combine(dir, name + ".csv"), csv);
+        if (name == "Action") ReadRanges(csv);
     }
 
     [JSExport]

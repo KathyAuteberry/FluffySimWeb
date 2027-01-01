@@ -4,6 +4,7 @@ import type { Actor, Snapshot, Waymark } from './types';
 import { VfxSystem, type Anchor, type Effect, type Fade, type Part } from './vfx';
 import type { AnimFx } from './models';
 import { EventModels, type EventModel } from './eobjects';
+import { AIM } from './warm';
 import { BEGIN, EffectGroups, played, type GroupPlays, type PlacedEffect } from './groups';
 
 const WAYMARK_FILES: Record<string, string> = { A: 'a', B: 'b', C: 'c', D: 'd', One: '1', Two: '2', Three: '3', Four: '4' };
@@ -105,6 +106,12 @@ export class SceneEffects {
   // Also while it loads: a stand-in must not flash for the first frame.
   has(key: string): boolean { const l = this.live.get(key); return !!l && !l.failed; }
 
+  // Where an action on the ground would go now.
+  aim: { x: number; y: number; z: number; radius: number } | null = null;
+  // Where it was last, for the ring to fade out at.
+  private readonly aimed = new THREE.Vector3();
+  private readonly aimSize = new THREE.Vector3(1, 1, 1);
+
   update(snap: Snapshot, client: PacketClient | undefined, dt: number, camera: THREE.Camera, waymarks: Waymark[]): void {
     // A run starting over shows everyone again.
     if ((snap.t ?? 0) < this.runTime) { this.groups.clear('eobj:'); this.models.clear(); this.objects.clear(); this.fading.clear(); this.parting.clear(); this.seen.clear(); this.revealed.clear(); this.queued.length = this.ringing.length = 0; }
@@ -141,6 +148,8 @@ export class SceneEffects {
       const file = WAYMARK_FILES[m.slot];
       if (file) this.keep(`waymark:${m.slot}:${m.x}:${m.z}`, `vfx/common/eff/fld_mark_${file}0f.avfx`, fixed(m.x, m.y, m.z, 0));
     }
+    const aim = this.aim;
+    if (aim) this.keep('aim', AIM, { position: (out) => { if (this.aim) this.aimed.copy(this.aim); return out.copy(this.aimed); }, rotation: () => 0, scale: this.aimSize.set(aim.radius, 1, aim.radius) });
     while (client?.ground.length) {
       const g = client.ground.shift()!;
       const path = this.vfx.groundPath(g.id);
@@ -149,7 +158,7 @@ export class SceneEffects {
     }
     for (const [key, l] of this.live) {
       if (l.seen === this.frame) continue;
-      if (l.effect) { if (key.startsWith('model:')) this.vfx.leave(l.effect); else this.vfx.remove(l.effect); }
+      if (l.effect) { if (key.startsWith('model:') || key === 'aim') this.vfx.leave(l.effect); else this.vfx.remove(l.effect); }
       l.pending = false;
       this.live.delete(key);
     }

@@ -80,6 +80,11 @@ export abstract class Sim {
   stop(): void { void this.call('Stop'); }
   setPaused(paused: boolean): void { void this.call('SetPaused', paused); }
   setBotControl(enabled: boolean): void { void this.call('SetBotControl', enabled); }
+  // Range and radius of a button's action when it is placed on the ground.
+  async ground(action: number): Promise<{ range: number; radius: number } | null> {
+    const [range, radius] = (await this.call('Ground', action)).split(',').map(Number);
+    return radius ? { range, radius } : null;
+  }
   // What happened, or '' when the sim took no notice.
   useAction(action: number, target: number, spot: { x: number; z: number } | null): Soon<string> { return this.call('UseAction', action, target, spot?.x ?? NaN, spot?.z ?? NaN); }
   async hotbar(scenario: string, job: number): Promise<Button[]> { return JSON.parse(await this.call('Hotbar', scenario, job)); }
