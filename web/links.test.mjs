@@ -17,6 +17,11 @@ test('a link brings back what it was made from', () => {
   assert.deepEqual(readLink(open(link), fru, SEATS), { strat: 1, role: 4, seed: '1234', set: { 'your-debuff': 'red-ice', hp: '-0.5' }, notes: [] });
 });
 
+test('the settings of the plugin’s own button pass through as they are', () => {
+  assert.equal(readLink(new URLSearchParams('own=eyJTYWZlQXhpcyI6MX0'), fru, SEATS).own, 'eyJTYWZlQXhpcyI6MX0');
+  assert.equal(readLink(new URLSearchParams('own=abc'), undefined, SEATS).own, undefined);
+});
+
 test('it says no more than was chosen, and never starts a run', () => {
   assert.equal(linkTo('https://example.org/', [fru, dmu], { fight: dmu, strat: 0, seed: '', set: {} }), 'https://example.org/?scenario=dancing-mad-p3-black-hole');
 });

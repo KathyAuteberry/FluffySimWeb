@@ -1,12 +1,13 @@
 // Links that open the page with a selection already made. They never start anything.
 //   ?scenario=futures-rewritten-p4-crystallize-time&strat=elemental&seat=D1&seed=1234&set=your-debuff.red-ice~corner.ne
+// FluffySim's own button writes the settings as own=…, in a form only the sim reads (ScenarioSettingsLink).
 // The older names still work: a fight's full id, a strat or role by number (tools/bench and bookmarks use them).
 
 import { t } from './i18n.ts';
 
 export interface Fight { id: string; duty: string; strats?: string[]; native?: boolean }
 export interface Selection { fight: Fight; strat: number; seat?: string; seed?: string; set?: Record<string, string> }
-export interface Found { strat?: number; role?: number; seed?: string; set?: Record<string, string>; notes: string[] }
+export interface Found { strat?: number; role?: number; seed?: string; set?: Record<string, string>; own?: string; notes: string[] }
 
 export const slug = (text: string): string => text.normalize('NFKD').toLowerCase()
   .replace(/['’]/g, '').replace(/α/g, 'alpha').replace(/β/g, 'beta').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
@@ -73,5 +74,7 @@ export function readLink(params: URLSearchParams, fight: Fight | undefined, seat
   }
   const set = params.get('set');
   if (set && fight) found.set = readSet(set);
+  const own = params.get('own');
+  if (own && fight) found.own = own;
   return found;
 }

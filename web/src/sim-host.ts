@@ -17,6 +17,7 @@ export interface HostExports {
   Settings(scenarioId: string, role: number): string;
   SettingsChange(scenarioId: string, role: number, key: string, value: string): string;
   SettingsApply(scenarioId: string, role: number, values: string): string;
+  SettingsOwn(scenarioId: string, role: number, word: string): string;
   Frame(dt: number, moveX: number, moveZ: number, facing: number): string;
   MpPlayable(ids: string[] | null): void;
   MpHost(relayUrl: string, name: string): string;

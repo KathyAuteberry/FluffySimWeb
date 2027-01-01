@@ -165,7 +165,7 @@ function fillMenus(): void {
   seedInput.value = link.seed ?? '';
   showSeed();
   autopilot.checked = params.has('autopilot');
-  if (named && link.set) settings.fromLink(named.id, link.set);
+  if (named && (link.own || link.set)) settings.fromLink(named.id, link.own ?? link.set!);
   fillStrats(link.strat ?? lastStrat(lastPlayed, preferred));
   $('link-note').textContent = link.notes.join(' ');
 }

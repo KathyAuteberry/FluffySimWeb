@@ -78,7 +78,7 @@ export class Settings {
   private readonly box = $<HTMLDetailsElement>('fight-settings');
   private readonly form = $('settings-form');
   private readonly waymarks = $<HTMLSelectElement>('waymarks');
-  private linked: { id: string; set: Values } | null = null;
+  private linked: { id: string; set: Values | string } | null = null;
   private asked = 0;
   private drawn = '';
   private room = '';
@@ -107,8 +107,8 @@ export class Settings {
     for (const b of [hard, easy]) b.addEventListener('change', () => { this.shared.hard = hard.checked; this.share(); });
   }
 
-  // Settings a link brings for one fight.
-  fromLink(id: string, set: Values): void { this.linked = { id, set }; }
+  // Settings a link brings for one fight: the page's own, or the plugin's as one word.
+  fromLink(id: string, set: Values | string): void { this.linked = { id, set }; }
 
   // Another fight is chosen, or the first one. Its strats are in the list already.
   show(wantedStrat?: number): void {
@@ -134,8 +134,8 @@ export class Settings {
 
   private change(key: string, value: string): void { this.ask((sim, id, seat) => sim.changeSetting(id, seat, key, value), true); }
 
-  private apply(set: Values, save: boolean, fromLink = false): void {
-    this.ask((sim, id, seat) => sim.applySettings(id, seat, set), save, (form) => {
+  private apply(set: Values | string, save: boolean, fromLink = false): void {
+    this.ask((sim, id, seat) => typeof set === 'string' ? sim.ownSettings(id, seat, set) : sim.applySettings(id, seat, set), save, (form) => {
       if (fromLink && form.ignored?.length) this.page.say(t('Settings in this link that can’t be used here were left out: {n}.', { n: form.ignored.length }), true);
     });
   }
