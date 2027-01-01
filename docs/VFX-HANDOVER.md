@@ -310,7 +310,9 @@ combine flags `TCCT`/`TCAT`, `Data`) reads `web/public/assets/vfx/**/<name>.json
   than the page's. UNVERIFIED that this factor is why; the owner's ReShade is the other candidate.
 - Open: the white core of Omega's sniper cannon hits (`z3of_b0_g01c0c`, Transition at 27 s) is larger and thicker than in a recording. Its
   flat streak (particle 12, 30 x 5) makes most of it. Ruled out: the soft fade and the offset (they mend the glow around it), and two hits
-  on one spot. Without bloom and spill a third of the white goes; both are fitted to other fights. Not tried: the tone map's factor.
+  on one spot. Without bloom and spill a third of the white goes; both are fitted to other fights. The streak is drawn once, its four quarters
+  do not overlap. Standing upright instead of facing the camera it is thinner, nearer to the recording, and a fifth of the white goes, but all
+  959 windmills with rotation base 10 would follow, the Maelstrom's round dark ball among them: not done. Not tried: the tone map's factor.
 - A soft particle's opacity is `(distance to the scene / SPFR)²`, for discs too, and its place includes `DpOf`. Not applied to shapes
   lying in the floor: with the same rule for them FRU's Mirror, Mirror stood in smoke at 30 s.
 - Rotation base 9 (tree) turns only about the particle's own Y axis: the blue glow and lightning round the Graven Image
