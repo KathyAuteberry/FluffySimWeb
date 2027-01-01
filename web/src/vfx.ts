@@ -216,7 +216,7 @@ const enum Kind { Powder = 1, Windmill = 2, Line = 3, Model = 5, Polyline = 6, Q
 // A ribbon: a line along the particle's own axis (`axis`, by its rotation base), a tether from its binder's start to
 // its goal (its texture covers `length` metres of it, so pulse and chain links keep their size however far apart its ends are), or the trail of the last `trail` frames a particle moved through, `length` metres of it at most (UNVERIFIED).
 // Its width and colour go from begin over a stretch of centre to end, and across it from the edge colours to the inner ones and back (UNVERIFIED: the shares, after VFXEditor's field names).
-interface StripDef { tether: boolean; trail: number; axis: THREE.Vector3; length: Curve | null; width: Curve | null; shares: (Curve | null)[]; middle: number; colors: (ColorCurve | null)[]; edges: (ColorCurve | null)[] | null }
+interface StripDef { tether: boolean; trail: number; axis: THREE.Vector3; length: Curve | null; width: Curve | null; half: number; shares: (Curve | null)[]; middle: number; colors: (ColorCurve | null)[]; edges: (ColorCurve | null)[] | null }
 
 interface DiscDef { angle: number; radius: number; width: number; rise: number[]; inner: number[]; outer: number[] }
 // A model shaded by how squarely it faces the camera: begin colour (RGBA) where it faces the
@@ -775,7 +775,8 @@ function stripOf(kind: number, data: Tree | undefined, base: number): StripDef {
   const poly = kind === Kind.Polyline, points = num(data, 'PnC');
   return {
     tether: poly && num(data, 'bCtg') !== 0, trail: poly && num(data, 'bCtg') === 0 && num(data, 'LnCT') !== 0 ? points : 0, axis: AXES[base] ?? AXES[2], length: curve('Len'),
-    width: curve(poly ? 'Wd' : 'Wdt'), shares: poly ? ['WdB', 'WdC', 'WdE'].map(curve) : [null, null, null],
+    // A polyline's width counts to both sides, as a disc's does. UNVERIFIED: a laser's is its whole width.
+    width: curve(poly ? 'Wd' : 'Wdt'), half: poly ? 1 : 0.5, shares: poly ? ['WdB', 'WdC', 'WdE'].map(curve) : [null, null, null],
     middle: points > 0 ? Math.min(1, num(data, 'PnCC') / points) : 0,
     colors: kind === Kind.Laser ? [null, null, null] : poly ? ['ColB', 'ColC', 'ColE'].map(color) : ['ColB', 'ColB', 'ColE'].map(color),
     edges: poly && num(data, 'bEdg') !== 0 ? ['CoEB', 'CoEC', 'CoEE'].map(color) : null,
@@ -1131,10 +1132,6 @@ export class Effect {
       if (!item.enabled || item.target < 0 || Math.random() * 100 >= item.probability) continue;
       const def = this.def.particles[item.target];
       if (!def || (debug.only && !debug.only.has(item.target)) || UNDRAWN.includes(def.kind)) continue;
-      // Distortion maps bend what is behind them (heat haze); the page has no refraction pass,
-      // and blended over the scene as colour they make dark slabs. Added, the same texture only
-      // lights up (a numbered waymark's stacked squares). UNVERIFIED.
-      if (!def.additive && /\/dist_[^/]*$/.test(this.def.textures[def.texture] ?? '')) continue;
       const points = run.def.kind === 5 && run.def.model >= 0 ? this.def.emitPoints[run.def.model]?.length / 6 || 0 : 0;
       const send = (at: number, nth: number, point?: number) => run.pending.push({ at: run.age + at, start: (f) => { if ((this.crowds.get(def) ?? 0) < MAX_PARTICLES) this.spawn(def, run, f, point, item, nth); } });
       for (let total = allowed(item), n = total; n > 0; n--) {
@@ -1455,16 +1452,17 @@ export class Effect {
       sp.pos.addScaledVector(sp.vel, step);
       const t = sd.life > 0 ? Math.min(1, sp.age / sd.life) ** sd.scaleCurve : 0;
       const c = simpleColor(sd, sp.age, c2);
-      // A unit sprite spans 1 m, as a powder particle's quad does. UNVERIFIED: the particle's own
-      // scale spreads the sprites' create area instead of sizing them; multiplied in, the fragment
-      // of fate's 8→44 scale made its smoke sprites hundreds of metres wide.
+      // A scale is the sprite's distance from its middle to its edge, so the usual pivot of 1 hangs it by that edge
+      // and a square waymark's rising squares are as wide as the one on the ground. A quad particle's is its whole
+      // width. UNVERIFIED: the particle's own scale spreads the sprites' create area instead of sizing them;
+      // multiplied in, the fragment of fate's 8→44 scale made its smoke sprites hundreds of metres wide.
       const sx = (sd.scaleStart[0] + (sd.scaleEnd[0] - sd.scaleStart[0]) * t) * own.x * sp.size;
       const sy = (sd.scaleStart[1] + (sd.scaleEnd[1] - sd.scaleStart[1]) * t) * own.y * sp.size;
-      v9.set(sx, pt.def.flat ? 1 : sy, pt.def.flat ? sy : 1);
+      v9.set(2 * sx, pt.def.flat ? 1 : 2 * sy, pt.def.flat ? 2 * sy : 1);
       q3.copy(facing).multiply(q1.setFromAxisAngle(pt.def.flat ? UP : FORWARD, sp.roll));
       v10.set(sd.pivot[0] * sx, pt.def.flat ? 0 : sd.pivot[1] * sy, pt.def.flat ? -sd.pivot[1] * sy : 0).applyQuaternion(q3).add(sp.pos);
       m1.compose(v10, q3, v9);
-      pt.reach = Math.max(pt.reach, v10.distanceTo(pt.middle) + Math.max(Math.abs(sx), Math.abs(sy)));
+      pt.reach = Math.max(pt.reach, v10.distanceTo(pt.middle) + Math.hypot(sx, sy));
       mesh.setMatrixAt(n, m1);
       mesh.setColorAt(n, col.setRGB(c.x, c.y, c.z));
       alpha.setX(n, c.w);
@@ -1522,12 +1520,12 @@ export class Effect {
     const long = path ? Math.min(d.length?.value(f) ?? Infinity, path.slice(1).reduce((sum, p, i) => sum + p.distanceTo(path[i]), 0)) : 0;
     if (path && long < 1e-3) { pt.object.visible = false; return; }
     pt.object.visible = true;
-    const width = d.width?.value(f) ?? 1;
+    const width = (d.width?.value(f) ?? 1) * d.half; // From its middle to either edge.
     const shares = d.shares.map((c) => c?.value(f) ?? 1);
     const mesh = pt.object as THREE.Mesh;
     const pos = mesh.geometry.getAttribute('position') as THREE.BufferAttribute, color = mesh.geometry.getAttribute('color') as THREE.BufferAttribute;
     const dir = v6.subVectors(goal, start), side = v1;
-    if (!path) side.crossVectors(dir, v2.subVectors(camera.position, start)).normalize().multiplyScalar(width * 0.5);
+    if (!path) side.crossVectors(dir, v2.subVectors(camera.position, start)).normalize().multiplyScalar(width);
     let leg = 0, passed = 0;
     const inner = d.colors.map((c, i) => c?.sample(f, STRIP_COLORS[i]) ?? STRIP_COLORS[i].set(1, 1, 1, 1));
     const outer = d.edges?.map((c, i) => c?.sample(f, STRIP_COLORS[i + 3]) ?? STRIP_COLORS[i + 3].set(1, 1, 1, 1)) ?? inner;
@@ -1540,7 +1538,7 @@ export class Effect {
         while (leg < path.length - 2 && passed + path[leg].distanceTo(path[leg + 1]) < t * long) passed += path[leg].distanceTo(path[leg + 1]), leg++;
         dir.subVectors(path[leg + 1], path[leg]);
         p.copy(path[leg]).addScaledVector(dir, Math.min(1, (t * long - passed) / Math.max(1e-6, dir.length())));
-        if (dir.lengthSq() > 1e-9) side.crossVectors(dir, v2.subVectors(camera.position, p)).normalize().multiplyScalar(width * 0.5);
+        if (dir.lengthSq() > 1e-9) side.crossVectors(dir, v2.subVectors(camera.position, p)).normalize().multiplyScalar(width);
       } else p.addScaledVector(dir, t);
       const w = shares[end] + (shares[1] - shares[end]) * toMiddle;
       for (let k = 0; k < 3; k++) {
@@ -1552,8 +1550,11 @@ export class Effect {
     }
     pos.needsUpdate = color.needsUpdate = true;
     if (d.tether) {
-      const uv = mesh.geometry.getAttribute('uv') as THREE.BufferAttribute, reach = dir.length() / Math.max(1e-3, d.length?.value(f) ?? TETHER_LENGTH);
-      if (Math.abs(uv.getY(uv.count - 1) - reach) > 1e-4) { for (let i = 0; i < uv.count; i++) uv.setY(i, Math.floor(i / 3) / (STRIP_ROWS - 1) * reach); uv.needsUpdate = true; }
+      // The game's V is 0 at the start and falls toward the goal (1 and up in three.js), or a black hole's tether has
+      // no orange band: its texture is stretched tenfold, and is clear at the other side of its middle.
+      // UNVERIFIED: which end holds the 0.
+      const uv = mesh.geometry.getAttribute('uv') as THREE.BufferAttribute, end = 1 + dir.length() / Math.max(1e-3, d.length?.value(f) ?? TETHER_LENGTH);
+      if (Math.abs(uv.getY(uv.count - 1) - end) > 1e-4) { for (let i = 0; i < uv.count; i++) uv.setY(i, THREE.MathUtils.lerp(1, end, Math.floor(i / 3) / (STRIP_ROWS - 1))); uv.needsUpdate = true; }
     }
     // Ribbons between the same two points must be equally far away: measured from their vertices, rounding put another
     // one on top every few frames, and a tether's pulse went on and off.
@@ -1722,12 +1723,15 @@ function patchMap(material: THREE.MeshBasicMaterial, def: ParticleDef, map: bool
     ...masks.map((k, i) => `m = texture2D(mask${i}, vMask${i}Uv${bent(k.def.uvSet)}); ${k.def.colorToAlpha ? toAlpha('m') : ''} ${COLOR_JOIN[k.def.color] ?? ''} ${ALPHA_JOIN[k.def.alpha] ?? ''}`),
     'diffuseColor *= c;',
   ].filter(Boolean).join('\n');
+  const within = def.drawMode === DrawMode.Screen || def.drawMode === DrawMode.Reverse;
   const extra = [...masks.map((k, i) => ({ map: `mask${i}`, uv: `vMask${i}Uv`, texture: k.texture, layout: layout(k.def.uvSet) })), ...(distort ? [{ map: 'bendMap', uv: 'vBendUv', texture: distort.texture, layout: layout(def.distort!.uvSet) }] : [])];
   material.onBeforeCompile = (shader) => {
     shader.fragmentShader = `${distort ? 'uniform float bendPower;\n' : ''}${shader.fragmentShader}`
       .replace('#include <map_fragment>', body)
-      // The game's targets hold no opacity past 1, and a blend by one would darken what is behind.
-      .replace('#include <opaque_fragment>', `diffuseColor.a = clamp(diffuseColor.a, 0.0, 1.0);\n#include <opaque_fragment>`)
+      // The game's targets hold no opacity past 1, and a blend by one would darken what is behind. Screen and Reverse
+      // multiply a colour by its opacity first and keep that within 1 (the game's particle shaders): past it, they would
+      // take light away from what is already bright.
+      .replace('#include <opaque_fragment>', `${within ? 'outgoingLight = clamp(outgoingLight * diffuseColor.a, 0.0, 1.0) / clamp(diffuseColor.a, 1e-4, 1.0);\n' : ''}diffuseColor.a = clamp(diffuseColor.a, 0.0, 1.0);\n#include <opaque_fragment>`)
       .replace('#include <colorspace_fragment>', '');
     if (distort) shader.uniforms.bendPower = distort.power;
     shader.uniforms.depthOffset = { value: def.depthOffset };
@@ -1753,7 +1757,7 @@ if (mvPosition.z < -0.11) gl_Position.z = nearer.z / nearer.w * gl_Position.w;`)
         .replace('#include <uv_vertex>', `#include <uv_vertex>\n${e.uv} = (${e.map}Transform * vec3(${e.layout}, 1.0)).xy;`);
     }
   };
-  material.customProgramCacheKey = () => [body, layout(def.uvSet), ...extra.map((e) => e.layout)].join('\n');
+  material.customProgramCacheKey = () => [body, String(within), layout(def.uvSet), ...extra.map((e) => e.layout)].join('\n');
 }
 
 function wraps(t: Tree | undefined): [THREE.Wrapping, THREE.Wrapping] { return [wrapMode(num(t, 'TBUT')), wrapMode(num(t, 'TBVT'))]; }

@@ -174,7 +174,7 @@ static class Vfx
         {
             var tex = game.GetFile<TexFile>(path);
             if (tex is null) { Console.WriteLine($"  missing {path}"); return; }
-            var (bgra, w, h) = Png.Downscale(tex.ImageData, tex.Header.Width, tex.Header.Height, opts.MaxTexture);
+            var (bgra, w, h) = Png.Downscale(WithClearTexels(tex), tex.Header.Width, tex.Header.Height, opts.MaxTexture);
             // UNVERIFIED: an alpha-only texture is a mask the particle colours. An opaque one stays
             // opaque: a particle that wants its brightness as alpha says so (bC2A).
             if (Enumerable.Range(0, w * h).All(i => bgra[i * 4] == 0 && bgra[i * 4 + 1] == 0 && bgra[i * 4 + 2] == 0))
@@ -183,6 +183,24 @@ static class Vfx
             File.WriteAllBytes(target, Png.FromBgra(bgra, w, h));
         }
         catch (Exception e) { Console.Error.WriteLine($"  texture {path}: {e.Message}"); }
+    }
+
+    // DXT1 marks a texel clear by its block's colour order and the fourth index. Lumina decodes it as opaque
+    // black, which gave the tethers drawn with one a black band.
+    private static byte[] WithClearTexels(TexFile tex)
+    {
+        var bgra = tex.ImageData;
+        if (tex.Header.Format != TexFile.TextureFormat.BC1) return bgra;
+        int w = tex.Header.Width, h = tex.Header.Height, blocks = (w + 3) / 4;
+        var data = tex.Data.AsSpan(BinaryPrimitives.ReadInt32LittleEndian(tex.Data.AsSpan(28)));
+        for (var y = 0; y < h; y++)
+        for (var x = 0; x < w; x++)
+        {
+            var block = data[((y / 4 * blocks + x / 4) * 8)..];
+            if (BinaryPrimitives.ReadUInt16LittleEndian(block) > BinaryPrimitives.ReadUInt16LittleEndian(block[2..])) continue;
+            if ((block[4 + y % 4] >> (x % 4 * 2) & 3) == 3) bgra[(y * w + x) * 4 + 3] = 0;
+        }
+        return bgra;
     }
 
     private static string Name(byte[] d, int off)
