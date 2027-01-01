@@ -1244,7 +1244,7 @@ export class Effect {
     if (bend) { bend.wrapS = def.distort!.wrap[0]; bend.wrapT = def.distort!.wrap[1]; }
     const material = new THREE.MeshBasicMaterial({
       map, transparent: true, depthWrite: false, depthTest: def.depthTest,
-      side: def.kind === Kind.Model || def.kind === Kind.LightModel ? def.side : THREE.DoubleSide, fog: false,
+      side: def.kind === Kind.Model || def.kind === Kind.LightModel || ([Kind.Disc, Kind.Quad].includes(def.kind) && !def.billboard && !def.axisY) ? def.side : THREE.DoubleSide, fog: false,
       // As the game draws it: three.js would draw a see-through double-sided shape twice, back
       // faces first, and look its shader up again both times.
       forceSinglePass: true,
