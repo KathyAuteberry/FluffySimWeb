@@ -142,6 +142,9 @@ combine flags `TCCT`/`TCAT`, `Data`) reads `web/public/assets/vfx/**/<name>.json
   it: at t=12.3 the error against the recording is 76, without the three glows 64, with the inversion at half
   strength 53. Its texture is plain white there and its colour is as the file says, so why the game's is darker is open.
 - A `CnOf` of 0.5 brings a powder half its size nearer the camera, so floors don't cut it.
+- Simple-animation sprites with `SIPT` 1 start on the points of the model `IJMN`, `SIDT` 5 along the point's normal. Born in the
+  middle instead, they piled up: a dust disc in Black Hole, a white ball on Kefka in Graven Image 1 and on Shiva in Diamond Dust.
+  UNVERIFIED: the points go in turn, and `CnOf` counts a tenth for them (at the full value Black Hole's dust hid its rocks).
 - Simple-animation sprites read their sheet cells, drag, random size, roll and pivot. Their scale counts from the middle
   to the edge, so a sprite of scale 1 is 2 m wide: a square waymark's rising squares are as wide as the one on the
   ground. A plain quad's scale is its whole width (the waymark letters). UNVERIFIED: a powder without the simple

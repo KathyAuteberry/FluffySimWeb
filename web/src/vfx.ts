@@ -267,7 +267,8 @@ interface ParticleDef {
   palette: PaletteDef | null;
   depthOffset: number;
   // A powder sprite's depth is taken this many of its sizes nearer the camera (CnOf): a light burst
-  // half a size nearer stands before the floor it is centred on, a whole disc.
+  // half a size nearer stands before the floor it is centred on, a whole disc. UNVERIFIED: a tenth of it for sprites
+  // born on a model's points, or a ring of dust on the ground covers the rocks that stand in it.
   centerOffset: number;
   side: THREE.Side;
   model: number;
@@ -285,12 +286,13 @@ interface ParticleDef {
 // A powder particle's "simple animation": a small particle system of its own. Every interval it
 // releases sprites that fly off, fall under gravity, grow from start to end scale and pass through
 // four colours: `count` in all, or alive at once where it is endless (bCrN, set on all 26 endless
-// ones in the data). Direction types are UNVERIFIED (no enum is known):
-// 1 and 5 scatter in every direction, the rest rise along the emitter's Y. So are the readings of
-// scale curve (an exponent on time), pivot and roll.
+// ones in the data). Where SIPT is 1 they start on the points of a model (IJMN), in turn: a ring of dust, a burst's shell.
+// Direction types are UNVERIFIED (no enum is known): 1 scatters in every direction, 5, which only ones with a model
+// have, flies along the point's normal, the rest rise along the emitter's Y. So are the readings of
+// scale curve (an exponent on time), pivot and roll, and the order of the points.
 interface SimpleDef {
   count: number; endless: boolean; perInterval: number; interval: number; intervalRandom: number; life: number;
-  area: THREE.Vector3; gravity: THREE.Vector3; scatter: boolean;
+  area: THREE.Vector3; gravity: THREE.Vector3; scatter: boolean; from: number; outward: boolean;
   scaleStart: [number, number]; scaleEnd: [number, number];
   scaleCurve: number; scaleRandom: [number, number, number, number];
   // Random height and width in one; sized by the particle and all above it; carried along by the particle.
@@ -557,7 +559,7 @@ class EffectDef {
         // sphere is a backdrop, not a ball over the arena).
         side: num(p, 'CulT') === 1 ? THREE.FrontSide : num(p, 'CulT') === 2 ? THREE.BackSide : THREE.DoubleSide,
         depthOffset: num(p, 'DpOf'),
-        centerOffset: num(p, 'PrVT') === Kind.Powder ? num(data, 'CnOf') : 0,
+        centerOffset: num(p, 'PrVT') === Kind.Powder ? num(data, 'CnOf') * (num(get<Tree>(p, 'Smpl'), 'SIPT') === 1 ? 0.1 : 1) : 0,
         wrap: wraps(tc1),
         colorToAlpha: num(tc1, 'bC2A') !== 0, tint: num(tc1, 'TCCT', 1) !== 0, cutout: num(tc1, 'TCAT', 1) !== 0,
         uvSet: num(tc1, 'UvSN'),
@@ -1495,12 +1497,15 @@ export class Effect {
     const step = this.lastStep;
     // An emitter's scale spreads where its sprites are born; their size and speed are their own unless the file says so.
     const own = pt.emitter.lens ? v6 : v7.copy(this.ownerScale).multiplyScalar(pt.placed ? pt.emitter.size : 1);
+    const points = this.def.emitPoints[sd.from], known = points ? points.length / 6 : 0;
     while (!this.stopped && pt.age / pt.pace >= pt.nextSprite) {
       for (let i = 0; i < sd.perInterval && sprites.length < sd.count && (sd.endless || pt.released < sd.count); i++) {
+        const at = known ? pt.released % known * 6 : -1;
         pt.released++;
-        const pos = new THREE.Vector3((Math.random() * 2 - 1) * sd.area.x, (Math.random() * 2 - 1) * sd.area.y, (Math.random() * 2 - 1) * sd.area.z)
-          .multiply(scale).multiply(v6).applyQuaternion(q2).add(world);
-        const dir = sd.scatter ? new THREE.Vector3().randomDirection() : new THREE.Vector3(0, 1, 0).applyQuaternion(q2);
+        const pos = new THREE.Vector3((Math.random() * 2 - 1) * sd.area.x, (Math.random() * 2 - 1) * sd.area.y, (Math.random() * 2 - 1) * sd.area.z);
+        if (at >= 0) pos.add(v9.fromArray(points, at));
+        pos.multiply(scale).multiply(v6).applyQuaternion(q2).add(world);
+        const dir = sd.scatter || (sd.outward && at < 0) ? new THREE.Vector3().randomDirection() : (sd.outward ? new THREE.Vector3().fromArray(points, at + 3).normalize() : new THREE.Vector3(0, 1, 0)).applyQuaternion(q2);
         const vel = dir.multiplyScalar((sd.vmin + Math.random() * (sd.vmax - sd.vmin)) * own.y);
         const [low, high, short, tall] = sd.scaleRandom, wide = low + Math.random() * (high - low);
         if (sd.bound) pos.sub(world);
@@ -1888,7 +1893,7 @@ function simpleOf(t: Tree | undefined): SimpleDef | null {
   return {
     count: num(t, 'CCnt'), endless: num(t, 'bCrN') !== 0, perInterval: Math.max(1, num(t, 'CrIC', 1)), interval: num(t, 'CrI'), intervalRandom: num(t, 'CrIR'), life: num(t, 'CrIL', -1),
     area: new THREE.Vector3(num(t, 'CrAX'), num(t, 'CrAY'), num(t, 'CrAZ')), gravity: new THREE.Vector3(num(t, 'CGX'), num(t, 'CGY'), num(t, 'CGZ')),
-    scatter: [1, 5].includes(num(t, 'SIDT')),
+    scatter: num(t, 'SIDT') === 1, outward: num(t, 'SIDT') === 5, from: num(t, 'SIPT') === 1 ? num(t, 'IJMN', -1) : -1,
     scaleStart: [num(t, 'SBX', 1), num(t, 'SBY', 1)], scaleEnd: [num(t, 'SEX', 1), num(t, 'SEY', 1)],
     scaleCurve: num(t, 'SC', 1), scaleRandom: [num(t, 'SRX0', 1), num(t, 'SRX1', 1), num(t, 'SRY0', 1), num(t, 'SRY1', 1)],
     linked: num(t, 'bSRL', 1) !== 0, byParent: num(t, 'bSnP') !== 0, bound: num(t, 'bBnP') !== 0,
