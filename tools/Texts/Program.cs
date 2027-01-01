@@ -24,7 +24,7 @@ public static class Program
     {
         string? Arg(string name) => Array.IndexOf(args, name) is >= 0 and var i && i + 1 < args.Length ? args[i + 1] : null;
         var output = Arg("--out") ?? throw new ArgumentException("--out <file>");
-        var duties = (Arg("--duty") ?? "Futures Rewritten,Dancing Mad").Split(',');
+        var duties = (Arg("--duty") ?? "Futures Rewritten,Dancing Mad,Dragonsong's Reprise,The Omega Protocol").Split(',');
         var seeds = int.Parse(Arg("--seeds") ?? "1");
         var from = int.Parse(Arg("--from") ?? "1");
         var part = (Arg("--part") ?? "0/1").Split('/').Select(int.Parse).ToArray();
@@ -117,7 +117,7 @@ public static class Program
         const BindingFlags All = BindingFlags.Static | BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
         foreach (var type in typeof(AnoMech.Core.Game.Learn.ILearnTexts).Assembly.GetTypes().Where(t => t is { IsClass: true, ContainsGenericParameters: false }))
         {
-            if (!duties.Any(d => type.Namespace?.Contains(d switch { "Futures Rewritten" => ".FruNative", "Dancing Mad" => ".DmuNative", _ => d }) == true)) continue;
+            if (!duties.Any(d => type.Namespace?.Contains(d switch { "Futures Rewritten" => ".FruNative", "Dancing Mad" => ".DmuNative", "Dragonsong's Reprise" => ".DsrNative", "The Omega Protocol" => ".TopNative", _ => d }) == true)) continue;
             foreach (var field in type.GetFields(All).Where(f => typeof(IEnumerable<KeyValuePair<string, string>>).IsAssignableFrom(f.FieldType)))
             {
                 object? owner = null;

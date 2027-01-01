@@ -136,8 +136,8 @@ own `_headers`. [docs/DEPLOY.md](docs/DEPLOY.md) says how it gets there, what th
 
 ## What a built copy offers
 
-FluffySim Native scenarios of the duties named in `web/src/offer.ts`, for now Futures Rewritten and
-Dancing Mad. `npm run dev` keeps every fight.
+FluffySim Native scenarios of the duties named in `web/src/offer.ts`, for now Futures Rewritten,
+Dancing Mad, Dragonsong's Reprise and The Omega Protocol. `npm run dev` keeps every fight.
 
 ## Development progress gallery
 

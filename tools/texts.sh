@@ -3,10 +3,10 @@
 # collects all FluffySim says into web/public/data/texts.json: web/japanese.test.mjs looks there for what has no
 # translation. It holds names of the game's, so it stays on this machine (gitignored).
 #
-#   tools/texts.sh [seeds]    default: 4, about a minute
+#   tools/texts.sh [seeds] [processes]    default: 4 and 8, a few minutes
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
-seeds="${1:-4}" parts=8
+seeds="${1:-4}" parts="${2:-8}"
 dotnet build "$root/tools/Texts/Texts.csproj" -c Debug -nologo -v q
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT

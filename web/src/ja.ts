@@ -63,7 +63,7 @@ export const JA: Record<string, string> = {
   'Your seat. Click to give it up.': '自分の枠です。クリックで取り消します。', '{name} sits here': '{name} さんの枠です', 'Take this seat': 'この枠を選ぶ', 'Free': '空き', 'a bot plays it': 'ボットが担当',
   'No seat yet: {who}': '枠が未定：{who}', '{name} (you)': '{name}（自分）', '{name} (host)': '{name}（ホスト）', 'Take a seat under “Play together”': '「マルチプレイ」で枠を選んでください', 'Multiplayer: {what}': 'マルチプレイ：{what}',
   'Your browser doesn’t have all of this fight’s files. Get them with “Fights in this browser…” in the menu, then join again.': 'このブラウザには、このギミックのファイルがそろっていません。メニューの「このブラウザにあるギミック…」で用意してから、もう一度参加してください。',
-  'This version of the page doesn’t have “{fight}”. It has {duties}.': 'このバージョンのページには「{fight}」がありません。遊べるのは{duties}です。', ' and ': 'と', ' or ': 'か',
+  'This version of the page doesn’t have “{fight}”. It has {duties}.': 'このバージョンのページには「{fight}」がありません。遊べるのは{duties}です。',
   'You left the session: the host started “{fight}”, which this version of the page doesn’t have. Join again once they pick a {duties} mechanic.': 'セッションから抜けました。ホストが始めた「{fight}」は、このバージョンのページにはありません。{duties}のギミックが選ばれてから、もう一度参加してください。',
   'The host picked “{fight}”, which this version of the page doesn’t have. Ask them for a {duties} mechanic.': 'ホストが選んだ「{fight}」は、このバージョンのページにはありません。{duties}のギミックを選んでもらってください。',
   'The host picked “{fight}”, which your version of FluffySim doesn’t have.': 'ホストが選んだ「{fight}」は、お使いのバージョンの FluffySim にはありません。',

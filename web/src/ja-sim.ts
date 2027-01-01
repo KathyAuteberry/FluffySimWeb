@@ -5,7 +5,7 @@ export const JA_DIRECTIONS: Record<string, string> = { N: '北', NE: '北東', E
 export const JA_WHERE = '{dir}{n}m';
 
 // The duty behind FluffySim's short name for it.
-export const JA_DUTIES: Record<string, number> = { 'Futures Rewritten': 1238, 'Dancing Mad': 1363 };
+export const JA_DUTIES: Record<string, number> = { 'Futures Rewritten': 1238, 'Dancing Mad': 1363, "Dragonsong's Reprise": 968, 'The Omega Protocol': 1122 };
 
 // Names the game's files don't hold, because the server sends them with the fight: as Japanese guides write them.
 export const JA_NAMES: Record<string, string> = {
@@ -20,6 +20,7 @@ export const JA_NAMES: Record<string, string> = {
   'Stomp-a-Mole': 'どんどこ地団駄',
   'Catastrophic Choice': '2択のカタストロフ',
   'Chaotic Flood': 'カオティックフラッド',
+  'Heavy Impact': 'ヘヴィインパクト',
 };
 
 // Names that stand for several things in the game: the action whose name the fight uses.
@@ -37,6 +38,18 @@ export const JA_FIGHTS: Record<string, string> = {
   'Exaflares': '[Stray Apocalypse]（エクサフレア）',
   'Forsaken Null': '[Forsaken]と[Forsaken Null]',
   'Full Phase': 'フェーズ通し',
+  'The Holy See': '[Hyperdimensional Slash]〜[Pure of Heart]',
+  'Strength of the Ward 1': '[Strength of the Ward]（前半）',
+  'Strength of the Ward 2': '[Strength of the Ward]（後半）',
+  'Sanctity of the Ward 1': '[Sanctity of the Ward]（前半：[Sacred Sever]）',
+  'Sanctity of the Ward 2': '[Sanctity of the Ward]（後半：隕石）',
+  'Eyes': '邪竜の眼',
+  'Wyrmsbreath 1 to Wroth Flames': '竜の息吹1回目〜[Wroth Flames]',
+  'Hallowed Wings 2 to Cauterize': '[Hallowed Wings]（2回目）〜[Cauterize]',
+  'Transition': 'フェーズ移行',
+  'Hello World': '[Hello, World]',
+  'Sigma': '[Run: ****mi* (Sigma Version)]',
+  'Exasquares/WC2': '[Cosmo Arrow]と[Wave Cannon]（2回目）',
 };
 
 export const JA_SIM: Record<string, string> = {
@@ -366,6 +379,73 @@ export const JA_SIM: Record<string, string> = {
   'Flare: one on each tank, and they overlapped': 'タンク2人の範囲が重なった',
   'Forsaken Bonds: too few in the stack': '頭割りの人数不足',
   'Holy: two landed on the same player': '同じ人に2つ当たった',
+
+  // ---- Dragonsong's Reprise and The Omega Protocol: shared words
+  'Attack {n}': '攻撃{n}', 'Bind {n}': '足止め{n}', 'Ignore {n}': '禁止{n}',
+  'Circle': '○', 'Cross': '×', 'Square': '□', 'Triangle': '△', 'Symbols': 'マーカー（プレステ）',
+  'Your marker': '自分のマーカー', 'Your role': '自分の役割', 'Yours': '自分', 'Wave': '回',
+  'Gather {dir}': '{dir}に集合', 'Stack {dir}': '{dir}で頭割り', 'Gather': '集合',
+  'Gather in the middle: {where}': '中央に集合：{where}', 'Stack in the middle: {where}': '中央で頭割り：{where}',
+  'Gather south: {where}': '南に集合：{where}', 'Gather north: {where}': '北に集合：{where}',
+  'Back to the middle: {where}': '中央に戻る：{where}', 'Pair up: {where}': 'ペアで頭割り：{where}',
+  'Stack with your group: {where}': '自分の組で頭割り：{where}', "Join your group's stack: {where}": '自分の組の頭割りに入る：{where}', 'Line up with your light party: {where}': '自分の組で並ぶ：{where}',
+  'Rejoin the stack: {where}': '頭割りに戻る：{where}', 'Take your starting spot: {where}': '開始位置へ：{where}', 'Dodge to safety: {where}': '安置へ：{where}', 'Step inside: {where}': '内側に入る：{where}',
+  'Back out to the edge: {where}': '外周に戻る：{where}', 'Stand in your tower: {where}': '自分の塔を踏む：{where}', 'Soak your tower: {where}': '自分の塔を踏む：{where}', 'Step into the tower: {where}': '塔を踏む：{where}',
+  'Tower': '塔', 'Your tower': '自分の塔', 'Yours to take': '自分が踏む', 'Not yours': '自分のではない', 'Targeted': '対象', 'Marked': 'マーカーあり', 'Tethered': '線あり', 'Stacks': '頭割り', 'Stack marker': '頭割りマーカー', 'Tethers': '線', 'Debuffs': 'デバフ', 'Numbers': '番号',
+  'Number {n}': '{n}番', 'Loop {n}': '{n}周目', 'Wave {n}': '{n}回目', 'Dive {n}': 'ダイブ{n}回目', 'Dive {n} + Eye': 'ダイブ{n}回目＋視線', 'Stacks {n}': '頭割り{n}回目', 'First towers': '最初の塔', 'Second towers': '2回目の塔', 'Four towers': '塔4つ',
+  'Ones': '1番', 'Twos': '2番', 'Threes': '3番', 'Fours': '4番', 'First dodge': '1回目の回避', 'Second dodge': '2回目の回避',
+
+  // ---- Dragonsong's Reprise
+  'Take your spread spot for the proteans: {where}': '扇範囲の散開位置へ：{where}', 'Proteans {n}': '扇範囲{n}回目',
+  'Bait Geirskogul from your tower: {where}': '塔の中から[Geirskogul]を誘導：{where}', 'Bait Geirskogul outside your tower: {where}': '塔の外で[Geirskogul]を誘導：{where}', 'Geirskogul {n}': '[Geirskogul]{n}回目',
+  'Carry your meteor round the rim: {where}': '隕石を外周に置きながら回る：{where}', 'Meteors to the rim, knockback takers to their spots: {where}': '隕石は外周へ、ノックバックを受ける人は位置へ：{where}', 'Walk the rim behind the meteors: {where}': '隕石の後ろを外周沿いに進む：{where}',
+  'Claim your dive spot by number: {where}': '番号ごとのダイブ位置へ：{where}', 'Collapse east or west, tanks take the soul tethers: {where}': '東か西に集合、タンクは[Soul Tether]の線を取る：{where}',
+  'Curve round into your side tower: {where}': '回り込んで横の塔へ：{where}', 'Dodge Drachenlance: {where}': '[Drachenlance]をよける：{where}', 'Line up for Drachenlance: {where}': '[Drachenlance]に備える：{where}',
+  'Side-step Drachenlance, stay in melee range: {where}': '[Drachenlance]を横によける。近接の距離は保つ：{where}', 'Stack north for the last Drachenlance: {where}': '最後の[Drachenlance]：北で頭割り：{where}',
+  'First dives on their spots, everyone else stacks north: {where}. Arrows face east': '1番はダイブ位置へ、ほかは北で頭割り：{where}。矢印は東を向く', 'Second dives on their spots: {where}. Arrows face east': '2番はダイブ位置へ：{where}。矢印は東を向く', 'Third dives on their spots: {where}. Arrows face east': '3番はダイブ位置へ：{where}。矢印は東を向く',
+  'Gather at your side\'s stack: {where}': '自分の側の頭割りへ：{where}', 'Back to the north stack: {where}': '北の頭割りに戻る：{where}', 'Leave your tower and join the north stack: {where}': '塔を離れて北の頭割りへ：{where}',
+  'Head for your first tower: {where}': '最初の塔へ：{where}', 'Soak your first tower: {where}': '最初の塔を踏む：{where}', 'Take your second tower: {where}': '2回目の塔へ：{where}', 'Ride the knockback into your second tower: {where}': 'ノックバックで2回目の塔へ：{where}', 'Soak your dive tower: {where}': 'ダイブの塔を踏む：{where}',
+  'Threes step in front for the first tethers: {where}': '3番は前に出て最初の線を取る：{where}', 'Step around the tethers first: {where}': 'まず線をよけて回る：{where}', 'Step in after the tethers: {where}': '線のあとに中へ：{where}',
+  'Jumped tank leaves, the other tank shares the middle: {where}': '対象のタンクは離れ、もう1人のタンクは中央で受ける：{where}', 'Main tank north, everyone else south: {where}': 'MTは北、ほかは南：{where}', 'Main tank north-west: {where}': 'MTは北西：{where}', 'Off tank steps forward: {where}': 'STが前に出る：{where}', 'Once the tank has been hit, party north: {where}': 'タンクが受けたら全員北へ：{where}',
+  'Tanks either side, everyone else {x}: {where}': 'タンクは両側、ほかは{x}：{where}', 'Tanks either side, everyone else in the middle: {where}': 'タンクは両側、ほかは中央：{where}',
+  'Take your knockback spot: {where}': 'ノックバックの位置へ：{where}', 'Take the knockback in front of your tower: {where}': '塔の前でノックバックを受ける：{where}',
+  'Soul Tether: use {x} before it hits you': '[Soul Tether]：当たる前に{x}を使う', 'Soul Tethers + Geirskogul': '[Soul Tether]＋[Geirskogul]',
+  'Gather true south: {where}': '真南に集合：{where}', 'Meteors': '隕石', 'Comet {n}': '隕石{n}個目',
+  'A circle drops on you: be away from the others': '自分に円範囲：ほかの人から離れる', 'A tank must take it off you': 'タンクが代わりに取る', "Arm's Length or Surecast before it lands": "着弾前に[Arm's Length]か[Surecast]",
+  'Dived in wave {n}, at {m}s': '{n}回目（{m}秒）にダイブ', 'Elusive Jump (down arrow)': '[Elusive Jump]（下矢印）', 'Spineshatter Dive (up arrow)': '[Spineshatter Dive]（上矢印）', 'High Jump (circle)': '[High Jump]（円）',
+  'Hold your spot and ride it into your second tower': 'その場で受け、2回目の塔まで飛ぶ', 'Lead the seven comets round the rim, one every 1.4s': '7個の隕石を外周に沿って置く（1.4秒ごと）',
+  'Your tower drops 14y behind you': '自分の塔は後ろ14mに出る', 'Your tower drops 14y in front of you': '自分の塔は前14mに出る', 'Your tower drops right under you': '自分の塔は足元に出る',
+
+  // ---- The Omega Protocol
+  "Adjust for Omega-F's legs: {where}": '[Omega-F]の足に合わせて調整：{where}', 'Adjust for your monitor: {where}': '自分のモニターに合わせて調整：{where}',
+  'Back off clear of the towers: {where}': '塔から離れる：{where}', 'Back to your pair: {where}': 'ペアの位置に戻る：{where}', 'Back to your spread spot: {where}': '散開位置に戻る：{where}',
+  "Bait your arm unit's Hyper Pulse: {where}": '自分の[Arm Unit]の[Hyper Pulse]を誘導：{where}', 'Dodge the Hyper Pulse: {where}': '[Hyper Pulse]をよける：{where}',
+  'Break the last tether: {where}': '最後の線を切る：{where}', 'Carry your tether out to the empty side: {where}': '線を持って空いている側の外へ：{where}', 'Grab the tether and carry it out: {where}': '線を取って外へ：{where}', 'Take the tether out clockwise, cone away from the party: {where}': '線を時計回りに外へ。扇範囲は味方に向けない：{where}', 'Wait to grab a tether, but don\'t cross one yet: {where}': '線を取る準備。まだ線には触れない：{where}',
+  'Duck inside before the last ring: {where}': '最後の輪の前に内側へ：{where}', 'Duck inside beside the first arms: {where}': '最初のアームのそばで内側へ：{where}', 'Stand beside the second set of arms: {where}': '2回目のアームのそばへ：{where}', 'Gather inside the rings: {where}': '輪の内側に集合：{where}',
+  'Go out for your number: {where}': '自分の番号で外へ：{where}', 'Ones wait near the middle, ahead of the flames: {where}': '1番は中央付近、火炎の前で待つ：{where}', 'Keep ahead of the flames: {where}': '火炎の先を進む：{where}', 'Rotate with the stack, behind the flames: {where}': '頭割りのまま火炎の後ろを回る：{where}', 'Step out ahead of the flames: {where}': '火炎の前に出る：{where}', 'Flames start': '[Flame Thrower]開始', 'Move on after your missile: {where}': 'ミサイルを捨てたら次へ：{where}',
+  'Grab your Bladedance tether: {where}': '[Bladedance]の線を取る：{where}', 'Line up beside Omega-M: {where}': '[Omega-M]の横に並ぶ：{where}', 'Line up north to south: {where}': '南北に並ぶ：{where}', 'Line up west to east: {where}': '東西に並ぶ：{where}',
+  'Local tether: wait beside your tower: {where}': 'ニアー線：塔の横で待つ：{where}', 'Local tether: wait inside for the last loop: {where}': 'ニアー線：最後の周は内側で待つ：{where}', 'Remote tether: stretch it between the towers, touching nobody who has a Nisi: {where}': 'ファー線：塔の間で伸ばす。バグを持つ人に触れない：{where}',
+  'Overflow: take your defamation out past your tower: {where}': '[Overflow Code Smell]：円範囲を塔の外側へ：{where}', 'Synchronization: stack inside beside the tower: {where}': '[Synchronization Code Smell]：塔の内側の横で頭割り：{where}', 'Wait clear of the towers, without crossing a tether: {where}': '塔から離れて待つ。線には触れない：{where}', 'Wait near the middle: {where}': '中央付近で待つ：{where}', "Wait on your tower's line for the first wheel: {where}": '塔の列で最初の車輪を待つ：{where}', 'Regroup for the next loop: {where}': '次の周に備えて集合：{where}',
+  'Monitor on your left: face {dir} to cover {x} and {v}': '左側の検知：{dir}を向いて{x}と{v}に当てる', 'Monitor on your right: face {dir} to cover {x} and {v}': '右側の検知：{dir}を向いて{x}と{v}に当てる', 'Monitor: take your spot {where} and face {dir}': '検知：{where}へ行き、{dir}を向く', 'Take your monitor spot: {where}': '検知の位置へ：{where}', 'Take your spot to catch one monitor shot: {where}': '検知を1つだけ受ける位置へ：{where}', 'Catch exactly one monitor shot': '検知を1つだけ受ける',
+  'Pre-position for the rear lasers: {where}': '後方レーザーに備える：{where}', 'Read the clones and dodge both attacks: {where}': '分身を見て両方の攻撃をよける：{where}', 'Read the debuffs and towers: {where}': 'デバフと塔を確認：{where}',
+  'Spread around the middle: {where}': '中央を囲んで散開：{where}', 'Spread by symbol for your glitch: {where}': 'マーカーと[Mid Glitch]／[Remote Glitch]に合わせて散開：{where}', 'Spread for the Wave Cannons: {where}': '[Wave Cannon]の散開：{where}', 'Step clear of the arrow line: {where}': '[Cosmo Arrow]の列から出る：{where}', 'Step in to resolve your tether: {where}': '内側に入って線を処理：{where}', 'Walk in to break the tether: {where}': '内側に入って線を切る：{where}',
+  'Take your Hello World spot: {where}': '[Hello, World]の位置へ：{where}', 'Take your first Hello World spot: {where}': '1回目の[Hello, World]の位置へ：{where}', 'Take your second Hello World spot: {where}': '2回目の[Hello, World]の位置へ：{where}', 'Take your Wave Cannon spot: {where}': '[Wave Cannon]の位置へ：{where}', 'Take your debuff spot at the edge: {where}': '外周のデバフ位置へ：{where}', 'Take your rocket punch slot: {where}': 'ロケパンの位置へ：{where}', 'Take your tether spot: {where}': '線の位置へ：{where}',
+  'A defamation on you: far from everyone': '自分に大きな円範囲：全員から離れる', 'A line from the middle to you: nobody else in it': '中央から自分へ直線範囲：ほかの人を入れない', 'A line on you: point it away from the party': '自分に直線範囲：味方に向けない', 'A spread on you: nobody else near you': '自分に散開：近くに誰も入れない', 'A stack on you: one marker per side': '自分に頭割り：片側に1つずつ', 'A stack on you: share it with an unmarked player': '自分に頭割り：マーカーのない人と受ける', 'A stack on you: share it with your pair': '自分に頭割り：ペアで受ける', 'One stack per group: never two in one': '各組に頭割り1つ：2つ重ねない',
+  'After the loop, break it by moving far from your partner': 'この周のあと、相方から離れて切る', 'After the loop, break it by walking close to your partner': 'この周のあと、相方に近づいて切る', 'Break it by moving far from your partner': '相方から離れて切る', 'Break it by walking close to your partner': '相方に近づいて切る', 'Keep a middle distance from your partner': '相方と中くらいの距離を保つ', 'Keep far from your partner': '相方から離れておく',
+  'Blaster tether': '[Blaster]の線', 'Glitch': 'グリッチ', 'Fires out of your left side': '左側に撃つ', 'Fires out of your right side': '右側に撃つ', 'Fires out of your left side at two players there': '左側の2人に撃つ', 'Fires out of your right side at two players there': '右側の2人に撃つ',
+  'Hold a tether through set {n}': '{n}回目の線を持つ', 'Soak tower set {n}; stay out of the others': '{n}回目の塔を踏む。ほかの回は入らない', 'Jumps on to the players farthest from you': '自分から遠い人へ移る', 'Jumps on to the players nearest you': '自分に近い人へ移る',
+  'Local (green)': 'ニアー（緑）', 'Remote (blue)': 'ファー（青）', 'Local tether': 'ニアー線', 'Remote tether': 'ファー線', 'Local tethers end': 'ニアー線の時間切れ', 'Remote tethers end': 'ファー線の時間切れ', 'Monitor (left)': '検知（左）', 'Monitor (right)': '検知（右）', 'Monitors': '検知', "Omega's cleave": '[Omega]の半面攻撃', 'Omega cleaves the east half': '[Omega]が東半面を攻撃', 'Omega cleaves the west half': '[Omega]が西半面を攻撃', 'Omega-F attack': '[Omega-F]の攻撃', 'Synchronization': '[Synchronization Code Smell]',
+  'Your partner is {v}: spread as a pair': '相方は{v}：ペアで散開', 'Arms {n}': 'アーム{n}回目', 'Bugs': 'バグ', 'Clone attacks': '分身の攻撃', 'Rings': '輪', 'Hello World': '[Hello, World]', 'Hello World {n}': '[Hello, World]{n}回目', 'Sniper Cannons': '[Sniper Cannon]', 'Wave Cannons': '[Wave Cannon]', 'Wave Cannon {n}': '[Wave Cannon]{n}回目', 'Wave Cannon fires': '[Wave Cannon]発射',
+
+  // ---- Dancing Mad, P3: where Exdeath goes
+  'Drag Exdeath to the edge at the empty corner and stay there ({where})': '[Exdeath]を空いている角の外周へ運び、そこで待つ（{where}）', 'Go back to Exdeath and invuln the Thunder III busters ({where})': '[Exdeath]に戻り、[Thunder III]（強攻撃）を無敵で受ける（{where}）', 'Go round Exdeath to his inner side and wait for Thunder III ({where})': '[Exdeath]の内側へ回り、[Thunder III]を待つ（{where}）',
+  'Run through Chaos all the way to the melee spot, so Exdeath ends up on top of Chaos ({where})': '[Chaos]を通り抜けて近接の位置まで走り、[Exdeath]を[Chaos]に重ねる（{where}）', 'Thunder III: get out to the stack at Chaos ({where})': '[Thunder III]：[Chaos]のそばの頭割りへ離れる（{where}）',
+
+  // ---- Why somebody died, in these two
+  'Touched the arena wall': '外周の壁に触れた', 'Tower needs exactly one player': '塔は1人で踏む', 'Incorrect breath overlap': 'ブレスの重なり方が違う', 'Incorrect tank breath separation': 'タンクのブレスが離れていない', 'Breath tether was too short': 'ブレスの線が短すぎた', 'In glowing dragon\'s breath': '光っている竜のブレスに当たった', 'Failed Hello World mechanic': '[Hello, World]の処理ミス',
+  "a Morn Afah's Edge tower was left unsoaked": "[Morn Afah's Edge]の塔が踏まれなかった", "held Akh Morn's Edge alone without an invuln": "無敵なしで[Akh Morn's Edge]を1人で受けた", "stood in an Exaflare's Edge explosion ({v}y from its center, danger radius {who}y)": "[Exaflare's Edge]の爆発に当たった（中心から{v}m、範囲は半径{who}m）", 'hit by two monitors': '検知を2つ受けた', '{n}/{m} players in Sacred Sever': '[Sacred Sever]の頭割りが{n}/{m}人', 'missed a soul buff': '魂のバフを取れなかった', 'Entered an active persistent puddle': '出ている床に入った', 'Blaster: tether explosion hit a second time': '[Blaster]：線の爆発を2回受けた',
+  'stood away from the Dragon-king for Ice of Ascalon (blue sword: get in)': '[Ice of Ascalon]で離れていた（青い剣：近づく）', 'stood near the Dragon-king for Flames of Ascalon (red sword: get out)': '[Flames of Ascalon]で近くにいた（赤い剣：離れる）', 'Wave Cannon protean overlapped another': '[Wave Cannon]の扇範囲が重なった', 'Condensed Wave Cannon Kyrios needs three in the beam': '[Condensed Wave Cannon Kyrios]は3人で受ける', 'Wave Cannon line stack needs four': '[Wave Cannon]の直線頭割りは4人で受ける',
+  "too close to Gigaflare's Edge (it falls off with distance": "[Gigaflare's Edge]に近すぎた（離れるほど弱まる", 'go to the far side)': '反対側へ行く）', 'go to the far side': '反対側へ行く',
 
   // ---- Starting, and playing together
   '{x}: no target in reach': '{x}：届く範囲に対象がいません',

@@ -5,12 +5,12 @@ import { inPublicVersion, onMenu } from './src/offer.ts';
 import { refuseWithoutSource } from './ship.mjs';
 
 const fight = (duty, native = true) => ({ id: `${duty} ${native}`, duty, native });
-const offered = [fight('Futures Rewritten'), fight('Dancing Mad')];
-const others = [fight('The Omega Protocol'), fight('Futures Rewritten (upstream)', false), fight('Dancing Mad (upstream)', false), fight('Dancing Mad', false)];
+const offered = [fight('Futures Rewritten'), fight('Dancing Mad'), fight("Dragonsong's Reprise"), fight('The Omega Protocol')];
+const others = [fight('The Epic of Alexander'), fight('The Omega Protocol (upstream)', false), fight('Futures Rewritten (upstream)', false), fight('Dancing Mad (upstream)', false), fight('Dancing Mad', false)];
 
-test('a built copy offers the native scenarios of two duties', () => {
-  assert.deepEqual(offered.map(inPublicVersion), [true, true]);
-  assert.deepEqual(others.map(inPublicVersion), [false, false, false, false]);
+test('a built copy offers the native scenarios of four duties', () => {
+  assert.deepEqual(offered.map(inPublicVersion), [true, true, true, true]);
+  assert.deepEqual(others.map(inPublicVersion), [false, false, false, false, false]);
 });
 
 test('a name in the address opens nothing more in a built copy', () => {
