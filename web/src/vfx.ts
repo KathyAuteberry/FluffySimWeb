@@ -210,7 +210,7 @@ const enum Kind { Powder = 1, Windmill = 2, Line = 3, Model = 5, Polyline = 6, Q
 // A ribbon: a line along the particle's own axis (`axis`, by its rotation base), a tether from its binder's start to
 // its goal (its texture covers `length` metres of it, so pulse and chain links keep their size however far apart its ends are), or the trail of the last `trail` frames a particle moved through, `length` metres of it at most (UNVERIFIED).
 // Its width and colour go from begin over a stretch of centre to end, and across it from the edge colours to the inner ones and back (UNVERIFIED: the shares, after VFXEditor's field names).
-interface StripDef { tether: boolean; trail: number; axis: THREE.Vector3; length: Curve | null; width: Curve | null; shares: (Curve | null)[]; middle: number; colors: (ColorCurve | null)[]; edges: (ColorCurve | null)[] | null }
+interface StripDef { tether: boolean; trail: number; axis: THREE.Vector3; length: Curve | null; width: Curve | null; half: number; shares: (Curve | null)[]; middle: number; colors: (ColorCurve | null)[]; edges: (ColorCurve | null)[] | null }
 
 interface DiscDef { angle: number; radius: number; width: number; rise: number[]; inner: number[]; outer: number[] }
 // A model shaded by how squarely it faces the camera: begin colour (RGBA) where it faces the
@@ -768,7 +768,8 @@ function stripOf(kind: number, data: Tree | undefined, base: number): StripDef {
   const poly = kind === Kind.Polyline, points = num(data, 'PnC');
   return {
     tether: poly && num(data, 'bCtg') !== 0, trail: poly && num(data, 'bCtg') === 0 && num(data, 'LnCT') !== 0 ? points : 0, axis: AXES[base] ?? AXES[2], length: curve('Len'),
-    width: curve(poly ? 'Wd' : 'Wdt'), shares: poly ? ['WdB', 'WdC', 'WdE'].map(curve) : [null, null, null],
+    // A polyline's width counts to both sides, as a disc's does. UNVERIFIED: a laser's is its whole width.
+    width: curve(poly ? 'Wd' : 'Wdt'), half: poly ? 1 : 0.5, shares: poly ? ['WdB', 'WdC', 'WdE'].map(curve) : [null, null, null],
     middle: points > 0 ? Math.min(1, num(data, 'PnCC') / points) : 0,
     colors: kind === Kind.Laser ? [null, null, null] : poly ? ['ColB', 'ColC', 'ColE'].map(color) : ['ColB', 'ColB', 'ColE'].map(color),
     edges: poly && num(data, 'bEdg') !== 0 ? ['CoEB', 'CoEC', 'CoEE'].map(color) : null,
@@ -1510,12 +1511,12 @@ export class Effect {
     const long = path ? Math.min(d.length?.value(f) ?? Infinity, path.slice(1).reduce((sum, p, i) => sum + p.distanceTo(path[i]), 0)) : 0;
     if (path && long < 1e-3) { pt.object.visible = false; return; }
     pt.object.visible = true;
-    const width = d.width?.value(f) ?? 1;
+    const width = (d.width?.value(f) ?? 1) * d.half; // From its middle to either edge.
     const shares = d.shares.map((c) => c?.value(f) ?? 1);
     const mesh = pt.object as THREE.Mesh;
     const pos = mesh.geometry.getAttribute('position') as THREE.BufferAttribute, color = mesh.geometry.getAttribute('color') as THREE.BufferAttribute;
     const dir = v6.subVectors(goal, start), side = v1;
-    if (!path) side.crossVectors(dir, v2.subVectors(camera.position, start)).normalize().multiplyScalar(width * 0.5);
+    if (!path) side.crossVectors(dir, v2.subVectors(camera.position, start)).normalize().multiplyScalar(width);
     let leg = 0, passed = 0;
     const inner = d.colors.map((c, i) => c?.sample(f, STRIP_COLORS[i]) ?? STRIP_COLORS[i].set(1, 1, 1, 1));
     const outer = d.edges?.map((c, i) => c?.sample(f, STRIP_COLORS[i + 3]) ?? STRIP_COLORS[i + 3].set(1, 1, 1, 1)) ?? inner;
@@ -1528,7 +1529,7 @@ export class Effect {
         while (leg < path.length - 2 && passed + path[leg].distanceTo(path[leg + 1]) < t * long) passed += path[leg].distanceTo(path[leg + 1]), leg++;
         dir.subVectors(path[leg + 1], path[leg]);
         p.copy(path[leg]).addScaledVector(dir, Math.min(1, (t * long - passed) / Math.max(1e-6, dir.length())));
-        if (dir.lengthSq() > 1e-9) side.crossVectors(dir, v2.subVectors(camera.position, p)).normalize().multiplyScalar(width * 0.5);
+        if (dir.lengthSq() > 1e-9) side.crossVectors(dir, v2.subVectors(camera.position, p)).normalize().multiplyScalar(width);
       } else p.addScaledVector(dir, t);
       const w = shares[end] + (shares[1] - shares[end]) * toMiddle;
       for (let k = 0; k < 3; k++) {
@@ -1540,8 +1541,11 @@ export class Effect {
     }
     pos.needsUpdate = color.needsUpdate = true;
     if (d.tether) {
-      const uv = mesh.geometry.getAttribute('uv') as THREE.BufferAttribute, reach = dir.length() / Math.max(1e-3, d.length?.value(f) ?? TETHER_LENGTH);
-      if (Math.abs(uv.getY(uv.count - 1) - reach) > 1e-4) { for (let i = 0; i < uv.count; i++) uv.setY(i, Math.floor(i / 3) / (STRIP_ROWS - 1) * reach); uv.needsUpdate = true; }
+      // The game's V is 0 at the start and falls toward the goal (1 and up in three.js), or a black hole's tether has
+      // no orange band: its texture is stretched tenfold, and is clear at the other side of its middle.
+      // UNVERIFIED: which end holds the 0.
+      const uv = mesh.geometry.getAttribute('uv') as THREE.BufferAttribute, end = 1 + dir.length() / Math.max(1e-3, d.length?.value(f) ?? TETHER_LENGTH);
+      if (Math.abs(uv.getY(uv.count - 1) - end) > 1e-4) { for (let i = 0; i < uv.count; i++) uv.setY(i, THREE.MathUtils.lerp(1, end, Math.floor(i / 3) / (STRIP_ROWS - 1))); uv.needsUpdate = true; }
     }
     // Ribbons between the same two points must be equally far away: measured from their vertices, rounding put another
     // one on top every few frames, and a tether's pulse went on and off.
