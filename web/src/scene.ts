@@ -210,8 +210,8 @@ export class SceneView {
     const b = this.lastActors.get(id)?.bnpcBase;
     return b ? this.models.castFx(b, action) : [];
   }, (id) => {
-    const b = this.lastActors.get(id)?.bnpcBase;
-    return b ? this.models.scale(b) : 1;
+    const a = this.lastActors.get(id);
+    return a ? this.scaleOf(a) : 1;
   }, (id, point, out) => this.bindPoint(id, point, out), (id, state) => {
     const a = this.lastActors.get(id), b = a?.bnpcBase;
     // A circle that is broken goes at once, though its enemy stays listed for some seconds.
@@ -871,6 +871,7 @@ export class SceneView {
       if (played > 0 && !a.bnpcBase) view.anim?.push(view.thrown > 0.04);
       view.root.position.set(a.x, a.y, a.z);
       view.root.rotation.y = a.rot;
+      if (a.scale && view.model) view.model.scale.setScalar(a.scale);
       (view.body.material as THREE.MeshStandardMaterial).opacity = a.hp > 0 || !a.role ? 1 : 0.35;
       for (const clip of client?.takeClips(a.id) ?? []) view.anim?.play(clip);
       view.anim?.update(a.hp <= 0 && a.maxHp > 0, view.speed > 1.5 && !sliding, dt, a.cast && a.bnpcBase ? this.models.castLoop(a.bnpcBase, a.cast.action) : null, client?.modelStates.get(a.id), view.root.visible);
@@ -914,17 +915,21 @@ export class SceneView {
 
   set heard(play: (path: string, from: THREE.Vector3) => void) { this.effects.heard = this.effects.vfx.heard = play; }
 
+  private scaleOf(a: Actor): number { return a.scale ?? (a.bnpcBase ? this.models.scale(a.bnpcBase) : 1); }
+
   // From an actor's feet to a bind point, in the pose it stands in now.
   private bindPoint(id: number, point: number, out: THREE.Vector3): boolean {
     const view = this.actors.get(id), a = this.lastActors.get(id);
     const place = a && this.models.bindPoint(a.bnpcBase, point);
     if (!view || !place) return false;
-    const standing = (v: THREE.Vector3): boolean => { v.multiplyScalar(a.bnpcBase ? this.models.scale(a.bnpcBase) : 1).applyQuaternion(view.root.quaternion); return true; };
+    const standing = (v: THREE.Vector3): boolean => { v.multiplyScalar(this.scaleOf(a)).applyQuaternion(view.root.quaternion); return true; };
     if (!view.bones) {
       let mesh: THREE.SkinnedMesh | undefined;
       view.root.traverse((o) => { if (!mesh && (o as THREE.SkinnedMesh).isSkinnedMesh) mesh = o as THREE.SkinnedMesh; });
       if (!mesh) {
         // The helpers a fight casts from have no body, but the root is where they stand.
+        const rest = this.models.restPoint(a.bnpcBase, point);
+        if (rest) return standing(out.fromArray(rest));
         if (place.bone !== 'n_root') return false;
         return standing(out.copy(place.offset));
       }
@@ -1059,7 +1064,7 @@ export class SceneView {
     if (!isParty && a.bnpcBase && this.models.empty(a.bnpcBase)) { body.visible = false; nose.visible = false; }
     if (!isParty && a.bnpcBase && this.models.has(a.bnpcBase)) {
       body.visible = false; nose.visible = false;
-      const scale = this.models.scale(a.bnpcBase);
+      const scale = this.scaleOf(a);
       void this.models.instance(a.bnpcBase).then((model) => {
         if (!model) { body.visible = true; nose.visible = true; return; }
         model.object.scale.setScalar(scale);

@@ -45,7 +45,7 @@ static class Bnpc
             var look = Imc.Read(game, folder, main.Variant, main.Slot);
             var worn = look is { } l0 ? Imc.Effect(game, folder, l0.Vfx, mc.Type == 3 ? 'm' : 'e') : null;
             if (worn is not null) effects.Add(worn);
-            if (mc.Type == 3 && look is { Material: 0 }) { Save(id, new(null, scale, mc.Type, worn is null, Skeleton: skl, Vfx: worn)); Console.WriteLine($"bnpc {id}: no surface, effect {worn}"); return; }
+            if (mc.Type == 3 && look is { Material: 0 }) { Save(id, new(null, scale, mc.Type, worn is null, Skeleton: skl, Vfx: worn, Rest: worn is null ? null : Eid.Rest(game, skl!, LoadSkeleton(game, mc.Type, mc.Model, mc.Base)))); Console.WriteLine($"bnpc {id}: no surface, effect {worn}"); return; }
             var glb = new Glb();
             var textures = new Dictionary<string, byte[]?>();
             var meshes = 0;
@@ -212,7 +212,7 @@ static class Bnpc
         }
     }
 
-    public sealed record Entry(string? File, float Scale, byte Type, bool Invisible = false, Dictionary<string, string>? Casts = null, string? Skeleton = null, Dictionary<string, List<Tmb.CastFx>>? CastFx = null, string? Vfx = null, Dictionary<string, List<float[][]>>? Lights = null);
+    public sealed record Entry(string? File, float Scale, byte Type, bool Invisible = false, Dictionary<string, string>? Casts = null, string? Skeleton = null, Dictionary<string, List<Tmb.CastFx>>? CastFx = null, string? Vfx = null, Dictionary<string, List<float[][]>>? Lights = null, Dictionary<int, float[]>? Rest = null);
 
     // How bright each of a monster's materials glows (R, G, B by frame), by what plays it: "<slot>_default" or
     // "<slot>_sp<state>". The havok bones are the materials, the first one numbered 1.

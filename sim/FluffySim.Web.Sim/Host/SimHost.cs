@@ -466,6 +466,7 @@ public static partial class SimHost
             w.WriteNumber("hp", a.Health);
             w.WriteNumber("maxHp", a.MaxHealth);
             w.WriteNumber("radius", a.HitboxRadius);
+            if (spawns!.Scale(a.EntityId) is var scale and not 1f) w.WriteNumber("scale", scale);
             w.WriteBoolean("targetable", (a.TargetableStatus & 0x02) != 0);
             if (enemies.TryGetValue(a.EntityId, out var enemy))
             {

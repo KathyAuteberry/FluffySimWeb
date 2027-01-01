@@ -302,7 +302,7 @@ interface SimpleSprite { pos: THREE.Vector3; vel: THREE.Vector3; age: number; si
 // whole number at once: made one by one, a cannon's second glow whitened its closing beam a second late.
 // `tone` (PICo): whether its particle takes its emitter's colour. 2 does and 0 does not; UNVERIFIED: 1 (109 items) read as 0,
 // by a turning mark's chevrons, which stay white under an emitter that turns orange.
-interface EmitterItem { enabled: boolean; target: number; probability: number; limit: number; delay: number; scaled: boolean; turned: boolean; placed: boolean; life: number; lifeRandom: number; inject: [number, number, number] | null; tone: boolean }
+interface EmitterItem { enabled: boolean; target: number; probability: number; limit: number; delay: number; scaled: boolean; turned: boolean; placed: boolean; grounded: boolean; life: number; lifeRandom: number; inject: [number, number, number] | null; tone: boolean }
 
 // UNVERIFIED reading of the injection angles (BIAX, BIAY, BIAZ): what an item makes is turned about its emitter by
 // that much more than the one before it. Counts and angles go together (3 at 120 degrees, 4 at 90, 6 at 60), and Light
@@ -475,7 +475,7 @@ class EffectDef {
     this.emitters = all<Tree>(root, 'Emit').map((e) => {
       const data = get<Tree>(e, 'Data');
       const items = (name: string) => groups(all<Tree>(e, name), 'bEnb').map((g) => ({
-        enabled: num(g, 'bEnb') !== 0, target: num(g, 'TgtB', -1), probability: num(g, 'CrPr', 100), limit: num(g, 'CrTm', 1) === 0 ? Infinity : num(g, 'CrCn', 1), delay: num(g, 'GenD'), scaled: takesEmitterScale(g), turned: takesEmitterTurn(g), placed: num(g, 'PICd', 1) !== 6,
+        enabled: num(g, 'bEnb') !== 0, target: num(g, 'TgtB', -1), probability: num(g, 'CrPr', 100), limit: num(g, 'CrTm', 1) === 0 ? Infinity : num(g, 'CrCn', 1), delay: num(g, 'GenD'), scaled: takesEmitterScale(g), turned: takesEmitterTurn(g), placed: num(g, 'PICd', 1) !== 6, grounded: num(g, 'PICd', 1) === 7,
         // An item may replace its particle's own lifetime, and the particle's curves stretch to it.
         life: num(g, 'bOvr') !== 0 ? num(g, 'OvrV') : -1, lifeRandom: num(g, 'OvrR'),
         inject: num(g, 'BIAX') || num(g, 'BIAY') || num(g, 'BIAZ') ? [num(g, 'BIAX'), num(g, 'BIAY'), num(g, 'BIAZ')] as [number, number, number] : null,
@@ -719,6 +719,9 @@ interface Particle {
   scaled: boolean;
   turned: boolean;
   injected: THREE.Quaternion | null;
+  // Lies on the ground below its emitter (influence type 7): the glow under a floating orb. UNVERIFIED: read for what does
+  // not face the camera only.
+  grounded: boolean;
   placed: boolean; // Takes something from its emitter; otherwise it stands at its owner's feet.
   tone: boolean;
   soft: { value: number } | null;
@@ -1188,7 +1191,7 @@ export class Effect {
     const def = this.def.emitters[0];
     if (def) {
       const run: EmitterRun = { def, age: 0, life: 0, next: 0, matrix: new THREE.Matrix4(), rotation: new THREE.Quaternion(), binder: null, lens: false, size: 1, done: false, created: new Map(), pending: [], spread: { pos: def.pos.spread(), rot: def.rot.spread(), scl: def.scl.spread() } };
-      const item: EmitterItem = { enabled: true, target: 0, probability: 100, limit: 1, delay: 0, scaled: true, turned: true, placed: true, life: -1, lifeRandom: 0, inject: null, tone: false };
+      const item: EmitterItem = { enabled: true, target: 0, probability: 100, limit: 1, delay: 0, scaled: true, turned: true, placed: true, grounded: false, life: -1, lifeRandom: 0, inject: null, tone: false };
       for (const particle of this.def.particles) this.spawn(particle, run, 0, undefined, item);
     }
     this.group.userData.textures = this.particles.flatMap((p) => [...(p.flips ?? []), ...p.masks.map((m) => m.texture), ...(p.distort ? [p.distort.texture] : []), ...(p.palette ? [p.palette.texture] : [])]);
@@ -1238,7 +1241,7 @@ export class Effect {
       group.add(spriteMesh);
     }
     this.crowds.set(def, (this.crowds.get(def) ?? 0) + 1);
-    this.particles.push({ def, flips, flip: def.flips?.random ? Math.floor(Math.random() * def.flips.list.length) : 0, age: 0, life, pace: stretched ? def.life / given : 1, loose: !holds(def, life), origin, onPoint: point !== undefined, listed: this.def.emitters.indexOf(run.def) * 256 + run.def.particles.indexOf(item), emitter: run, object, material, masks, sprites: def.simple ? [] : undefined, spriteMesh, nextSprite: 0, released: 0, scaled: item.scaled, turned: item.turned, injected: injected(item, nth, run.def.order), placed: item.placed, tone: item.tone, soft, distort, palette, joined: false, spread: { pos: def.pos.spread(), rot: def.rot.spread(), scl: def.scl.spread(), uv: def.uvSets.map((u) => ({ scale: u.scale.spread(), scroll: u.scroll.spread(), turn: u.turn?.() ?? 0 })) }, middle: new THREE.Vector3(), reach: 0, seen: null });
+    this.particles.push({ def, flips, flip: def.flips?.random ? Math.floor(Math.random() * def.flips.list.length) : 0, age: 0, life, pace: stretched ? def.life / given : 1, loose: !holds(def, life), origin, onPoint: point !== undefined, listed: this.def.emitters.indexOf(run.def) * 256 + run.def.particles.indexOf(item), emitter: run, object, material, masks, sprites: def.simple ? [] : undefined, spriteMesh, nextSprite: 0, released: 0, scaled: item.scaled, turned: item.turned, injected: injected(item, nth, run.def.order), placed: item.placed, grounded: item.grounded && !run.lens && !def.billboard && !def.axisY, tone: item.tone, soft, distort, palette, joined: false, spread: { pos: def.pos.spread(), rot: def.rot.spread(), scl: def.scl.spread(), uv: def.uvSets.map((u) => ({ scale: u.scale.spread(), scroll: u.scroll.spread(), turn: u.turn?.() ?? 0 })) }, middle: new THREE.Vector3(), reach: 0, seen: null });
   }
 
   // A particle's mesh and shader.
@@ -1377,6 +1380,7 @@ export class Effect {
       return;
     }
     const world = v4.copy(local).applyMatrix4(pt.placed || pt.emitter.lens ? pt.emitter.matrix : this.ownerMatrix);
+    if (pt.grounded) world.y += this.ownerMatrix.elements[13] - pt.emitter.matrix.elements[13];
     pt.emitter.matrix.decompose(v5, q2, v6);
     if (!pt.scaled && !pt.emitter.lens) v6.copy(this.ownerScale).multiplyScalar(pt.placed ? pt.emitter.size : 1);
     if (pt.sprites) { this.drawSimple(pt, world, camera, scale); return; }

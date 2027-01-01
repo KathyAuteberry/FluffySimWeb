@@ -7,7 +7,7 @@ export interface ModelInstance { object: THREE.Object3D; clips: THREE.AnimationC
 
 // From Time to End, or as long as the cast, in frames.
 export interface AnimFx { Time: number; End?: number | null; Path: string }
-interface BnpcEntry { File: string | null; Scale: number; Type: number; Invisible?: boolean; Casts?: Record<string, string>; Skeleton?: string; CastFx?: Record<string, AnimFx[]>; Vfx?: string | null; Lights?: Record<string, [number, number, number][][]> }
+interface BnpcEntry { File: string | null; Scale: number; Type: number; Invisible?: boolean; Casts?: Record<string, string>; Skeleton?: string; Rest?: Record<number, number[]>; CastFx?: Record<string, AnimFx[]>; Vfx?: string | null; Lights?: Record<string, [number, number, number][][]> }
 
 // The ModelStates in which a body with a surface also wears its variant's effect. UNVERIFIED: read from the flag
 // only their BNpcState rows carry; recordings show neither Chaos's nor the dragon heads' effect in other states.
@@ -64,6 +64,9 @@ export class ModelLibrary {
     const found = this.binds[bnpcBase ? this.skeleton(bnpcBase) ?? '' : PLAYER_SKELETON]?.[point];
     return found ? { bone: found[0], offset: new THREE.Vector3(found[1], found[2], found[3]) } : null;
   }
+
+  // Where a bind point is on one that is only an effect, and so has no bones here: its skeleton's rest pose.
+  restPoint(bnpcBase: number | undefined, point: number): number[] | null { return this.manifest[bnpcBase ?? 0]?.Rest?.[point] ?? null; }
 
   scale(bnpcBase: number): number { return this.manifest[bnpcBase]?.Scale || 1; }
 

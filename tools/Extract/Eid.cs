@@ -1,3 +1,4 @@
+using System.Numerics;
 using System.Text;
 using System.Text.Json;
 using Lumina;
@@ -14,6 +15,22 @@ static class Eid
         var kind = skeleton[0] switch { 'm' => "monster", 'd' => "demihuman", _ => "human" };
         if (game.GetFile($"chara/{kind}/{skeleton}/skeleton/base/b0001/eid_{skeleton}b0001.eid") is not { } file) { Console.WriteLine($"  no bind points for {skeleton}"); return; }
         Items.Line("bindpoints.json", skeleton, Read(file.Data));
+    }
+
+    // Where a skeleton's bind points are in its rest pose.
+    public static Dictionary<int, float[]>? Rest(GameData game, string skeleton, Skeleton? bones)
+    {
+        var kind = skeleton[0] == 'm' ? "monster" : "demihuman";
+        if (bones is null || game.GetFile($"chara/{kind}/{skeleton}/skeleton/base/b0001/eid_{skeleton}b0001.eid") is not { } file) return null;
+        var world = bones.WorldMatrices();
+        var rest = new Dictionary<int, float[]>();
+        foreach (var (id, p) in Read(file.Data))
+        {
+            if (Array.IndexOf(bones.Names, (string)p[0]) is not (>= 0 and var bone)) continue;
+            var at = Vector3.Transform(new((float)p[1], (float)p[2], (float)p[3]), world[bone]);
+            rest[id] = [at.X, at.Y, at.Z];
+        }
+        return rest;
     }
 
     private static SortedDictionary<int, object[]> Read(byte[] data)

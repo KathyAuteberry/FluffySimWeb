@@ -38,6 +38,7 @@ export interface Actor {
   hp: number;
   maxHp: number;
   radius: number;
+  scale?: number; // the size a fight gave its model, in place of the model's own
   targetable: boolean;
   bnpcBase?: number;
   modelChara?: number;
