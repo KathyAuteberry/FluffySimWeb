@@ -48,6 +48,8 @@ export class PacketClient {
   private readonly clips = new Map<number, string[]>();
   // Actor → its ModelState, which picks the pose it idles in.
   readonly modelStates = new Map<number, number>();
+  // Which switched parts a boss's model shows (its blades, its collar), as FluffySim orders them: see shownParts.
+  readonly partFlags = new Map<number, number>();
   // Actor → by slot, the animation state (the glow of its materials) it is in, and since when.
   readonly glowing = new Map<number, { state: number; at: number }[]>();
   // BNpcState row → the ModelState it sets.
@@ -91,7 +93,7 @@ export class PacketClient {
 
   clock = 0;
 
-  reset(): void { this.tethers.clear(); this.slides.clear(); this.lockons.clear(); this.signs.clear(); this.mapEffects.clear(); this.mapPlays.length = this.beats.length = 0; this.turning.clear(); this.clips.clear(); this.modelStates.clear(); this.warping.clear(); this.fired.length = 0; this.played.length = this.leaving.length = 0; this.ground.length = 0; this.mapVersion++; this.talk = null; this.weather = { id: 0, since: 0 }; this.turns.clear(); }
+  reset(): void { this.partFlags.clear(); this.tethers.clear(); this.slides.clear(); this.lockons.clear(); this.signs.clear(); this.mapEffects.clear(); this.mapPlays.length = this.beats.length = 0; this.turning.clear(); this.clips.clear(); this.modelStates.clear(); this.warping.clear(); this.fired.length = 0; this.played.length = this.leaving.length = 0; this.ground.length = 0; this.mapVersion++; this.talk = null; this.weather = { id: 0, since: 0 }; this.turns.clear(); }
 
   // FluffySim's PacketActor: 1-8 are party seats in PartyRole order, 9 the receiving player,
   // anything above a spawned object's own id.
@@ -123,12 +125,13 @@ export class PacketClient {
         case 'controlTarget': this.control(this.id(p.Actor as number), p.Category as number, p.Args as number[], this.id(p.Target as number)); break;
         case 'npc': {
           this.modelStates.set(p.Actor as number, p.ModelState as number);
+          this.partFlags.set(p.Actor as number, (p.InitialModeAttributeFlags as number | undefined) ?? 0);
           this.glowing.delete(p.Actor as number);
           const packed = (p.AnimationState as number | undefined) ?? 0;
           for (const slot of [0, 1]) this.setGlow(p.Actor as number, slot, packed >> (slot * 4) & 15);
           break;
         }
-        case 'despawn': this.glowing.delete(p.Actor as number); this.modelStates.delete(p.Actor as number); this.tethers.delete(this.id(p.Actor as number)); this.unmark((l) => l.actor === this.id(p.Actor as number)); break;
+        case 'despawn': this.glowing.delete(p.Actor as number); this.modelStates.delete(p.Actor as number); this.partFlags.delete(p.Actor as number); this.tethers.delete(this.id(p.Actor as number)); this.unmark((l) => l.actor === this.id(p.Actor as number)); break;
         case 'effect': {
           const actor = this.id(p.Actor as number);
           this.animate(actor, `act_${p.ActionId}`);
@@ -194,6 +197,7 @@ export class PacketClient {
       case 0x2F: this.tethers.delete(actor); break;
       case 0x3E: this.setGlow(actor, args[0] ?? 0, args[1] ?? 0); break;
       case 0x22: this.mark({ actor, id: args[0] ?? 0, vfx }); break;
+      case 0x31: this.partFlags.set(actor, args[0] ?? 0); break;
       case 0x3F: this.modelStates.set(actor, args[0] ?? 0); break;
       case 0x5FB:
         this.modelStates.set(actor, this.stateOf(args[0] ?? 0));

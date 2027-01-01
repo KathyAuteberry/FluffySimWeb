@@ -7,7 +7,7 @@ import { JOBS_OF_ROLE, ROLES, ROLE_SHORT, roleColor } from './roles';
 import type { PacketClient } from './client';
 import { played, type GroupPlays } from './groups';
 import { Warmer } from './warm';
-import { BodyFade, showParts, type ModelLibrary } from './models';
+import { BodyFade, showParts, shownParts, type ModelLibrary } from './models';
 import { iconUrl, markerIconUrl } from './gamedata';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { type ArenaParts, loadArenaFile } from './arenafile';
@@ -843,7 +843,7 @@ export class SceneView {
       const shown = this.effects.visibility(a.id);
       view.fade?.set(shown);
       view.root.visible = !this.effects.hides(a) && shown > (view.fade ? 0 : 0.5) && (a.targetable || !this.models.nameless(a.bnpcBase));
-      const parts = this.effects.parts(a.id);
+      const parts = [...new Set([...shownParts(client?.partFlags.get(a.id) ?? 0), ...this.effects.parts(a.id)])];
       if (view.model && view.parts !== parts.join()) { view.parts = parts.join(); showParts(view.model, parts); }
       if (view.ring) view.ring.visible = a.targetable;
       if (view.model && a.bnpcBase) this.models.light(view.model, a.bnpcBase, client?.glowing.get(a.id) ?? UNLIT, client?.clock ?? 0);

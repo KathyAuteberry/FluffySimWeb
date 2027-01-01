@@ -129,6 +129,11 @@ export class ModelLibrary {
 export function showParts(object: THREE.Object3D, shown: number[]): void {
   for (const o of partsOf(object)) o.traverse((m) => { if ((m as THREE.Mesh).isMesh) m.visible = shown.includes(Number(o.name.slice(4))); });
 }
+// The parts a boss shows besides those of its timelines. Of the flags' two halves the upper one names the parts that the
+// lower one switches on or off; a part neither names shows. UNVERIFIED: read off how the bosses look under each value.
+export function shownParts(flags: number): number[] {
+  return [0, 1, 2, 3].filter((n) => !(flags >> (n + 4) & 1) || flags >> n & 1).map((n) => n + 1);
+}
 function partsOf(object: THREE.Object3D): THREE.Object3D[] {
   return object.children.flatMap((o) => (/^part\d$/.test(o.name) ? [o] : partsOf(o)));
 }
