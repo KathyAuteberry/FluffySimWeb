@@ -213,8 +213,9 @@ export class SceneView {
     const b = this.lastActors.get(id)?.bnpcBase;
     return b ? this.models.scale(b) : 1;
   }, (id, point, out) => this.bindPoint(id, point, out), (id, state) => {
-    const b = this.lastActors.get(id)?.bnpcBase;
-    return b ? this.models.vfx(b, state) : null;
+    const a = this.lastActors.get(id), b = a?.bnpcBase;
+    // A circle that is broken goes at once, though its enemy stays listed for some seconds.
+    return b && !(a.hp <= 0 && a.maxHp > 0) ? this.models.vfx(b, state) : null;
   });
   private marks: Waymark[] = [];
   private arena: THREE.Object3D | null = null;
