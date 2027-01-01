@@ -3,6 +3,9 @@
 // Omega Protocol's cutscene layers hold floors and lamps of their own, under the same weathers as the fight's.
 export const NEVER_SHOWN: Record<number, RegExp> = { 733: /f1b4_q2_swod1/, 1122: /^\w*?\d+:?cut_/ };
 
+// UNVERIFIED: pieces the weather table hides and recordings show, by territory and weather: the fog under Dragonsong's bridge.
+export const SHOWN_TOO: Record<string, RegExp> = { '968 2': /_vfog1/ };
+
 // Layers named after a boss belong to its phase alone; without this every phase's floor, sky and lights
 // show at once. Read from the names, UNVERIFIED against the game.
 // Dragonsong's names count stages rather than phases, so it has no rules here: its weathers tell its phases apart.

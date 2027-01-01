@@ -1,4 +1,5 @@
 import { t } from './i18n';
+import { DIMMED, FAR_HAZE, FIGURES, INDOORS, VOIDS } from './looks';
 import { npcName } from './names';
 import * as THREE from 'three';
 import type { Actor, Snapshot, Waymark } from './types';
@@ -11,7 +12,7 @@ import { BodyFade, showParts, shownParts, type ModelLibrary } from './models';
 import { iconUrl, markerIconUrl } from './gamedata';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { type ArenaParts, loadArenaFile } from './arenafile';
-import { otherPhase, phaseWeathers, NEVER_SHOWN } from './arenas';
+import { otherPhase, phaseWeathers, NEVER_SHOWN, SHOWN_TOO } from './arenas';
 import { poseLikeHavok } from './bones';
 import { fogMaterial, lightBackdrop, runBackdrop, shaftMaterial, type BackdropData } from './backdrop';
 import { lightByLamps, takeLamps, type Lamp } from './lamps';
@@ -165,17 +166,6 @@ const shownAs = (hex: number): THREE.Color => new THREE.Color().setHex(hex, THRE
 // own: nothing in the weathers' values sets these apart. Under the
 // others the same values make most floors too bright, so they keep the light matched to pictures.
 const GAME_LIT: Record<string, number[]> = { 968: [2, 3, 44, 45, 46, 47, 66, 170], 1122: [77, 78, 79, 89, 174, 175, 176], 1238: [2, 35], 1363: [79, 89] };
-// Arenas under a roof, by territory and weather: Futures Rewritten's P1 and Dragonsong's P2. UNVERIFIED, by eye against
-// recordings: that no sun gets in, how much brighter the lamps over the floor are than their strength over the square of
-// their distance, and how the light from all around differs from the arena's own.
-const INDOORS: Record<string, { lamps: number; around: number[] }> = {
-  '1238 2': { lamps: 30, around: [1.2, 1.8, 3.6] },
-  '968 45': { lamps: 18, around: [0.3, 0.15, 0.1] },
-};
-// UNVERIFIED, measured on the floors of a recording: how much of each colour of a weather's light shows in Dragonsong.
-const DIMMED: Record<string, number[]> = { '968 3': [0.4, 0.3, 0.25], '968 46': [0.55, 0.6, 0.75], '968 47': [0.42, 0.5, 0.84], '968 66': [0.6, 0.55, 0.5] };
-// UNVERIFIED: what everything far away fades into where a recording shows another colour than the weather's fog, sky included.
-const FAR_HAZE: Record<string, number> = { '968 2': 0xa5582c };
 // The game multiplies a surface's colour by the light on it, where three.js also divides by pi. Its lights are their
 // colour, linear, times their strength.
 const GAME_LIGHT = Math.PI;
@@ -204,6 +194,8 @@ export class SceneView {
   private readonly sky = new Sky();
   private readonly arenaFill = new THREE.HemisphereLight(0xbfd4ff, 0x202030, 0.16);
   private readonly cameraLight = new THREE.DirectionalLight(0xffffff, 1.5);
+  // The lights on the characters, with the colours they have where no weather tints them.
+  private readonly figureLights: { light: THREE.Light; own: THREE.Color[] }[] = [];
   readonly camera = new THREE.PerspectiveCamera(50, 1, 0.1, 2000);
   private readonly actors = new Map<number, ActorView>();
   private readonly castOmens = new Map<number, KeyedView>();
@@ -252,6 +244,7 @@ export class SceneView {
     const hemi = new THREE.HemisphereLight(0xfff6ee, 0x403838, 3);
     const sun = new THREE.DirectionalLight(0xffffff, 1.2);
     sun.position.set(30, 60, 20);
+    for (const light of [hemi, sun, this.cameraLight]) this.figureLights.push({ light, own: [light.color.clone(), ...(light instanceof THREE.HemisphereLight ? [light.groundColor.clone()] : [])] });
     this.scene.add(hemi, sun, this.cameraLight, this.cameraLight.target, this.tethers, this.waymarks, this.effects.vfx.group);
     this.effects.models.shade = shadeAsGame;
     this.arenaScene.add(this.effects.models.group);
@@ -697,6 +690,11 @@ export class SceneView {
       if (o.userData.lamp && o.visible && around) lamps.push(o.userData.lamp as Lamp);
     });
     lightByLamps(lamps, this.arenaCentre);
+    const cast = new THREE.Color().fromArray(FIGURES[place] ?? [1, 1, 1]);
+    for (const { light, own: [color, ground] } of this.figureLights) {
+      light.color.copy(color).multiply(cast);
+      if (light instanceof THREE.HemisphereLight) light.groundColor.copy(ground).multiply(cast);
+    }
     const lit = !!look || this.dimLights() >= FLOOR_LIGHT / 4, fill = own ?? (lit ? FILL : UNLIT_FILL);
     this.arenaFill.color.setHex(fill.sky); this.arenaFill.groundColor.setHex(fill.ground); this.arenaFill.intensity = fill.strength;
     this.arenaSun.color.setHex(0xffffff); this.arenaSun.intensity = PLAIN_SUN;
@@ -718,11 +716,13 @@ export class SceneView {
     const mist = look.mist * MIST_SKY, high = new THREE.Color().setRGB(...look.skyHigh.slice(0, 3).map((c) => c / 255) as [number, number, number], THREE.SRGBColorSpace).toArray();
     this.haze.color.setRGB(...[0, 1, 2].map((i) => Math.min(1, look.fog[i] / 255 + mist * high[i])) as [number, number, number], THREE.LinearSRGBColorSpace);
     if (far !== undefined) this.haze.color.copy(shownAs(far));
+    const tint = new THREE.Color().fromArray(VOIDS[place] ?? [1, 1, 1]);
+    this.haze.color.multiply(tint);
     this.haze.near = look.fogNear;
     this.haze.far = look.fogNear + (look.fogFar - look.fogNear) / Math.max(0.001, look.fogMost);
     if (mist) { this.haze.near = MIST[0]; this.haze.far = MIST[1]; }
     lightBackdrop(look, this.haze, !mist);
-    this.sky.show(look.sky ? `${import.meta.env.BASE_URL}assets/territory/${this.arenaTerritory}/sky-${look.sky}.png` : null, this.haze.color, new THREE.Color().setRGB(mist * high[0], mist * high[1], mist * high[2], THREE.LinearSRGBColorSpace), far !== undefined ? 1 : look.fogOnSky * Math.min(1, look.fogMost), mist ? 1 : 0);
+    this.sky.show(look.sky ? `${import.meta.env.BASE_URL}assets/territory/${this.arenaTerritory}/sky-${look.sky}.png` : null, this.haze.color, new THREE.Color().setRGB(mist * high[0], mist * high[1], mist * high[2], THREE.LinearSRGBColorSpace), far !== undefined ? 1 : look.fogOnSky * Math.min(1, look.fogMost), mist ? 1 : 0, tint);
   }
 
   // Where nobody knows which layers belong to a phase, the lights of every phase shine at once (111 in
@@ -752,6 +752,7 @@ export class SceneView {
     if (NEVER_SHOWN[this.arenaTerritory]?.test(o.name)) return false;
     // GLTFLoader drops the ':' of "<lgb>:<layerId>:<layerName>".
     const placed = this.weather?.shown[parts[2] === '0' ? parts[3] : parts[2]];
+    if (SHOWN_TOO[`${this.arenaTerritory} ${state.weather}`]?.test(o.name)) return true;
     const follows = !!placed && this.weather!.weathers.includes(state.weather);
     if (follows && !placed.includes(state.weather)) return false;
     const layerId = Number(/^(?:bg|planmap|planevent|planlive|vfx)(\d+)/.exec(parts[0])?.[1] ?? NaN);

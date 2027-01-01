@@ -17,30 +17,30 @@ broken, not that it matches the game.
 | Futures Rewritten (Ultimate) — P3 Ultimate Relativity | 66.0 s | Fine |
 | Futures Rewritten (Ultimate) — P3 Apocalypse | 59.0 s | Fine |
 | Futures Rewritten (Ultimate) — P4 Darklit Dragonsong | 37.0 s | Fine |
-| Dragonsong's Reprise (Ultimate) — P1 The Holy See The Holy See — South-first / HMRT (Elemental) | 153.8 s | Fine; scenery of several stages stands together, unverified |
-| Dragonsong's Reprise (Ultimate) — P2 King Thordan Strength of the Ward — Part 1 (Elemental) | 31.0 s | Fine; scenery of several stages stands together, unverified |
-| Dragonsong's Reprise (Ultimate) — P2 King Thordan Strength of the Ward — Part 2 (Elemental) | 22.0 s | Fine; scenery of several stages stands together, unverified |
-| Dragonsong's Reprise (Ultimate) — P2 King Thordan Sanctity of the Ward — Part 1: Sacred Severs (Elemental) | 27.0 s | Fine; scenery of several stages stands together, unverified |
-| Dragonsong's Reprise (Ultimate) — P2 King Thordan Sanctity of the Ward — Part 2: Meteors (Elemental) | 29.0 s | Fine; scenery of several stages stands together, unverified |
-| Dragonsong's Reprise (Ultimate) — P3 Nidhogg Nidhogg — Easthogg (Elemental) | 129.0 s | Fine; scenery of several stages stands together, unverified |
-| Dragonsong's Reprise (Ultimate) — P4 Eyes Eyes (Elemental) | 169.7 s | Fine; scenery of several stages stands together, unverified |
-| Dragonsong's Reprise (Ultimate) — P5 Alternate Thordan Wrath of the Heavens (Elemental) | 89.1 s | Fine; scenery of several stages stands together, unverified |
-| Dragonsong's Reprise (Ultimate) — P5 Alternate Thordan Death of the Heavens (Elemental) | 89.8 s | Fine; scenery of several stages stands together, unverified |
-| Dragonsong's Reprise (Ultimate) — P6 Double Dragons Wyrmsbreath to Wroth Flames (Elemental) | 101.5 s | Fine; scenery of several stages stands together, unverified |
-| Dragonsong's Reprise (Ultimate) — P6 Double Dragons Hallowed Wings 2 to Cauterize (Elemental 5-1) | 90.0 s | Fine; scenery of several stages stands together, unverified |
-| Dragonsong's Reprise (Ultimate) — P7 Dragon-king Thordan Full Phase | 244.1 s | Fine; scenery of several stages stands together, unverified |
-| Dragonsong's Reprise (Ultimate) — P7 Dragon-king Thordan Exaflare's Edge (Elemental) | 39.5 s | Fine; scenery of several stages stands together, unverified |
-| Dragonsong's Reprise (Ultimate) — P7 Dragon-king Thordan Akh Morn's Edge (Elemental) | 63.9 s | Fine; scenery of several stages stands together, unverified |
-| Dragonsong's Reprise (Ultimate) — P7 Dragon-king Thordan Gigaflare's Edge (Elemental) | 97.2 s | Fine; scenery of several stages stands together, unverified |
-| Dragonsong's Reprise (Ultimate) — P7 Dragon-king Thordan Morn Afah's Edge (Elemental) | 244.0 s | Fine; scenery of several stages stands together, unverified |
-| Dancing Mad (Ultimate) — P1 Graven Image 1 | 56.0 s | Fine; scenery of several stages stands together, unverified |
-| Dancing Mad (Ultimate) — P1 Graven Image 2 | 52.3 s | Fine; scenery of several stages stands together, unverified |
-| Dancing Mad (Ultimate) — P1 Graven Image 3 | 45.0 s | Fine; scenery of several stages stands together, unverified |
-| Dancing Mad (Ultimate) — P2 Forsaken | 117.7 s | Fine; scenery of several stages stands together, unverified |
-| Dancing Mad (Ultimate) — P2 Trine | 34.0 s | Fine; scenery of several stages stands together, unverified |
-| Dancing Mad (Ultimate) — P3 Elements | 87.0 s | Fine; scenery of several stages stands together, unverified |
-| Dancing Mad (Ultimate) — P3 Limit Cut | 60.3 s | Fine; scenery of several stages stands together, unverified |
-| Dancing Mad (Ultimate) — P3 Black Hole | 163.3 s | Fine; scenery of several stages stands together, unverified |
+| Dragonsong's Reprise (Ultimate) — P1 The Holy See The Holy See — South-first / HMRT (Elemental) | 153.8 s | Fine |
+| Dragonsong's Reprise (Ultimate) — P2 King Thordan Strength of the Ward — Part 1 (Elemental) | 31.0 s | Fine |
+| Dragonsong's Reprise (Ultimate) — P2 King Thordan Strength of the Ward — Part 2 (Elemental) | 22.0 s | Fine |
+| Dragonsong's Reprise (Ultimate) — P2 King Thordan Sanctity of the Ward — Part 1: Sacred Severs (Elemental) | 27.0 s | Fine |
+| Dragonsong's Reprise (Ultimate) — P2 King Thordan Sanctity of the Ward — Part 2: Meteors (Elemental) | 29.0 s | Fine |
+| Dragonsong's Reprise (Ultimate) — P3 Nidhogg Nidhogg — Easthogg (Elemental) | 129.0 s | Fine |
+| Dragonsong's Reprise (Ultimate) — P4 Eyes Eyes (Elemental) | 169.7 s | Fine |
+| Dragonsong's Reprise (Ultimate) — P5 Alternate Thordan Wrath of the Heavens (Elemental) | 89.1 s | Fine |
+| Dragonsong's Reprise (Ultimate) — P5 Alternate Thordan Death of the Heavens (Elemental) | 89.8 s | Fine |
+| Dragonsong's Reprise (Ultimate) — P6 Double Dragons Wyrmsbreath to Wroth Flames (Elemental) | 101.5 s | Fine |
+| Dragonsong's Reprise (Ultimate) — P6 Double Dragons Hallowed Wings 2 to Cauterize (Elemental 5-1) | 90.0 s | Fine |
+| Dragonsong's Reprise (Ultimate) — P7 Dragon-king Thordan Full Phase | 244.1 s | Fine |
+| Dragonsong's Reprise (Ultimate) — P7 Dragon-king Thordan Exaflare's Edge (Elemental) | 39.5 s | Fine |
+| Dragonsong's Reprise (Ultimate) — P7 Dragon-king Thordan Akh Morn's Edge (Elemental) | 63.9 s | Fine |
+| Dragonsong's Reprise (Ultimate) — P7 Dragon-king Thordan Gigaflare's Edge (Elemental) | 97.2 s | Fine |
+| Dragonsong's Reprise (Ultimate) — P7 Dragon-king Thordan Morn Afah's Edge (Elemental) | 244.0 s | Fine |
+| Dancing Mad (Ultimate) — P1 Graven Image 1 | 56.0 s | Fine |
+| Dancing Mad (Ultimate) — P1 Graven Image 2 | 52.3 s | Fine |
+| Dancing Mad (Ultimate) — P1 Graven Image 3 | 45.0 s | Fine |
+| Dancing Mad (Ultimate) — P2 Forsaken | 117.7 s | Fine |
+| Dancing Mad (Ultimate) — P2 Trine | 34.0 s | Fine |
+| Dancing Mad (Ultimate) — P3 Elements | 87.0 s | Fine |
+| Dancing Mad (Ultimate) — P3 Limit Cut | 60.3 s | Fine |
+| Dancing Mad (Ultimate) — P3 Black Hole | 163.3 s | Fine |
 | Dancing Mad (Ultimate) — P4 Kefka Says | 126.1 s | Fine; the black screens at 22, 37 and 52 s are an authored black hole |
 | Dancing Mad (Ultimate) — P5 Full Phase | 220.2 s | Fine |
 | Dancing Mad (Ultimate) — P5 Ultima Repeater | 20.2 s | Fine |
@@ -51,20 +51,20 @@ broken, not that it matches the game.
 | Dancing Mad (Ultimate) — P5 Forsaken Null | 73.6 s | Fine |
 | The Omega Protocol (Ultimate) — P1 Program Loop | 57.3 s | Fine |
 | The Omega Protocol (Ultimate) — P1 Pantokrator | 62.8 s | Fine |
-| The Omega Protocol (Ultimate) — P2 Party Synergy | 39.7 s | Fine; near-white background unverified |
+| The Omega Protocol (Ultimate) — P2 Party Synergy | 39.7 s | Fine |
 | The Omega Protocol (Ultimate) — P2 Limitless Synergy | 78.0 s | Fine |
-| The Omega Protocol (Ultimate) — P3 Transition | 41.0 s | Fine; background unverified |
+| The Omega Protocol (Ultimate) — P3 Transition | 41.0 s | Fine |
 | The Omega Protocol (Ultimate) — P3 Hello World | 121.0 s | Fine |
 | The Omega Protocol (Ultimate) — P3 Oversampled Wave Cannon | 35.1 s | Fine |
-| The Omega Protocol (Ultimate) — P4 Blue Screen | 58.0 s | Fine; near-white background unverified |
+| The Omega Protocol (Ultimate) — P4 Blue Screen | 58.0 s | Fine |
 | The Omega Protocol (Ultimate) — P5 Delta | 66.1 s | Fine |
 | The Omega Protocol (Ultimate) — P5 Sigma | 75.1 s | Fine |
-| The Omega Protocol (Ultimate) — P5 Omega | 64.6 s | Fine; near-white background unverified |
+| The Omega Protocol (Ultimate) — P5 Omega | 64.6 s | Fine |
 | The Omega Protocol (Ultimate) — P6 Exasquares/WC2 | 29.2 s | Fine |
-| Dancing Mad — P1 Tele-trouncing | 57.0 s | Fine; scenery of several stages stands together, unverified |
-| Dancing Mad — P2 Forsaken | 117.7 s | Fine; scenery of several stages stands together, unverified |
-| Dancing Mad — P3 Limit Cut | 43.4 s | Fine; scenery of several stages stands together, unverified |
-| Dancing Mad — P3 Black Hole | 159.2 s | Fine; scenery of several stages stands together, unverified |
+| Dancing Mad — P1 Tele-trouncing | 57.0 s | Fine |
+| Dancing Mad — P2 Forsaken | 117.7 s | Fine |
+| Dancing Mad — P3 Limit Cut | 43.4 s | Fine |
+| Dancing Mad — P3 Black Hole | 159.2 s | Fine |
 | Dancing Mad — P4 Kefka Says | 126.1 s | Fine; the black screens at 22, 37 and 52 s are an authored black hole |
 | Dancing Mad — P5 Flood | 11.7 s | Fine |
 | Dancing Mad — P5 Celestriad | 28.8 s | Fine |
@@ -83,10 +83,10 @@ broken, not that it matches the game.
 | Futures Rewritten (Ultimate) — P5 Paradise Regained | 54.3 s | Fine |
 | Futures Rewritten (Ultimate) — P5 Polarizing Strikes | 25.0 s | Fine |
 | Futures Rewritten (Ultimate) — P5 Pandora's Box | 21.1 s | Fine |
-| The Omega Protocol — P2 Party Synergy | 39.7 s | Fine; near-white background unverified |
+| The Omega Protocol — P2 Party Synergy | 39.7 s | Fine |
 | The Omega Protocol — P5 Delta | 68.0 s | Fine |
 | The Omega Protocol — P5 Sigma | 74.0 s | Fine |
-| The Omega Protocol — P5 Omega | 64.6 s | Fine; near-white background unverified |
+| The Omega Protocol — P5 Omega | 64.6 s | Fine |
 | The Omega Protocol — P6 Exasquares/WC2 | 29.2 s | Fine |
 | The Epic of Alexander (Ultimate) — P1 Living Liquid | 69.1 s | Fine |
 | The Epic of Alexander (Ultimate) — I1 Limit Cut | 35.3 s | Fine |
@@ -110,11 +110,11 @@ broken, not that it matches the game.
 | The Weapon's Refrain — P4 The Ultima Weapon Ultimate Annihilation | 62.0 s | Fine |
 | The Weapon's Refrain — P4 The Ultima Weapon Ultimate Suppression | 53.9 s | Fine |
 | The Weapon's Refrain — P4 The Ultima Weapon Primal Roulette | 124.3 s | Fine |
-| Dragonsong's Reprise — P3 Nidhogg | 94.1 s | Fine; scenery of several stages stands together, unverified |
-| Dragonsong's Reprise — P5 Wrath of the Heavens | 44.4 s | Fine; scenery of several stages stands together, unverified |
-| Dragonsong's Reprise — P5 Death of the Heavens | 44.3 s | Fine; scenery of several stages stands together, unverified |
-| Dragonsong's Reprise — P6 Wroth Flames | 38.8 s | Fine; scenery of several stages stands together, unverified |
-| Dragonsong's Reprise — P7 Exaflare's Edge | 19.3 s | Fine; scenery of several stages stands together, unverified |
+| Dragonsong's Reprise — P3 Nidhogg | 94.1 s | Fine |
+| Dragonsong's Reprise — P5 Wrath of the Heavens | 44.4 s | Fine |
+| Dragonsong's Reprise — P5 Death of the Heavens | 44.3 s | Fine |
+| Dragonsong's Reprise — P6 Wroth Flames | 38.8 s | Fine |
+| Dragonsong's Reprise — P7 Exaflare's Edge | 19.3 s | Fine |
 | The Epic of Alexander — I1 Limit Cut | 36.3 s | Fine |
 | The Epic of Alexander — P3 Wormhole | 51.6 s | Fine |
 | The Weapon's Refrain — P3 Titan Gaols | 49.3 s | Fine |
@@ -159,8 +159,10 @@ All 141 scenarios were played in the page (27 December 2026).
 - **Arena layers of other phases.** A territory keeps the scenery and lights of all its phases. The
   weather decides which are up: `weather.json` holds the table, which agrees with the captures of Futures
   Rewritten and Dancing Mad on every object. A territory extracted before it has none; there `web/src/arenas.ts`
-  picks by the layers' names for Unending Coil, Weapon's Refrain, Alexander and Omega (UNVERIFIED), and in
-  Dragonsong several phases' pieces stand together, with only their lights held back.
+  picks by the layers' names for Unending Coil, Weapon's Refrain, Alexander and Omega (UNVERIFIED). Dragonsong's
+  recorded phases each show the one floor the page shows.
+- **Light on characters.** The bosses and players of Dragonsong take the colour of their phase's light, as its floors do.
+  How much of it is measured on recordings and kept in tables in `web/src/scene.ts`, one entry for each weather.
 - **Forms.** A status that turns its holder into something else (Transfiguration) names a
   Transformation row; the sim reports it as the actor's `form` and the page swaps the model.
 - **Casts without an animation.** Some bosses stand still through a cast because the game's row names none (Perfect
@@ -186,17 +188,10 @@ Same settings as the Crystallize Time recordings: autopilot, seed 1, the first s
 still, zoomed out and looking down from the south, interface hidden if possible. The seat doesn't matter here.
 Several starts can go into one video. Most useful first.
 
-1. **Dragonsong's Reprise**, one video. *P2 Strength of the Ward — Part 2* in full (22 s), then the first
-   10 s of *P1 The Holy See — South-first*, *P3 Nidhogg — Easthogg*, *P4 Eyes*, *P5 Wrath of the Heavens*,
-   *P6 Hallowed Wings 2* and *P7 Exaflare's Edge*. Which floor, sky and lights belong to which phase? Ours
-   shows nearly the same arena in all of them. In P2 at 2 to 12 s: the knights' colours and how they stand.
-2. **The Omega Protocol**, one video. The first 10 s of *P1 Pantokrator*, *P2 Party Synergy*,
-   *P3 Transition*, *P4 Blue Screen*, *P5 Omega* and *P6 Exasquares*. Is the space around the arena
-   nearly white, as ours is in P2 to P5, and how bright is the floor?
-3. **Futures Rewritten**, one video. *P5 Fulgent Blade* in full (42 s): are there black streaks between
+1. **Futures Rewritten**, one video. *P5 Fulgent Blade* in full (42 s): are there black streaks between
    the blades, and what covers the ground outside the ring? Then the first 10 s of *P2 Light Rampant*: do the trees
    stand outside the arena?
-4. **Dancing Mad**, one video. The first 10 s of *P1 Graven Image 1*, *P2 Trine*, *P3 Limit Cut*,
+2. **Dancing Mad**, one video. The first 10 s of *P1 Graven Image 1*, *P2 Trine*, *P3 Limit Cut*,
    *P4 Kefka Says* and *P5 Ultima Repeater*. Which scenery belongs to which phase?
 5. **The Epic of Alexander**, *P2 BJ/CC* from 90 to 102 s only: what the plasma shield looks like.
 
