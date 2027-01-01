@@ -452,10 +452,14 @@ function showKeys(): void {
 }
 showKeys();
 
+// The mouse while it is over the fight, where an action placed on the ground goes.
+let pointer: { x: number; y: number } | null = null;
+window.addEventListener('pointermove', (e) => { pointer = e.pointerType === 'mouse' && e.target === view.renderer.domElement ? { x: e.clientX, y: e.clientY } : null; });
+
 async function useAction(button: Button): Promise<void> {
   if (learn.watching) return;
   if (autopilot.checked) { hud.addLog(() => t('The autopilot is playing your seat: switch it off in the menu to press buttons.')); return; }
-  const result = await sim?.useAction(button.id, targeting.id ?? 0);
+  const result = await sim?.useAction(button.id, targeting.id ?? 0, pointer && view.groundAt(pointer.x, pointer.y));
   if (result) hud.addLog(result.includes(':') ? result : `You use ${result}.`);
 }
 

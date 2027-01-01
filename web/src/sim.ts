@@ -81,7 +81,7 @@ export abstract class Sim {
   setPaused(paused: boolean): void { void this.call('SetPaused', paused); }
   setBotControl(enabled: boolean): void { void this.call('SetBotControl', enabled); }
   // What happened, or '' when the sim took no notice.
-  useAction(action: number, target: number): Soon<string> { return this.call('UseAction', action, target); }
+  useAction(action: number, target: number, spot: { x: number; z: number } | null): Soon<string> { return this.call('UseAction', action, target, spot?.x ?? NaN, spot?.z ?? NaN); }
   async hotbar(scenario: string, job: number): Promise<Button[]> { return JSON.parse(await this.call('Hotbar', scenario, job)); }
   // For the runs started from now on.
   setLearn(learn: boolean, pause: boolean, slow: boolean): void { void this.call('SetLearn', learn, pause, slow); }

@@ -24,7 +24,7 @@ public static partial class SimHost
 
     // Seconds until an action, or the cooldown group it shares, is wholly recovered.
     private static readonly Dictionary<int, float> recasts = new();
-    private static (uint Action, ulong Target)? casting;
+    private static (uint Action, ulong Target, Vector3? Spot)? casting;
     private static float actedAt;
 
     // A tank in the player's seat has to mitigate what the plugin's own setting says they must.
@@ -91,7 +91,8 @@ public static partial class SimHost
     // Presses a button at `target` (an entity id; 0: none picked). Returns what happened, for the page's
     // log, or "" when nothing did.
     [JSExport]
-    public static string UseAction(int action, double target)
+    // x, z: the spot on the ground under the pointer, in world space, for an action placed there; NaN without one.
+    public static string UseAction(int action, double target, double x, double z)
     {
         if (game is not { Status: >= SessionStatus.Running } || game.Paused || DebugBotControl.Enabled) return "";
         if (game.World.Party.Player is not { } player || !player.IsAlive() || player.ActionsLocked || casting is not null) return "";
@@ -110,17 +111,27 @@ public static partial class SimHost
             if (id == 0) return "";
         }
         if (Aim(button, id, player, (uint)target) is not { } aimed) return $"{(button.Kind == ButtonKind.Attack ? "Attack" : Natives.Data.ActionName(id))}: no target in reach";
+        Vector3? spot = Natives.Data.Action(id)?.TargetArea == true ? Spot(player, (uint)target, x, z) : null;
         if (recast > 0) recasts[group] = recovering + recast;
         if (button.Kind != ButtonKind.Attack) input.PressAction();
         if (Natives.Data.Action(id) is { CastSeconds: > 0 } row && button.Kind != ButtonKind.Attack)
         {
-            casting = (id, aimed);
+            casting = (id, aimed, spot);
             (actor.IsCasting, actor.CastActionId, actor.CurrentCastTime, actor.TotalCastTime) = (true, id, 0, row.CastSeconds);
-            Act(PlayerActionStep.CastStarted, id, aimed, row.CastSeconds);
+            Act(PlayerActionStep.CastStarted, id, aimed, row.CastSeconds, spot);
             if (LimitBreakHandler.IsLimitBreak(id)) new LimitBreakHandler().OnCastStart(ActionType.Action, id);
             return "";
         }
-        return Resolve(player, id, aimed);
+        return Resolve(player, id, aimed, spot);
+    }
+
+    // Where a ground action goes, scenario-local: under the pointer, or at the picked character, or at the player.
+    private static Vector3 Spot(SimPlayer player, uint picked, double x, double z)
+    {
+        var world = game!.World;
+        if (!double.IsNaN(x) && !double.IsNaN(z)) return new((float)x - world.ScenarioOrigin.X, player.Position.Y, (float)z - world.ScenarioOrigin.Z);
+        return world.Children.OfType<SimEnemy>().FirstOrDefault(e => e.IsActive && picked != 0 && e.EntityId == picked)?.Position
+            ?? world.Party.ActiveMembers().FirstOrDefault(m => picked != 0 && m.EntityId == picked)?.Position ?? player.Position;
     }
 
     // The picked character if the action can go there. Without one an enemy's action takes the nearest
@@ -156,18 +167,18 @@ public static partial class SimHost
     private static float Gap(SimCharacter a, SimCharacter b)
         => new Vector2(a.Position.X - b.Position.X, a.Position.Z - b.Position.Z).Length() - a.HitboxRadius - b.HitboxRadius;
 
-    private static void Act(PlayerActionStep step, uint id, ulong target, float seconds = 0)
-        => fake!.UserActions.Act(new PlayerAction(step, ActionType.Action, id, target, seconds));
+    private static void Act(PlayerActionStep step, uint id, ulong target, float seconds = 0, Vector3? spot = null)
+        => fake!.UserActions.Act(new PlayerAction(step, ActionType.Action, id, target, seconds, spot));
 
     // As UserActions.ResolveAction, without what lives in the client: job gauges and combos.
-    private static string Resolve(SimPlayer player, uint id, ulong target)
+    private static string Resolve(SimPlayer player, uint id, ulong target, Vector3? spot = null)
     {
         var world = game!.World;
         acted.Add((player.EntityId, id));
-        if (PracticeDefensiveActions.Apply(player, id)) Act(PlayerActionStep.Resolved, id, target);
+        if (PracticeDefensiveActions.Apply(player, id)) Act(PlayerActionStep.Resolved, id, target, spot: spot);
         else
         {
-            Act(PlayerActionStep.Resolved, id, target);
+            Act(PlayerActionStep.Resolved, id, target, spot: spot);
             if (id == JobActions.Provoke) new LocalProvokeHandler().OnAction(ActionType.Action, id, (uint)target);
             else
             {
@@ -179,7 +190,7 @@ public static partial class SimHost
                     // A gauge is the client's; an action's statuses come before its gauge.
                     catch (InvalidOperationException) { }
                     if (LimitBreakHandler.IsLimitBreak(id)) new LimitBreakHandler().OnAction(ActionType.Action, id);
-                    world.NotifyActionResolved(player, id, target);
+                    world.NotifyActionResolved(player, id, target, spot);
                 }
                 new EnemyHitHandler().OnAction(ActionType.Action, id, target);
             }
@@ -205,13 +216,13 @@ public static partial class SimHost
         if (broken)
         {
             StopCast();
-            Act(PlayerActionStep.Interrupted, cast.Action, cast.Target);
+            Act(PlayerActionStep.Interrupted, cast.Action, cast.Target, spot: cast.Spot);
             recasts.Remove(Group(new(ButtonKind.Cleanse, [cast.Action], 0), cast.Action));
         }
         else if (!actor.IsCasting || left <= 0)
         {
             StopCast();
-            events.Add($"You use {Resolve(game.World.Party.Player!, cast.Action, cast.Target)}.");
+            events.Add($"You use {Resolve(game.World.Party.Player!, cast.Action, cast.Target, cast.Spot)}.");
         }
     }
 

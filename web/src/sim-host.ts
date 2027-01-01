@@ -9,7 +9,7 @@ export interface HostExports {
   Stop(): void;
   SetPaused(paused: boolean): void;
   SetBotControl(enabled: boolean): void;
-  UseAction(action: number, target: number): string;
+  UseAction(action: number, target: number, x: number, z: number): string;
   Hotbar(scenarioId: string, job: number): string;
   SetLearn(learn: boolean, pauseOnNewDebuffs: boolean, slowMotion: boolean): void;
   SetTankMitigation(required: boolean): void;
