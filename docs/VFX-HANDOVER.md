@@ -294,9 +294,9 @@ combine flags `TCCT`/`TCAT`, `Data`) reads `web/public/assets/vfx/**/<name>.json
   the spikes, the beam and the rising squares were lost against a bright floor.
 - Screen and Reverse multiply the colour by the opacity before either is cut to 1, then cut the product to 1 (`mul_sat` in the
   particle shaders). Uncut, a glow past white took light away from what was already bright.
-- UNVERIFIED, not applied: on a floor that is fading out, the waymarks' spikes reach about 0.25 m below the ground. An offset of ten
-  times `DpOf` metres gives that, `DpOf` metres gives almost nothing. It would move some 18,000 particles
-  and made no visible difference in 31 moments of eleven scenarios.
+- The depth offset (`DpOf`) is added to the depth the game writes. Over a near plane of 0.1 m (UNVERIFIED) that is ten times as many
+  metres toward the camera (`NEARER`). Two places show it: on a fading floor the waymarks' spikes reach about 0.25 m below the ground, and
+  Omega's sniper cannon hits show their glow on the floor in front of them, where plain metres cut them off in a straight line.
 - Light on particles, from the game's code and particle shaders: `EvAR` and `DlAR` are percentages of the arena's ambient and sun light.
   A particle with neither glows by itself. For the others the squared colour is multiplied by `lerp(white, sun, DlAR) + ambient x EvAR`
   and the root taken again: about 3,400 particles, nearly all of them alpha-blended smoke and debris, which used to show pure white. UNVERIFIED: that the sun
@@ -308,10 +308,11 @@ combine flags `TCCT`/`TCAT`, `Data`) reads `web/public/assets/vfx/**/<name>.json
 - Not applied: the particle shaders multiply every colour by a factor from the tone map (`g_ToneMapParameter`, `g_ToneMapSampler`),
   whose values are not in the files; `bATM` is the likely switch for it (UNVERIFIED). In recordings of dark arenas (Omega's P3, Dancing Mad's P1) all glows are brighter and paler
   than the page's. UNVERIFIED that this factor is why; the owner's ReShade is the other candidate.
-- A soft particle's opacity is `(distance to the scene / SPFR)²`, for flat ones too, and its place includes `DpOf`, which
-  adds `DpOf / w` to clip z. The page squares the fade but still reads `DpOf` as metres and leaves flat particles whole: the
-  flat rule with an offset of ten times `DpOf` metres (a near plane of 0.1 m, UNVERIFIED) covered FRU's Mirror, Mirror at
-  30 s in smoke, and with metres the holy cones lost their rays.
+- Open: the white core of Omega's sniper cannon hits (`z3of_b0_g01c0c`, Transition at 27 s) is larger and thicker than in a recording. Its
+  flat streak (particle 12, 30 x 5) makes most of it. Ruled out: the soft fade and the offset (they mend the glow around it), and two hits
+  on one spot. Without bloom and spill a third of the white goes; both are fitted to other fights. Not tried: the tone map's factor.
+- A soft particle's opacity is `(distance to the scene / SPFR)²`, for discs too, and its place includes `DpOf`. Not applied to shapes
+  lying in the floor: with the same rule for them FRU's Mirror, Mirror stood in smoke at 30 s.
 - Rotation base 9 (tree) turns only about the particle's own Y axis: the blue glow and lightning round the Graven Image
   cannons' white core. As a full billboard they were not seen at all.
 - A decal ring is a band `WID` either side of half its radius, open by its fan (`RF`), and its texture runs from the rim

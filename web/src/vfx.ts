@@ -1706,9 +1706,10 @@ function lightParticle(color: THREE.Color, { sunlit, ambient }: ParticleDef): vo
   color.setRGB(color.r * light(0), color.g * light(1), color.b * light(2));
 }
 // A soft particle fades over its file's own range (SPFR, metres) in front of the arena behind it.
-// UNVERIFIED: whether the depth offset (DpOf) shifts it. Only shapes that stand off the ground
-// fade: lying in the floor, a ground glow would fade away entirely.
-const PLANAR = [Kind.Powder, Kind.Windmill, Kind.Quad];
+// The depth offset (DpOf) shifts it. UNVERIFIED: that shapes lying in the floor stay whole; by the same rule a ground glow would fade away.
+// The game adds the offset to the depth it writes, which over a near plane of 0.1 m (UNVERIFIED) is ten times as many metres toward the camera.
+const NEARER = 10;
+const PLANAR = [Kind.Powder, Kind.Windmill, Kind.Quad, Kind.Disc];
 function standsOff(mesh: THREE.Mesh): boolean {
   const g = mesh.geometry;
   if (!g.boundingBox) g.computeBoundingBox();
@@ -1826,9 +1827,8 @@ function patchMap(material: THREE.MeshBasicMaterial, def: ParticleDef, map: bool
       .replace('#include <colorspace_fragment>', '');
     if (distort) shader.uniforms.bendPower = distort.power;
     if (palette) { shader.uniforms.paletteMap = { value: palette.texture }; shader.uniforms.paletteOffset = palette.offset; }
-    shader.uniforms.depthOffset = { value: def.depthOffset };
+    shader.uniforms.depthOffset = { value: def.depthOffset * NEARER };
     shader.uniforms.centerOffset = { value: def.centerOffset };
-    // UNVERIFIED: the depth offset read as metres toward the camera, in depth only.
     shader.vertexShader = `uniform float depthOffset, centerOffset;\n${shader.vertexShader}`
       .replace('#include <project_vertex>', `#include <project_vertex>
 vec3 across = modelMatrix[0].xyz;
