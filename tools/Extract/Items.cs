@@ -242,15 +242,13 @@ static class FromDump
             if (assets.TryGetProperty("vfx", out var paths)) roots.UnionWith(paths.EnumerateArray().Select(p => Vfx.Named(game, p.GetString()!)));
             var bars = Ids(assets, "limitBreak").ToArray();
             var limits = LimitBreaks.At(game, bars);
-            // A fight grows by about 25 MB at most: a third bar's limit breaks alone are more, and a second's leave room for what helps the party.
-            var buttons = bars.Contains(3u) ? [] : FluffySim.Web.Host.HotbarActions.At(Level(game, assets), id => game.GetExcelSheet<Lumina.Excel.Sheets.Action>()!.GetRow(id).ClassJobLevel)
-                .Where(b => b.Shared || bars.Length == 0).ToArray();
+            var buttons = FluffySim.Web.Host.HotbarActions.At(Level(game, assets), id => game.GetExcelSheet<Lumina.Excel.Sheets.Action>()!.GetRow(id).ClassJobLevel).ToArray();
             roots.UnionWith(limits.Select(id => $"limit/{id}"));
-            roots.UnionWith(Vfx.Resolve(game, Ids(assets, "tether"), Ids(assets, "lockon"), Ids(assets, "groundVfx"), Ids(assets, "status").Concat(LimitBreaks.Statuses(bars)).Concat(buttons.Select(b => b.Status).Where(s => s != 0)), Ids(assets, "action").Concat(Shown).Concat(buttons.Select(b => b.Id)).Concat(limits)));
+            roots.UnionWith(Vfx.Resolve(game, Ids(assets, "tether"), Ids(assets, "lockon"), Ids(assets, "groundVfx"), Ids(assets, "status").Concat(LimitBreaks.Statuses(bars)).Concat(buttons.Select(b => b.Status).Where(s => s != 0)), Ids(assets, "action").Concat(buttons.Select(b => b.Id)).Concat(limits)));
             roots.UnionWith(StatusLoops.Effects(game, Ids(assets, "statusLoop")));
             roots.UnionWith(EObjs.Effects(game, Ids(assets, "eobj")));
             roots.UnionWith(Ids(assets, "eobj").Where(id => EObjs.HasModels(game, id)).Select(id => $"eobj/{id}"));
-            roots.UnionWith(Tmb.Starts(game, Ids(assets, "action").Concat(Shown).Concat(buttons.Select(b => b.Id)).Concat(limits), played, skeletons));
+            roots.UnionWith(Tmb.Starts(game, Ids(assets, "action").Concat(buttons.Select(b => b.Id)).Concat(limits), played, skeletons));
             actions.UnionWith(Ids(assets, "action"));
             actions.UnionWith(limits);
             timelines.UnionWith(played);
@@ -278,9 +276,6 @@ static class FromDump
         if (index.RootElement.TryGetProperty("party", out var party)) recipe.Party = [.. party.EnumerateArray().Select(p => p.Deserialize<Human.Preset>()!)];
         return scenarios;
     }
-
-    // Buttons shown in every fight: arm's length, surecast, rampart and each tank's strongest mitigation.
-    private static readonly uint[] Shown = [7548, 7559, 7531, 36920, 36923, 36927, 36935];
 
     private static int Level(GameData game, JsonElement assets)
         => Ids(assets, "territory").Select(t => (int?)game.GetExcelSheet<Lumina.Excel.Sheets.TerritoryType>()!.GetRowOrDefault(t)?.ContentFinderCondition.ValueNullable?.ClassJobLevelSync).Where(l => l > 0).Min() ?? 100;

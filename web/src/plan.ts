@@ -86,7 +86,7 @@ export const bytes = (needs: Needs, items: readonly number[]): number => items.r
 
 // Seconds per item and per MB in a browser, measured on the development computer.
 const COST: Record<string, [each: number, mb: number]> = {
-  sheets: [1, 0], names: [6, 0], icons: [10, 0], tables: [9, 0], territory: [3, 0.35], bnpc: [0.5, 0.45], humans: [1, 0.5], limit: [0.1, 0.5], bgm: [0.2, 0], scd: [0.01, 0], avfx: [0.05, 0], tex: [0.01, 0],
+  sheets: [1, 0], names: [6, 0], icons: [10, 0], tables: [9, 0], territory: [3, 0.35], bnpc: [0.5, 0.45], humans: [1, 0.5], limit: [0.1, 0.15], bgm: [0.2, 0], scd: [0.01, 0], avfx: [0.05, 0], tex: [0.01, 0],
 };
 export const seconds = (needs: Needs, items: readonly number[]): number =>
   items.reduce((t, i) => { const [id, size] = needs.items[i], [each, mb] = COST[kind(id)] ?? [0.1, 1]; return t + each + mb * size / 1e6; }, 0);
