@@ -96,4 +96,10 @@ public static class HotbarActions
 
     public static IEnumerable<uint> AllIds
         => Jobs.Values.Append(Melee).Append(Caster).SelectMany(b => b).SelectMany(a => a.Ids).Append(Attack).Append(Shot).Distinct().Order();
+
+    // Each button's form at a duty's level, and what it puts on someone. Shared: what helps the party, and a tank's invulnerability.
+    public static IEnumerable<(uint Id, uint Status, bool Shared)> At(int level, Func<uint, int> learnedAt)
+        => Jobs.Values.Append(Melee).Append(Caster).SelectMany(b => b).Where(b => level <= b.Until)
+            .Select(b => (b.Ids.FirstOrDefault(i => learnedAt(i) <= level), (uint)b.Status,
+                b.Kind is ButtonKind.PartyMitigation or ButtonKind.EnemyDebuff or ButtonKind.Shield or ButtonKind.Cleanse or ButtonKind.Invulnerability)).Where(b => b.Item1 != 0).Distinct();
 }

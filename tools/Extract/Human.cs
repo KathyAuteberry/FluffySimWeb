@@ -11,9 +11,8 @@ static class Human
 {
     private static readonly string[] Slots = ["met", "top", "glv", "dwn", "sho"];
 
-    // The actions behind the page's buttons, besides those the bots use: arm's length, surecast, rampart and
-    // each tank's strongest mitigation.
-    public static readonly uint[] Buttons = [7548, 7559, 7531, 36920, 36923, 36927, 36935];
+    // The actions behind the page's buttons; an attack's are its weapon's.
+    public static readonly uint[] Buttons = [.. FluffySim.Web.Host.HotbarActions.AllIds.Where(id => id is not (FluffySim.Web.Host.HotbarActions.Attack or FluffySim.Web.Host.HotbarActions.Shot))];
 
     public sealed record Look(byte Tribe, byte Face, byte Hairstyle, byte TailShape, byte SkinColor = 0, byte EyeColor = 0, byte HairColor = 0, byte Gender = 1);
     public sealed record Preset(byte ClassJob, uint Body, uint Hands, uint Legs, uint Feet, Look Look);
@@ -140,26 +139,48 @@ static class Human
         // Only the Hyuran man, or one other race, has these. Another body keeps its own bone lengths and takes the turns;
         // what moves (the hips, a grip) moves in proportion to the leg. UNVERIFIED against the game.
         void Borrowed(Lumina.Data.FileResource? file, Func<string, bool> wanted, string? name = null, string from = "c0101")
-        {
-            if (file is null) { Console.WriteLine("  an animation to borrow is missing"); return; }
-            var lender = Skeleton.FromSklb(game.GetFile($"chara/human/{from}/skeleton/base/b0001/skl_{from}b0001.sklb")!.Data);
-            var hips = Array.IndexOf(lender.Names, "n_hara");
-            var size = hips >= 0 && bones.TryGetValue("n_hara", out var own) ? skeleton.Translations[own].Length() / lender.Translations[hips].Length() : 1;
-            var tf = Pap.Havok(file.Data);
-            foreach (var info in Pap.Animations(file.Data).Where(i => wanted(i.Name)).Take(name is null ? int.MaxValue : 1))
-                try
-                {
-                    var lent = Pap.Sample(tf, info, lender);
-                    var to = new SampledAnimation { Name = name ?? lent.Name, Frames = lent.Frames, FrameDuration = lent.FrameDuration };
-                    foreach (var (bone, (t, r, sc)) in lent.Tracks)
-                        if (bones.TryGetValue(lender.Names[bone], out var mine))
-                            to.Tracks[mine] = ([.. t.Select(v => skeleton.Translations[mine] + (v - lender.Translations[bone]) * size)], r, sc);
-                    glb.Animation(to, joints, skeleton);
-                    Console.WriteLine($"  anim {info.Name}{(name is null ? "" : $" as {name}")}, borrowed at {size:F2}");
-                }
-                catch (Exception e) { Console.Error.WriteLine($"  anim {info.Name}: {e.Message}"); }
-        }
+            => Borrow(game, glb, skeleton, joints, file, wanted, name, from);
         return glb;
+    }
+
+    private static void Borrow(GameData game, Glb glb, Skeleton skeleton, int[] joints, Lumina.Data.FileResource? file, Func<string, bool> wanted, string? name = null, string from = "c0101")
+    {
+        if (file is null) { Console.WriteLine("  an animation to borrow is missing"); return; }
+        var lender = Skeleton.FromSklb(game.GetFile($"chara/human/{from}/skeleton/base/b0001/skl_{from}b0001.sklb")!.Data);
+        var hips = Array.IndexOf(lender.Names, "n_hara");
+        var bones = skeleton.Names.Select((n, i) => (n, i)).GroupBy(x => x.n).ToDictionary(g => g.Key, g => g.First().i);
+        var size = hips >= 0 && bones.TryGetValue("n_hara", out var own) ? skeleton.Translations[own].Length() / lender.Translations[hips].Length() : 1;
+        var tf = Pap.Havok(file.Data);
+        foreach (var info in Pap.Animations(file.Data).Where(i => wanted(i.Name)).Take(name is null ? int.MaxValue : 1))
+            try
+            {
+                var lent = Pap.Sample(tf, info, lender);
+                var to = new SampledAnimation { Name = name ?? lent.Name, Frames = lent.Frames, FrameDuration = lent.FrameDuration };
+                foreach (var (bone, (t, r, sc)) in lent.Tracks)
+                    if (bones.TryGetValue(lender.Names[bone], out var mine))
+                        to.Tracks[mine] = ([.. t.Select(v => skeleton.Translations[mine] + (v - lender.Translations[bone]) * size)], r, sc);
+                glb.Animation(to, joints, skeleton);
+                Console.WriteLine($"  anim {info.Name}{(name is null ? "" : $" as {name}")}, borrowed at {size:F2}");
+            }
+            catch (Exception e) { Console.Error.WriteLine($"  anim {info.Name}: {e.Message}"); }
+    }
+
+    // A limit break's motions on their own, for any job's body: they are the same for all who share it.
+    public static void Limit(GameData game, Options opts, uint id)
+    {
+        const string race = "0801", common = "chara/human/c0101/animation/a0001/bt_common";
+        var skeleton = Skeleton.FromSklb(game.GetFile($"chara/human/c{race}/skeleton/base/b0001/skl_c{race}b0001.sklb")!.Data);
+        var glb = new Glb();
+        var (_, joints) = glb.Skeleton(skeleton);
+        var (start, loop, end) = LimitBreaks.Keys(game.GetExcelSheet<Lumina.Excel.Sheets.Action>()!.GetRow(id));
+        foreach (var (key, name) in new[] { (start, $"cast_{id}"), (loop, $"castlp_{id}"), (end, $"act_{id}") })
+            if (key != "") Borrow(game, glb, skeleton, joints, game.GetFile($"{common}/{key}.pap"), _ => true, name);
+        var dir = Path.Combine(opts.Out, "humans");
+        Directory.CreateDirectory(dir);
+        var file = $"limit_{id}.glb";
+        glb.Save(Path.Combine(dir, file));
+        var (jobs, bars) = LimitBreaks.Users(game, id);
+        Items.Line("humans/limits.json", id.ToString(), new { file, jobs, bars });
     }
 
     // The players' actions among these that a job has.
@@ -168,7 +189,7 @@ static class Human
         var has = typeof(ClassJobCategory).GetProperty(job);
         var sheet = game.GetExcelSheet<Lumina.Excel.Sheets.Action>()!;
         return actions.Select(sheet.GetRowOrDefault).OfType<Lumina.Excel.Sheets.Action>()
-            .Where(a => a.ClassJobCategory.ValueNullable is { RowId: not 0 } c && has?.GetValue(c) is true && a.AnimationEnd.RowId != 0);
+            .Where(a => a.ClassJobCategory.ValueNullable is { RowId: not 0 } c && has?.GetValue(c) is true && a.AnimationEnd.RowId != 0 && !LimitBreaks.Is(a));
     }
 
     // Haurchefant's, Estinien's and Ysayle's own actions lie with their weapon's animations, in folders known by hash only.

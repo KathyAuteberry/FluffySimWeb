@@ -150,6 +150,7 @@ public static class Program
                 DebugBotControl.Enabled = game.World.Events.Elapsed < autopilotUntil;
                 fake.Frame(Step, game.Tick);
                 Collect(recorder, game.World.Events.Elapsed, assets, packets);
+                if (game.World.Party.LimitBreak.FilledBars is > 0 and var bars) assets.Add("limitBreak", bars);
                 foreach (var character in AttachedVfx.Characters(game.World))
                 foreach (var path in AttachedVfx.Of(character).Concat(AttachedVfx.Loose(character, fake.BattleCharas))) assets.Add("vfx", path);
             }

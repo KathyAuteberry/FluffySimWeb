@@ -210,7 +210,7 @@ function* dump(at, text) {
 }
 
 const listed = (path, value) => /^\.scenarios\.(id|duty|phase|name)$/.test(path) || (path === ".code" && /^[0-9a-f]{8}$/.test(value)) || (path === ".game" && /^[\d.]+$/.test(value))
-  || (path === ".items" && /^([0-9a-f]{8}|sheets|names\/ja|icons|tables|(territory|bnpc|humans|bgm|eobj)\/\d+|[\w/.-]+\.(avfx|atex|tex|scd))$/.test(value));
+  || (path === ".items" && /^([0-9a-f]{8}|sheets|names\/ja|icons|tables|(territory|bnpc|humans|limit|bgm|eobj)\/\d+|[\w/.-]+\.(avfx|atex|tex|scd))$/.test(value));
 
 // Pieces of whatever game data this computer has extracted, to look for in the build: a few from
 // every file, and the longer texts of the sheets in the two encodings a program would hold them in.

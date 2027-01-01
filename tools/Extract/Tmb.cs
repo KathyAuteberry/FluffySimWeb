@@ -49,7 +49,7 @@ static class Tmb
     private static Motion? MotionOf(GameData game, string key, string skeleton)
     {
         if (game.GetFile(TmbPath(key, skeleton)) is not { } tmb || Clip(tmb.Data) is not { } clip) return null;
-        var dir = $"chara/{(skeleton[0] == 'm' ? "monster" : "demihuman")}/{skeleton}/animation/a0001/bt_common";
+        var dir = $"chara/{skeleton[0] switch { 'm' => "monster", 'c' => "human", _ => "demihuman" }}/{skeleton}/animation/a0001/bt_common";
         byte[] pap;
         int which;
         if (game.GetFile($"{dir}/{key.Replace("[SKL_ID]", skeleton)}.pap") is { Data.Length: > 32 } own) (pap, which) = (own.Data, 0);
@@ -62,6 +62,19 @@ static class Tmb
             [.. Fades(pap, at).Select(f => f with { Time = f.Time + begins })]);
     }
 
+    // What a limit break's motions carry, which all lie with the Hyuran man's. Its cast's loop has a timeline of its own
+    // that no sheet names; its effects follow the lead-in's. UNVERIFIED: begun once, not with every round of the loop.
+    private static IEnumerable<(string Path, Motion Motion)> LimitMotions(GameData game, Lumina.Excel.Sheets.Action a)
+    {
+        var (start, loop, end) = LimitBreaks.Keys(a);
+        foreach (var key in new[] { start, end })
+            if (MotionOf(game, key, "c0101") is { } own) yield return (TmbPath(key, ""), own);
+        if (loop == "" || MotionOf(game, loop, "c0101") is not { } round || game.GetFile(TmbPath(start, "")) is not { } led) yield break;
+        var after = ClipStart(led.Data) + ClipFrames(led.Data);
+        yield return (TmbPath(start, ""), new([.. round.Effects.Select(f => f with { Time = f.Time + after })], [.. round.Sounds.Select(s => s with { Time = s.Time + after })], []));
+    }
+
+    private static int ClipFrames(byte[] d) => d.AsSpan().IndexOf("C010"u8) is var at and >= 0 ? BinaryPrimitives.ReadInt32LittleEndian(d.AsSpan(at + 12)) : 0;
     private static int ClipStart(byte[] d) => d.AsSpan().IndexOf("C010"u8) is var at and >= 0 ? BinaryPrimitives.ReadInt16LittleEndian(d.AsSpan(at + 10)) : 0;
 
     // Where a shared timeline's entries for one skeleton are kept: "….tmb@m0462". One of the skeleton's own has its own file.
@@ -207,6 +220,18 @@ static class Tmb
                 if (motion.Sounds.Count > 0) sounds[place] = [.. sounds.GetValueOrDefault(place) ?? [], .. motion.Sounds];
                 if (motion.Fades.Count > 0) fades.TryAdd(place, motion.Fades);
             }
+        var merged = new HashSet<string>();
+        foreach (var a in actions.Select(sheet.GetRowOrDefault).OfType<Lumina.Excel.Sheets.Action>().Where(LimitBreaks.Is))
+        {
+            // Several share a start.
+            var own = LimitMotions(game, a).Where(m => !merged.Contains(m.Path)).ToList();
+            foreach (var (path, motion) in own)
+            {
+                if (motion.Effects.Count > 0) files[path] = [.. files.GetValueOrDefault(path) ?? [], .. motion.Effects];
+                if (motion.Sounds.Count > 0) sounds[path] = [.. sounds.GetValueOrDefault(path) ?? [], .. motion.Sounds];
+            }
+            merged.UnionWith(own.Select(m => m.Path));
+        }
         var dir = Path.Combine(opts.Out, "vfx");
         Directory.CreateDirectory(dir);
         var json = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull };
@@ -231,6 +256,7 @@ static class Tmb
             Add(a.AnimationStart.ValueNullable?.Name.ValueNullable?.Key.ToString());
             Add(a.AnimationEnd.ValueNullable?.Key.ToString(), moves: true);
             Add(a.ActionTimelineHit.ValueNullable?.Key.ToString());
+            if (LimitBreaks.Is(a)) foreach (var (_, m) in LimitMotions(game, a)) foreach (var p in m.Effects.Select(x => x.Path).Concat(m.Sounds.Select(x => x.Path))) yield return p;
         }
         foreach (var id in timelines) Add(game.GetExcelSheet<Lumina.Excel.Sheets.ActionTimeline>()!.GetRowOrDefault(id)?.Key.ToString(), moves: true);
         foreach (var path in keys.SelectMany(key => key.Contains("[SKL_ID]") ? skeletons.Select(s => TmbPath(key, s)) : [TmbPath(key, "")]))
