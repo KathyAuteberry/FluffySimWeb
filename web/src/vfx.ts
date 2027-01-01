@@ -1132,8 +1132,13 @@ export class Effect {
     const stops = counts.length === 2 && counts[0][4] === 1 && counts[1][0] >= DEFAULT_INTERVAL && counts[1][1] === KeyType.Step && counts[1][4] === 0;
     const steady = run.def.interval?.keys.length === 1 && run.def.interval.value(0) === DEFAULT_INTERVAL && (counts.length === 1 || stops);
     if (count === 0) return;
+    // A ring whose count stops before one at a time would fill it stands at once: the ice spikes around the dragons'
+    // breath rise together. UNVERIFIED for other rings.
+    const last = counts.at(-1), every = run.def.interval?.keys.length === 1 ? run.def.interval.value(0) : 0;
+    const fills = (item: EmitterItem) => run.def.ring > 0 && item.limit === run.def.ring && count === 1 && every > 0
+      && counts.length > 1 && last![4] === 0 && Math.ceil(last![0] / every) < item.limit;
     const allowed = (item: EmitterItem) => {
-      const made = run.created.get(item) ?? 0, n = Math.min(steady && item.limit !== Infinity ? item.limit : count, item.limit - made);
+      const made = run.created.get(item) ?? 0, n = Math.min((steady && item.limit !== Infinity) || fills(item) ? item.limit : count, item.limit - made);
       run.created.set(item, made + n);
       return n;
     };
