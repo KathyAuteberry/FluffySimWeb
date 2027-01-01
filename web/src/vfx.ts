@@ -400,7 +400,8 @@ interface Track { id: number; start: number; timeline: TimelineDef; begun: Set<s
 // `body`: how high up the actor's body the point sits, as a share of its height; 0 is its feet.
 // BPT 0 caster, 1 target; BPTP 0 origin, 1 fit to ground, 2 damage circle, 3 a bind point by id
 // (BPID): a place on a bone (bindpoints.json), or a height for a figure without one.
-interface BinderPoint { target: boolean; point: number | null; body: number; offset: Vec3Curve }
+// bound: for good, not just at the start (binder Life -1, as a stack marker that goes with its player).
+interface BinderPoint { target: boolean; bound: boolean; point: number | null; body: number; offset: Vec3Curve }
 
 // Bind point ids (VFXEditor's list) as a share of the body's height, for figures whose bones are not
 // known: stand-ins, and those not extracted with their bind points.
@@ -583,7 +584,7 @@ class EffectDef {
         const prp = get<Tree>(b, name);
         const type = num(prp, 'BPTP');
         const body = type === 3 ? BIND_POINT_HEIGHT[num(prp, 'BPID', 3)] ?? 0.5 : type === 2 ? 0.5 : 0;
-        return { target: num(prp, 'BPT') === 1, point: type === 3 ? num(prp, 'BPID', 3) : null, body, offset: new Vec3Curve(get(prp, 'Pos'), 0) };
+        return { target: num(prp, 'BPT') === 1, bound: num(b, 'Life', -1) < 0, point: type === 3 ? num(prp, 'BPID', 3) : null, body, offset: new Vec3Curve(get(prp, 'Pos'), 0) };
       };
       return { start: point('PrpS'), goal: point('PrpG'), carry: num(b, 'BnVr') === 1 ? Curve.of(get(get<Tree>(b, 'Data'), 'COF')) ?? null : null,
         grows: num(b, 'bTSc') !== 0,
@@ -687,6 +688,8 @@ export interface Anchor {
   orientation?: THREE.Quaternion;
   scale?: THREE.Vector3;
   target?(out: THREE.Vector3): THREE.Vector3 | null;
+  // Where the target is now, if `target` is only where it stood.
+  targetNow?(out: THREE.Vector3): THREE.Vector3 | null;
   // Height of the owner's or the target's body centre above its feet.
   bodyHeight?(target: boolean): number;
   // From the owner's or the target's feet to one of its bind points; false when it is not known.
@@ -1496,7 +1499,7 @@ export class Effect {
   private binderPoint(point: BinderPoint | null, fallbackTarget: boolean, f: number, ownerPos: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 | null {
     // An effect with no target (a status loop) binds its target points to its owner.
     const onTarget = (point ? point.target : fallbackTarget) && !!this.anchor.target;
-    if (onTarget) { if (!this.anchor.target!(out)) return null; } else out.copy(ownerPos);
+    if (onTarget) { if (!(point?.bound && this.anchor.targetNow ? this.anchor.targetNow(out) : this.anchor.target!(out))) return null; } else out.copy(ownerPos);
     if (!point) return out;
     if (point.point !== null && this.anchor.bindPoint?.(point.point, onTarget, v6)) out.add(v6);
     else if (point.body) out.y += 2 * point.body * (this.anchor.bodyHeight?.(onTarget) ?? 0);

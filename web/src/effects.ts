@@ -216,9 +216,10 @@ export class SceneEffects {
       const spot = f.x || f.y || f.z ? new THREE.Vector3(f.x, f.y, f.z) : null;
       // A release's goal stays where its target stood when the action landed: the donut that
       // follows a dragon head's pop binds to the player who hugged it, and in game it stays put
-      // while that player walks off.
+      // while that player walks off. UNVERIFIED: only a binder without an end (Life -1) goes along, like a
+      // stack marker; the others are bound for some frames, 0 in the donut's case, and that is not read.
       const goal = f.target ? this.rooted(f.target) : spot ? (out: THREE.Vector3) => out.copy(spot) : undefined;
-      this.queueTimeline(fx.release, f.actor, this.follow(f.actor), goal, f.target ?? f.actor);
+      this.queueTimeline(fx.release, f.actor, this.follow(f.actor), goal, f.target ?? f.actor, f.target ? this.follow(f.target) : undefined);
       for (const t of f.targets) this.queueTimeline(fx.hit, t, this.follow(t), this.follow(f.actor), f.actor);
     }
     while (client?.played.length) {
@@ -242,7 +243,7 @@ export class SceneEffects {
   }
 
   private queueTimeline(key: string | undefined, owner: number, position: (out: THREE.Vector3) => THREE.Vector3 | null,
-    target?: (out: THREE.Vector3) => THREE.Vector3 | null, targetId?: number): void {
+    target?: (out: THREE.Vector3) => THREE.Vector3 | null, targetId?: number, targetNow?: (out: THREE.Vector3) => THREE.Vector3 | null): void {
     if (this.heard) for (const e of this.vfx.timelineSounds(key, this.skeleton(owner))) this.ringing.push({ at: this.clock + e.time / 30, path: e.path, from: position(new THREE.Vector3()) ?? new THREE.Vector3() });
     for (const e of this.vfx.timeline(key, this.skeleton(owner))) {
       if (!e.path.endsWith('.avfx')) continue;
@@ -252,6 +253,7 @@ export class SceneEffects {
         rotation: () => this.actors.get(owner)?.rot ?? 0,
         scale,
         target: target ? (out) => target(out) : undefined,
+        targetNow,
         bodyHeight: (onTarget) => this.bodyHeight(onTarget && targetId !== undefined ? targetId : owner),
         bodyScale: (onTarget) => this.modelScale(onTarget && targetId !== undefined ? targetId : owner),
         bindPoint: (point, onTarget, out) => this.bindPoint(onTarget && targetId !== undefined ? targetId : owner, point, out),
