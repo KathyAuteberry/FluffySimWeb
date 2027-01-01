@@ -15,10 +15,11 @@ sealed class Glb
     private readonly Dictionary<string, int> materialIndex = new();
     private readonly HashSet<int> childNodes = new();
 
-    private void Append(ReadOnlySpan<byte> data) { bin.Add(data.ToArray()); binLength += data.Length; }
+    private void Append(byte[] data) { bin.Add(data); binLength += data.Length; }
     private void Pad() { if (binLength % 4 != 0) Append(new byte[4 - binLength % 4]); }
 
-    private int View(ReadOnlySpan<byte> data, int? target = null)
+    // Keeps the array itself, not a copy.
+    private int View(byte[] data, int? target = null)
     {
         Pad();
         var offset = binLength;

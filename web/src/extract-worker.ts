@@ -13,6 +13,11 @@ const post = (m: ExtractMessage) => (self as unknown as DedicatedWorkerGlobalSco
 
 const origin = new URL(import.meta.env.BASE_URL, self.location.origin).href;
 const request = new Promise<ExtractRequest>((resolve) => self.addEventListener('message', (e) => resolve((e as MessageEvent<ExtractRequest>).data), { once: true }));
+const NO_MEMORY = /out ?of ?memory|NotEnoughMemory/i;
+// A picture that can't be made is only a line of the extractor's on the console. The runtime takes console.error when it starts.
+let short = false;
+const shout = console.error.bind(console);
+console.error = (...what: unknown[]) => { short ||= NO_MEMORY.test(what.join(' ')); shout(...what); };
 // The runtime has to start at the worker's top level: created from inside a message handler, it
 // never finishes starting.
 const runtime = (async () => {
@@ -22,11 +27,19 @@ const runtime = (async () => {
 })();
 
 const failed: string[] = [];
-run().then((error) => post({ kind: 'done', error, failed }), (err: unknown) => post({
-  kind: 'done', error: String((err as Error)?.stack ?? err), full: (err as Error)?.name === 'QuotaExceededError', failed,
+run().then(({ error = '', rest }) => post({ kind: 'done', error, failed, rest }), (err: unknown) => post({
+  kind: 'done', error: said(err), full: (err as Error)?.name === 'QuotaExceededError', failed,
 }));
 
-async function run(): Promise<string> {
+function said(err: unknown): string {
+  const e = err as { stack?: string; message?: string; name?: string; errno?: number } | null;
+  return e?.stack || e?.message || (e?.errno !== undefined ? `${e.name ?? 'file error'} ${e.errno}` : String(err));
+}
+
+// WebAssembly memory only ever grows, and ends at 2 GB. One big arena takes 800 MB, so a worker past this hands the rest to a fresh one.
+const ENOUGH = 7e8;
+
+async function run(): Promise<{ error?: string; rest?: number }> {
   const job = await request;
   post({ kind: 'log', line: 'Starting the extractor…' });
   const rt = await runtime;
@@ -37,7 +50,7 @@ async function run(): Promise<string> {
   await rt.runMain();
   const { ExtractWeb } = await rt.getAssemblyExports('FluffySim.Web.Extract');
   const error: string = ExtractWeb.Open('/game/sqpack', JSON.stringify(job.recipe));
-  if (error) return `${UNREADABLE}${error}`;
+  if (error) return { error: `${UNREADABLE}${error}` };
 
   const cache = await caches.open(ASSET_CACHE);
   const lists: Record<string, Record<string, unknown>> = {}, touched = new Set<string>();
@@ -56,10 +69,20 @@ async function run(): Promise<string> {
 
   // For the times in plan.ts.
   const took: Record<string, [items: number, mb: number, seconds: number]> = {};
+  const tell = (): void => post({ kind: 'log', line: `Took ${JSON.stringify(took, (_, v) => typeof v === 'number' ? Number(v.toFixed(2)) : v)}, ${Math.round(rt.Module.HEAPU8.length / 1e6)} MB of memory` });
   for (const [n, { id, replaces }] of job.items.entries()) {
     const began = performance.now();
     const out = `/out${n}`;
-    const { lines, error: broken } = JSON.parse(ExtractWeb.Make(id, out)) as { lines?: Record<string, Record<string, unknown>>; error?: string };
+    short = false;
+    let result: { lines?: Record<string, Record<string, unknown>>; error?: string };
+    try { result = JSON.parse(ExtractWeb.Make(id, out)); } catch (e) { result = { error: said(e) }; short = true; }
+    const { lines, error: broken } = result;
+    short ||= NO_MEMORY.test(broken ?? '');
+    // Made without all its pictures, or not at all: once more with empty memory.
+    if (short) {
+      if (n) { await commit(); return { rest: n }; }
+      throw new Error(`no memory for ${id}: ${broken ?? 'pictures missing'}`);
+    }
     const files = take(FS, out);
     if (broken) console.warn(id, broken);
     const empty = !!broken || (!files.length && !Object.keys(lines ?? {}).length);
@@ -84,10 +107,11 @@ async function run(): Promise<string> {
     const t = took[kind(id)] ??= [0, 0, 0];
     t[0]++; t[1] += files.reduce((sum, f) => sum + f.bytes.length, 0) / 1e6; t[2] += (performance.now() - began) / 1000;
     if (made.length >= 100 || performance.now() - last > 1000) await commit();
+    if (rt.Module.HEAPU8.length > ENOUGH && n + 1 < job.items.length) { await commit(); tell(); return { rest: n + 1 }; }
   }
   await commit();
-  post({ kind: 'log', line: `Took ${JSON.stringify(took, (_, v) => typeof v === 'number' ? Number(v.toFixed(2)) : v)}` });
-  return '';
+  tell();
+  return {};
 }
 
 // While no tab has a fight running, so that none finds its files changed under it.

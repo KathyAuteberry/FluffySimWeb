@@ -30,6 +30,7 @@ static class Items
     {
         uses.Clear();
         lines.Clear();
+        Materials.Forget();
         opts = opts.With("");
         opts.Actions = recipe.Actions;
         var (kind, name) = item.Split('/') is [var k, var n] ? (k, n) : (item, "");

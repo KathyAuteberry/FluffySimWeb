@@ -64,7 +64,7 @@ export class Library {
       };
       const numbers = new Map(names.map(([id], i) => [id, items[i]])), whole = seconds(this.needs, items), lost: string[] = [];
       let left = whole, waiting = false, began = 0;
-      const end = await new Promise<Extract<ExtractMessage, { kind: 'done' }> | null>((resolve) => {
+      const run = (job: ExtractRequest) => new Promise<Extract<ExtractMessage, { kind: 'done' }> | null>((resolve) => {
         const worker = new Worker(new URL('./extract-worker.ts', import.meta.url), { type: 'module' });
         const finish = (m: Extract<ExtractMessage, { kind: 'done' }> | null): void => { worker.terminate(); resolve(m); };
         this.running = { cancel: () => finish(null) };
@@ -81,6 +81,14 @@ export class Library {
         };
         worker.postMessage(job);
       });
+      let end = await run(job), at = 0;
+      const failed = [...end?.failed ?? []];
+      while (end?.rest !== undefined && !end.error) {
+        at += end.rest;
+        end = await run({ ...job, items: job.items.slice(at) });
+        failed.push(...end?.failed ?? []);
+      }
+      if (end) end = { ...end, failed };
       this.running = null;
       if (began && whole - left > 20) await setMeta('pace', this.pace = Math.min(10, Math.max(0.1, (performance.now() - began) / 1000 / (whole - left))));
       const outcome = await this.outcome(end, lost, names.length);

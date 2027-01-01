@@ -48,6 +48,9 @@ static class Materials
 
     private static readonly Dictionary<string, Baked> cache = new();
 
+    // Between items: what only the last one used must not add up over a whole extraction in a browser.
+    public static void Forget() { cache.Clear(); textures.Clear(); decoded.Clear(); decodedBytes = 0; }
+
     public static Baked Bake(GameData game, string materialPath, int maxTexture)
     {
         if (cache.TryGetValue(materialPath, out var hit)) return hit;
@@ -269,6 +272,10 @@ static class Materials
     }
 
     private static readonly Dictionary<string, (byte[] Bgra, int W, int H)?> textures = new();
+    // Decoded pictures are 4 MB each and an arena has hundreds, more than a browser's 2 GB: only the last ones stay.
+    private const long DecodedLimit = 64_000_000;
+    private static readonly Queue<string> decoded = new();
+    private static long decodedBytes;
 
     private static (byte[] Bgra, int W, int H)? Texture(GameData game, string path, int max)
     {
@@ -281,6 +288,12 @@ static class Materials
                 path.StartsWith("chara/") && file.Header.Width * file.Header.Height <= 2 * max * max ? Math.Max(file.Header.Width, file.Header.Height) : max);
         }
         catch (Exception e) { Console.Error.WriteLine($"  texture {path}: {e.Message}"); t = null; }
+        if (t is { } made)
+        {
+            decoded.Enqueue(path);
+            decodedBytes += made.Bgra.Length;
+            while (decodedBytes > DecodedLimit && decoded.Count > 1 && textures.Remove(decoded.Dequeue(), out var old)) decodedBytes -= old!.Value.Bgra.Length;
+        }
         return textures[path] = t;
     }
 

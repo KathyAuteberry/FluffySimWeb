@@ -14,7 +14,8 @@ export type ExtractMessage =
   | { kind: 'log'; line: string }
   | { kind: 'waiting'; on: boolean }
   | { kind: 'kept'; items: Kept[] }
-  | { kind: 'done'; error: string; full?: boolean; failed: string[] };
+  // `rest`: the first item left for a fresh worker, this one's memory being used up.
+  | { kind: 'done'; error: string; full?: boolean; failed: string[]; rest?: number };
 
 // Begins the error when the archives couldn't even be opened.
 export const UNREADABLE = 'unreadable: ';
