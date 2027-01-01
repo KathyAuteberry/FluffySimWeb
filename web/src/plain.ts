@@ -5,8 +5,10 @@ import { t } from './i18n.ts';
 // hole says nothing and goes.
 const HOLE = /  |^[.,]| [.,](?:\s|$)| 's /;
 
-export const clean = (text: string): string =>
-  text.replace(/<[^<>]*>/g, '').replace(/[\u00ad\ue000-\uf8ff\ufffd]/g, '').replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, '').trim();
+export const clean = (text: string): string => spoken(text.replace(/<[^<>]*>/g, ''));
+
+// Of texts whose tags the extractor left out: Omega says "<blip>".
+export const spoken = (text: string): string => text.replace(/[\u00ad\ue000-\uf8ff\ufffd]/g, '').replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, '').trim();
 
 export function plain(text: string): string {
   return clean(text).split('\n').map((line) => line.trim().split(/(?<=[.!?]) (?=\S)/).filter((s) => !HOLE.test(s)).join(' ')).filter(Boolean).join('\n');

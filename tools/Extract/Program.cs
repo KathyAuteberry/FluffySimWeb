@@ -46,6 +46,7 @@ switch (opts.Command)
 {
     case "sheets": Sheets.Run(game, opts.Out); break;
     case "names": Names.Run(game, opts, "ja"); break;
+    case "lines": foreach (var l in new[] { "en", "ja" }) Lines.Run(game, opts.Out, FromDump.RecipeOf(game, opts.Positional[0]), l); break;
     case "icons": Icons.Run(game, opts); break;
     case "arena": Arena.Run(game, opts); break;
     case "mapstates": Arena.Run(game, opts, statesOnly: true); break;

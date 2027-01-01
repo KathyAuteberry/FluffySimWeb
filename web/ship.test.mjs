@@ -25,7 +25,7 @@ const wasm = (...parts) => Buffer.concat([Buffer.from('\0asm\x01\0\0\0', 'latin1
 test('the clean build passes', () => { assert.ok(check(dist, join(root, 'public')).files > 100); check(copy, nowhere); });
 
 test('folders and names outside the list', () => {
-  for (const file of ['assets/sheets/Action.csv', 'assets/territory/1238/arena.glb', 'data/sheets/Status.csv', 'data/devgame.json', 'game-dev/ffxiv/0a0000.win32.dat0',
+  for (const file of ['assets/sheets/Action.csv', 'assets/lines/en.json', 'assets/territory/1238/arena.glb', 'data/sheets/Status.csv', 'data/devgame.json', 'game-dev/ffxiv/0a0000.win32.dat0',
     'progress/shots/1.png', 'progress/notes.txt', 'newfolder/a.js', '_framework/FluffySim.Web.Sim.pdb', '_framework/dotnet.js.map', '_framework/x.wasm.gz']) refuses(file, 'x', /not on the list/);
   refuses('app/linked.js', (path) => symlinkSync(join(copy, 'index.html'), path), /a link/);
 });
@@ -72,6 +72,11 @@ test('pieces of an extraction on this computer, wherever they are', () => {
   writeFileSync(join(game, 'data/sheets/Status.csv'), `#,Description\n1,${line}\n`);
   refuses('_framework/Inside.wasm', wasm(secret.subarray(1000, 3000).toString('latin1')), /holds part of assets\/vfx\/a\.bin/, game);
   refuses('_framework/Inside.wasm', wasm(Buffer.from(line, 'utf16le').toString('latin1')), /holds part of data\/sheets\/Status\.csv/, game);
+  const said = '作り話のせりふで、他と見分けがつくほどには長い';
+  mkdirSync(join(game, 'assets/lines'), { recursive: true });
+  writeFileSync(join(game, 'assets/lines/ja.json'), JSON.stringify({ talk: { 1: said } })); writeFileSync(join(game, 'assets/lines/en.json'), JSON.stringify({ talk: { 1: 'Made up, and nobody in the game says it!' } }));
+  refuses('app/text.js', `const a = "${said}"`, /holds part of assets\/lines\/ja\.json/, game);
+  refuses('app/text.js', 'const a = "Made up, and nobody in the game says it!"', /holds part of assets\/lines\/en\.json/, game);
   // A path in the lists is only a name; the same file's contents beside it are not.
   const path = 'bg/ex2/05_zon_z3/common/vfx/eff/b1325deko1_u.avfx', inside = `{"path":"${path}","position":[100.25,0,99.5],"rotation":[0,0.7071,0,1]}`;
   writeFileSync(join(game, 'assets/vfx/effects.json'), `[${Array(23).fill(inside).join()}]`);

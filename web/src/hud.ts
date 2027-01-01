@@ -5,7 +5,7 @@ import { esc } from './escape';
 import { statusIconUrl, statusInfo } from './gamedata';
 import { timeLeft } from './plain';
 import { onLanguage, t } from './i18n';
-import { actionName, statusName } from './names';
+import { actionName, lineText, speakerName, statusName } from './names';
 import { eventText } from './simtext';
 
 // DOM HUD: party list, the player's own statuses, event log. Boss casts show in the enemy list,
@@ -71,8 +71,13 @@ export class Hud {
   }
 
   update(snap: Snapshot, client?: PacketClient): void {
-    const talk = client?.talk?.text ?? '';
-    if (this.talkEl.textContent !== talk) { this.talkEl.textContent = talk; this.talkEl.style.display = talk ? '' : 'none'; }
+    const said = client?.talk, line = said ? lineText(said.kind, said.row) : '';
+    const parts = line ? [speakerName(said!.speaker), line] : [];
+    if (this.talkEl.dataset.said !== parts.join('\n')) {
+      this.talkEl.dataset.said = parts.join('\n');
+      this.talkEl.replaceChildren(...parts.map((text, n) => Object.assign(document.createElement(n ? 'p' : 'b'), { textContent: text })));
+      this.talkEl.style.display = line ? '' : 'none';
+    }
     const actors = snap.actors ?? [];
     this.clock.textContent = snap.t !== undefined ? `${t(snap.status ?? '')} · t=${snap.t.toFixed(1)}s${snap.paused ? ` · ${t('paused')}` : ''}` : '';
     this.renderParty(actors);

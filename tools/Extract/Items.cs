@@ -35,8 +35,8 @@ static class Items
         var (kind, name) = item.Split('/') is [var k, var n] ? (k, n) : (item, "");
         switch (kind)
         {
-            case "sheets": Sheets.Run(game, opts.Out); break;
-            case "names": Names.Run(game, opts, name); break;
+            case "sheets": Sheets.Run(game, opts.Out); Lines.Run(game, opts.Out, recipe, "en"); break;
+            case "names": Names.Run(game, opts, name); Lines.Run(game, opts.Out, recipe, name); break;
             case "icons": Icons.Run(game, opts); break;
             case "tables":
                 Vfx.WriteIndex(game, opts, recipe.Absent);
@@ -92,6 +92,10 @@ sealed class Recipe
     public SortedDictionary<uint, Npc> Bnpcs { get; set; } = [];
     public SortedDictionary<uint, List<float[]>> Arenas { get; set; } = [];
     public List<Human.Preset> Party { get; set; } = [];
+    // Rows of what is said in the fights, and of the names of who says it.
+    public SortedSet<uint> Talks { get; set; } = [];
+    public SortedSet<uint> Yells { get; set; } = [];
+    public SortedSet<uint> Speakers { get; set; } = [];
     public SortedSet<string> Absent { get; set; } = [];
 }
 
@@ -201,6 +205,13 @@ static class FromDump
         => Directory.GetFiles(sqpack, "*.ver", SearchOption.AllDirectories).Append(Path.Combine(sqpack, "..", "ffxivgame.ver")).Where(File.Exists)
             .Select(f => File.ReadAllText(f).Trim()).Max(StringComparer.Ordinal) ?? "";
 
+    public static Recipe RecipeOf(GameData game, string dir)
+    {
+        var recipe = new Recipe();
+        Read(game, dir, recipe);
+        return recipe;
+    }
+
     private static List<Scenario> Read(GameData game, string dir, Recipe recipe)
     {
         using var index = JsonDocument.Parse(File.ReadAllText(Path.Combine(dir, "index.json")));
@@ -235,6 +246,9 @@ static class FromDump
             actions.UnionWith(Ids(assets, "action"));
             timelines.UnionWith(played);
             eobjs.UnionWith(Ids(assets, "eobj"));
+            recipe.Talks.UnionWith(Ids(assets, "battleTalk"));
+            recipe.Yells.UnionWith(Ids(assets, "npcYell"));
+            recipe.Speakers.UnionWith(Ids(assets, "bnpcName"));
             var origin = doc.RootElement.GetProperty("runs").EnumerateArray().Select(r => r.GetProperty("origin")).FirstOrDefault(o => o.GetArrayLength() == 3);
             if (origin.ValueKind == JsonValueKind.Undefined) Console.WriteLine($"{entry.GetProperty("id")}: no run started, so no arena");
             else foreach (var t in Ids(assets, "territory"))

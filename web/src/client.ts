@@ -1,4 +1,4 @@
-import { t } from './i18n';
+import { lineText, yellStays } from './names';
 import type { Actor, Packet } from './types';
 import { ROLES } from './roles';
 
@@ -8,7 +8,8 @@ export interface NativeTether { id: number; target: number; }
 // An effect on an actor, by its Lockon row or its file. It plays to its own end; one that has none goes
 // `after`, unless the sim attached it itself: that one stays until the sim takes off `vfx`.
 export interface Lockon { actor: number; id?: number; path?: string; vfx?: number; after: number; until: number; }
-export interface Talk { text: string; until: number; }
+// kind: the list of the game's lines (names.ts) its row is in. speaker: a BNpcName row.
+export interface Talk { kind: 'talk' | 'yell'; row: number; speaker: number; until: number; }
 export interface Fired { actor: number; action: number; x: number; y: number; z: number; rot: number; target: number | null; targets: number[] }
 export interface GroundVfx { id: number; x: number; y: number; z: number; key: number; }
 
@@ -93,6 +94,11 @@ export class PacketClient {
 
   clock = 0;
 
+  // A line the visitor's files don't have leaves no trace.
+  private say(kind: Talk['kind'], row: number, speaker: number, until: number): void {
+    if (lineText(kind, row)) this.talk = { kind, row, speaker, until };
+  }
+
   reset(): void { this.partFlags.clear(); this.tethers.clear(); this.slides.clear(); this.lockons.clear(); this.signs.clear(); this.mapEffects.clear(); this.mapPlays.length = this.beats.length = 0; this.turning.clear(); this.clips.clear(); this.modelStates.clear(); this.warping.clear(); this.fired.length = 0; this.played.length = this.leaving.length = 0; this.ground.length = 0; this.mapVersion++; this.talk = null; this.weather = { id: 0, since: 0 }; this.turns.clear(); }
 
   // FluffySim's PacketActor: 1-8 are party seats in PartyRole order, 9 the receiving player,
@@ -155,8 +161,8 @@ export class PacketClient {
           this.turnArena(clock);
           break;
         case 'weather': if (this.weather.id !== p.WeatherId) this.weather = { id: p.WeatherId as number, since: clock }; break;
-        case 'battleTalk': this.talk = { text: t('Battle talk #{n}', { n: p.TextId as number }), until: clock + (p.DurationMs as number) / 1000 }; break;
-        case 'npcYell': this.talk = { text: t('Yell #{n}', { n: p.YellId as number }), until: clock + 4 }; break;
+        case 'battleTalk': this.say('talk', p.TextId as number, p.SpeakerNameId as number, clock + (p.DurationMs as number) / 1000); break;
+        case 'npcYell': this.say('yell', p.YellId as number, p.NameId as number, clock + yellStays(p.YellId as number)); break;
       }
     }
     for (const p of packets) if (p.k === 'setPos' || p.k === 'npc') this.turns.placed.add(p.Actor as number);

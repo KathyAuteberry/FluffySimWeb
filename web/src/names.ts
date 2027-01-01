@@ -1,6 +1,7 @@
 // The game's own names in the page's language. They come from the visitor's game (tools/Extract Names.cs), are
 // never part of the page, and until they are there the English ones stand.
 import { language, retell } from './i18n.ts';
+import { spoken } from './plain.ts';
 import { JA_NAMES, JA_ROWS } from './ja-sim.ts';
 
 export interface GameNames {
@@ -14,18 +15,34 @@ let names = EMPTY, wanted = '';
 const heard = new Map<string, string>();
 
 export function useNames(given: GameNames | null): void { names = given ?? EMPTY; heard.clear(); }
+// What is said in the fights, in the page's language (tools/Extract Lines.cs).
+export interface GameLines { talk: Record<string, string>; yell: Record<string, string>; stays: Record<string, number>; name: Record<string, string> }
+const SILENT: GameLines = { talk: {}, yell: {}, stays: {}, name: {} };
+let lines = SILENT;
+export function useLines(given: GameLines | null): void { lines = given ?? SILENT; }
+// Empty where the game has no text at the row, or the files were made before this.
+export const lineText = (kind: 'talk' | 'yell', row: number): string => spoken(lines[kind][row] ?? '');
+// UNVERIFIED: 4 s for the yells whose row gives no time.
+export const yellStays = (row: number): number => lines.stays[row] || 4;
+export const speakerName = (row: number): string => { const name = spoken(lines.name[row] ?? ''); return name.charAt(0).toUpperCase() + name.slice(1); };
+
 export const haveNames = (): boolean => names !== EMPTY;
+
+async function file<T>(name: string): Promise<T | null> {
+  try {
+    const r = await fetch(`${import.meta.env?.BASE_URL ?? '/'}assets/${name}.json`);
+    if (r.ok && (r.headers.get('content-type') ?? '').includes('json')) return await r.json() as T;
+  } catch { /* not extracted yet */ }
+  return null;
+}
 
 // Asked again when the language changes and when an extraction has added files.
 export async function loadNames(): Promise<void> {
   const asked = wanted = language();
-  if (asked === 'en') { useNames(null); return; }
-  let got: GameNames | null = null;
-  try {
-    const r = await fetch(`${import.meta.env.BASE_URL}assets/names/${asked}.json`);
-    if (r.ok && (r.headers.get('content-type') ?? '').includes('json')) got = await r.json();
-  } catch { /* not extracted yet */ }
+  const [got, said] = await Promise.all([asked === 'en' ? null : file<GameNames>(`names/${asked}`), file<GameLines>(`lines/${asked}`)]);
   if (wanted !== asked) return;
+  useLines(said);
+  if (asked === 'en') { useNames(null); return; }
   useNames(got);
   retell();
 }

@@ -232,7 +232,7 @@ function fingerprints(publicDir) {
       if (!stat.isFile() || e.name === "extract-build.txt") continue;
       const b = readFileSync(join(dir, e.name)), from = at + e.name;
       for (const part of [0.1, 0.3, 0.5, 0.7, 0.9]) { const i = Math.floor(b.length * part); add(b.subarray(i, i + SIZE), from); }
-      const texts = e.name.endsWith(".csv") ? /[^,"\n]{40}/g : at === "assets/names/" ? /[^"\\\x00-\x7f]{14}/g : null;
+      const texts = e.name.endsWith(".csv") ? /[^,"\n]{40}/g : at === "assets/lines/" ? /[^"\\\n]{34}|[^"\\\x00-\x7f]{14}/g : at === "assets/names/" ? /[^"\\\x00-\x7f]{14}/g : null;
       if (texts) for (const [text] of b.toString("utf8").matchAll(texts)) { add(Buffer.from(text, "utf8"), from); add(Buffer.from(text, "utf16le"), from); }
     }
   };

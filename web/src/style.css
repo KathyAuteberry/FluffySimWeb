@@ -76,7 +76,10 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0d1020; col
 .legal span { color: #99a3c0; }
 .legal a { color: #8fa6ff; text-decoration: none; }
 .legal a[href]:hover { color: #ffb86b; }
-#talk { position: absolute; top: 18%; left: 50%; transform: translateX(-50%); background: #0a0d1ccc; border: 1px solid #b89a5a; border-radius: 6px; padding: 8px 18px; font-size: 15px; }
+#talk { position: absolute; top: 18%; left: 50%; transform: translateX(-50%); width: max-content; max-width: min(520px, 80vw); background: #0a0d1ccc; border: 1px solid #b89a5a; border-radius: 6px; padding: 8px 18px 10px; }
+#talk b { display: block; color: #e8d5a0; font-size: 13px; }
+#talk b:empty { display: none; }
+#talk p { margin: 2px 0 0; font-size: 15px; white-space: pre-line; }
 
 #perf {
   position: fixed; bottom: 8px; right: 8px; z-index: 20; pointer-events: none;

@@ -12,7 +12,7 @@ using S = Lumina.Excel.Sheets;
 static class Names
 {
     // The server sends some names with the fight; the files hold only a placeholder for them.
-    private const string Sent = "_rsv_";
+    public const string Sent = "_rsv_";
     private static readonly JsonSerializerOptions Plain = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
     public static void Run(GameData game, Options opts, string language)

@@ -81,7 +81,6 @@ export const JA: Record<string, string> = {
   // ---- During a fight
   'Running': '進行中', 'RunningWithMistake': '進行中（ミスあり）', 'Succeeded': 'クリア', 'CompletedWithMistake': '完了（ミスあり）', 'CompletedFailed': '失敗', 'Failed': '失敗', 'Frozen': '停止', 'InZone': '待機中', 'Offline': '待機中',
   'paused': '一時停止中', 'Paused': '一時停止中', 'Cleared!': 'クリア！', 'Mistake': 'ミス', '{n} stack': 'スタック{n}', '{n} stacks': 'スタック{n}', '{s} s left': '残り{s}秒', '{m} min {s} s left': '残り{m}分{s}秒', '{m} min left': '残り{m}分',
-  'Battle talk #{n}': 'セリフ #{n}', 'Yell #{n}': 'セリフ #{n}',
 
   // ---- Learn Mode
   'On time': '成功', 'Late': '遅い', 'Wrong place': '位置ミス', 'Wrong facing': '向きミス', 'Not pressed': '未使用',
