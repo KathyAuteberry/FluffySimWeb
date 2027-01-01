@@ -2056,7 +2056,10 @@ export class VfxSystem {
     for (const d of drawn) if (!nth.has(d.effect)) nth.set(d.effect, nth.size);
     const rank = new Map([...nearest].sort((a, b) => b[1] - a[1]).map(([e], i) => [e, i]));
     drawn.forEach((d, i) => { d.made = d.particle.listed * 65536 + i; });
-    drawn.sort((a, b) => rank.get(whole(a.effect))! - rank.get(whole(b.effect))! || a.particle.def.priority - b.particle.def.priority || (a.effect.stack?.turn ?? 0) - (b.effect.stack?.turn ?? 0) || nth.get(a.effect)! - nth.get(b.effect)! || inOrder(a, b, a.effect.def.drawOrder));
+    // A decal is part of the ground it lies on, whatever its priority: the glow round Omega's arena shows only through
+    // the gaps of a darker, less important plane over it.
+    const under = (d: Drawn) => (d.above ? 1 : 0);
+    drawn.sort((a, b) => rank.get(whole(a.effect))! - rank.get(whole(b.effect))! || under(a) - under(b) || a.particle.def.priority - b.particle.def.priority || (a.effect.stack?.turn ?? 0) - (b.effect.stack?.turn ?? 0) || nth.get(a.effect)! - nth.get(b.effect)! || inOrder(a, b, a.effect.def.drawOrder));
     const groups: { first: number; members: Drawn[] }[] = [], open = new Map<ParticleDef, number>();
     drawn.forEach((d, i) => {
       const pt = d.particle;
