@@ -361,6 +361,12 @@ combine flags `TCCT`/`TCAT`, `Data`) reads `web/public/assets/vfx/**/<name>.json
 - Creation counts (`CrTm` 1, `CrCn`): an emitter left at the default interval of 30 creates the whole number at once, on a
   model one for each next point (529 items ask for exactly as many as the model has points). With an interval of its own,
   one lot at a time (UNVERIFIED).
+- An emitter has at most `ClCn` particles and child emitters alive at once, all its items together; at that it makes no more until
+  one ends (0 or less: no limit). Read from the game's program: what makes one leaves when the emitter's count of living ones has
+  reached it, and the count falls as one is taken out. 30 in most emitters. Without it the smoke of FRU's House of Light had some
+  115 puffs to a cone where 7 and 8 are allowed, and filled the sky pink.
+- An emitter that is over goes on placing what it made, until its owner leaves: P4 Eyes' orbs grow long after their emitters' 60 frames.
+- A body's own effect ends by its first trigger (KILL over some frames), not at once.
 - `Math.random` is a fixed sequence in the bench, so one particle more moves every ribbon after it: Crystallize Time at
   12.3 s scores 59 to 85 by that alone. Repeat a comparison with shifted rolls before blaming a change.
 - An emitter's scale may fall to 0 (288 emitters in 196 files). three.js cannot take such a matrix apart and answers with

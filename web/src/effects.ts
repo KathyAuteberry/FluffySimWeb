@@ -149,7 +149,7 @@ export class SceneEffects {
     }
     for (const [key, l] of this.live) {
       if (l.seen === this.frame) continue;
-      if (l.effect) this.vfx.remove(l.effect);
+      if (l.effect) { if (key.startsWith('model:')) this.vfx.leave(l.effect); else this.vfx.remove(l.effect); }
       l.pending = false;
       this.live.delete(key);
     }
@@ -263,6 +263,7 @@ export class SceneEffects {
       const anchor: Anchor = {
         position: (out) => position(out) ?? out,
         rotation: () => this.actors.get(owner)?.rot ?? 0,
+        gone: () => !this.actors.has(owner),
         scale,
         target: target ? (out) => target(out) : undefined,
         targetNow,
@@ -345,8 +346,9 @@ export class SceneEffects {
 
   private actorAnchor(id: number, target?: number) {
     return {
-      position: (out: THREE.Vector3) => { const a = this.actors.get(id); return a ? out.set(a.x, a.y, a.z) : out; },
+      position: (out: THREE.Vector3) => this.follow(id)(out) ?? out,
       rotation: () => this.actors.get(id)?.rot ?? 0,
+      gone: () => !this.actors.has(id),
       target: target === undefined ? undefined : (out: THREE.Vector3) => { const b = this.actors.get(target); return b ? out.set(b.x, b.y, b.z) : null; },
       bodyHeight: (onTarget: boolean) => this.bodyHeight(onTarget && target !== undefined ? target : id),
       bodyScale: (onTarget: boolean) => this.modelScale(onTarget && target !== undefined ? target : id),

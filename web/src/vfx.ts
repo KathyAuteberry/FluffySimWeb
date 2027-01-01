@@ -374,6 +374,7 @@ interface EmitterDef {
   color: ColorCurve | null;
   radius: Curve | null; length: Curve | null; model: number;
   ring: number; // Its divisions, if it sends what it makes round them in turn.
+  most: number; // How many of its particles and child emitters live at once (ClCn). At that, it makes no more.
   particles: EmitterItem[];
   emitters: EmitterItem[];
   effector: number;
@@ -494,6 +495,7 @@ class EffectDef {
       const particles = items('ItPr');
       return {
         kind: num(e, 'EVT'),
+        most: num(e, 'ClCn') > 0 ? num(e, 'ClCn') : Infinity,
         order: eulerOrder(num(e, 'ROT', 2)), shift: num(e, 'CCOT'),
         facing: [4, 8].includes(num(e, 'RBDT')) ? 'axisY' : [5, 6].includes(num(e, 'RBDT')) ? 'camera' : null,
         life: num(get(e, 'Life'), 'Val', -1),
@@ -707,6 +709,8 @@ export interface Anchor {
   // From the owner's or the target's feet to one of its bind points; false when it is not known.
   bindPoint?(point: number, target: boolean, out: THREE.Vector3): boolean;
   bodyScale?(target: boolean): number;
+  // Whether the owner has left: what its ended emitters made then stays where it is.
+  gone?(): boolean;
 }
 
 interface Particle {
@@ -769,6 +773,8 @@ interface EmitterRun {
   spread: Pick<Spread, 'pos' | 'rot' | 'scl'>;
   size: number; // What its binder's owner scales it by; a child has its parent's.
   done: boolean;
+  alive: number; // Its particles and child emitters.
+  carries: number; // Those, and child emitters that are over but carry something themselves.
   created: Map<EmitterItem, number>;
   pending: { at: number; start: (frame: number) => void }[];
   // A child emitter rides its parent, from one of the parent model's emit points.
@@ -912,6 +918,7 @@ export class Effect {
   private readonly particles: Particle[] = [];
   private readonly tracks: Track[];
   private stopped = false;
+  private closing = Infinity; // The frame at which it stops.
   private stoppedAt = 0;
 
   constructor(readonly def: EffectDef, private readonly anchor: Anchor) {
@@ -937,6 +944,14 @@ export class Effect {
   private left(track: Track | undefined): number { return track?.killed ? Math.max(0, 1 - (this.frame - track.killed.at) / Math.max(1, track.killed.frames)) : 1; }
 
   stop(): void { if (!this.stopped) { this.stopped = true; this.stoppedAt = this.frame; } }
+  // A body's own effect ends by its first trigger, as all 41 that have one order there: most end their timelines over
+  // 5 to 20 frames. UNVERIFIED: that the client fires it.
+  leave(): void {
+    const clips = this.def.timelines[this.def.triggers[0]?.timeline]?.clips.filter((c) => c.kind === 'KILL') ?? [];
+    if (!clips.length) { this.stop(); return; }
+    this.fire(0);
+    this.closing = Math.min(this.closing, this.frame + Math.max(...clips.map((c) => c.values[0])) + 1);
+  }
   // A telegraph whose cast is over fades as a whole, arrows included; anything else lets its particles finish.
   private get leaving(): number { return this.stopped && this.def.omen ? Math.max(0, 1 - (this.frame - this.stoppedAt) / OMEN_FADE) : 1; }
   get finished(): boolean { return this.stopped && this.particles.length === 0; }
@@ -961,18 +976,22 @@ export class Effect {
     const ownerMatrix = this.ownerMatrix.compose(origin, this.anchor.orientation ?? new THREE.Quaternion().setFromAxisAngle(UP, this.anchor.rotation()), this.anchor.scale ?? ONE)
       .multiply(this.def.revised);
     ownerMatrix.decompose(v9, this.ownerTurn, this.ownerScale);
+    if (this.frame >= this.closing) this.stop();
     if (!this.stopped) this.startTimelines();
 
     for (const run of this.runs) {
-      if (run.track?.killed) run.done = true;
-      if (run.done) continue;
-      run.age += step;
+      if (run.track?.killed) this.end(run);
+      // Over, it still carries what lives on: P4 Eyes' orbs grow long after their emitters' 60 frames.
+      if (run.done && (!run.carries || this.anchor.gone?.())) continue;
+      if (!run.done) run.age += step;
       // One with a life of 0 still makes its first round.
       const spent = run.life >= 0 && run.age > run.life && run.next > 0;
       if (spent && (this.stopped || !held(run.def))) {
         // What it has promised for later still comes: a release's emitter lives 10 frames and its
         // clock faces appear 18 to 28 frames in.
-        if (this.stopped || !run.pending.length) { run.done = true; continue; }
+        // Its curves stay where they were: a scale that closes with its life would take what lives on along.
+        if (!run.done && (this.stopped || !run.pending.length)) { run.age -= step; this.end(run); }
+        if (run.done && !run.carries) continue;
       }
       const over = spent && !held(run.def);
       const f = loopFrame(run.age, run.def.loop);
@@ -1006,7 +1025,7 @@ export class Effect {
         if (run.binder.carry && this.anchor.target && this.binderPoint(run.binder.goal, true, f, origin, v12)) v7.lerp(v12, run.binder.carry.value(f));
         run.matrix.setPosition(v8.setFromMatrixPosition(run.matrix).sub(origin).add(v7));
       }
-      if (this.stopped) continue;
+      if (this.stopped || run.done) continue;
       // In the file's order: of equal priority, a later particle draws over an earlier one.
       if (run.pending.length) run.pending = run.pending.filter((p) => {
         if (run.age < p.at) return true;
@@ -1031,7 +1050,7 @@ export class Effect {
       if (this.stopped || fx.run.track?.killed || (fx.age > fx.life && !stays)) this.effectorRuns.splice(i, 1);
     }
 
-    for (let i = this.runs.length - 1; i >= 0; i--) if (this.runs[i].done && this.runs[i].parent) { this.crowds.set(this.runs[i].def, this.crowds.get(this.runs[i].def)! - 1); this.runs.splice(i, 1); }
+    for (let i = this.runs.length - 1; i >= 0; i--) { const { done, parent, carries } = this.runs[i]; if (done && parent && !carries) { parent.run.carries--; this.runs.splice(i, 1); } }
 
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const pt = this.particles[i];
@@ -1042,6 +1061,7 @@ export class Effect {
       if ((pt.life >= 0 && pt.age > pt.life) || this.left(pt.emitter.track) === 0 || (this.stopped && (this.def.omen ? this.leaving === 0 : pt.life < 0))) {
         this.discard(pt); this.particles.splice(i, 1);
         this.crowds.set(pt.def, this.crowds.get(pt.def)! - 1);
+        pt.emitter.alive--; pt.emitter.carries--;
         continue;
       }
       this.draw(pt, camera, origin);
@@ -1078,7 +1098,7 @@ export class Effect {
         const binderIndex = item.binder >= 0 ? item.binder : tl.binder;
         const window = item.end > item.start ? item.end - item.start : -1;
         const life = def.life >= 0 ? (window >= 0 ? Math.min(def.life, window) : def.life) : window;
-        const run: EmitterRun = { def, age: 0, life, track: s, next: 0, matrix: new THREE.Matrix4(), rotation: new THREE.Quaternion(), binder: this.def.binders[binderIndex] ?? null, lens: !!this.def.binders[binderIndex]?.lens, size: 1, done: false, created: new Map(), pending: [], spread: { pos: def.pos.spread(), rot: def.rot.spread(), scl: def.scl.spread() } };
+        const run: EmitterRun = { def, age: 0, life, track: s, next: 0, matrix: new THREE.Matrix4(), rotation: new THREE.Quaternion(), binder: this.def.binders[binderIndex] ?? null, lens: !!this.def.binders[binderIndex]?.lens, size: 1, done: false, alive: 0, carries: 0, created: new Map(), pending: [], spread: { pos: def.pos.spread(), rot: def.rot.spread(), scl: def.scl.spread() } };
         this.runs.push(run);
         this.sound(def);
         this.startEffector(run, window);
@@ -1177,7 +1197,7 @@ export class Effect {
       const def = this.def.particles[item.target];
       if (!def || (debug.only && !debug.only.has(item.target)) || UNDRAWN.includes(def.kind)) continue;
       const points = run.def.kind === 5 && run.def.model >= 0 ? this.def.emitPoints[run.def.model]?.length / 6 || 0 : 0;
-      const send = (at: number, nth: number, point?: number) => run.pending.push({ at: run.age + at, start: (f) => { if ((this.crowds.get(def) ?? 0) < MAX_PARTICLES) this.spawn(def, run, f, point, item, nth); } });
+      const send = (at: number, nth: number, point?: number) => run.pending.push({ at: run.age + at, start: (f) => { if (run.alive < run.def.most && (this.crowds.get(def) ?? 0) < MAX_PARTICLES) this.spawn(def, run, f, point, item, nth); } });
       for (let total = allowed(item), n = total; n > 0; n--) {
         // Each one delay after the one before: five flashes of 8 frames come 8 frames apart, and the black balls
         // of Kefka's charges run across the arena.
@@ -1200,10 +1220,11 @@ export class Effect {
       for (let n = 0, total = allowed(item); n < total; n++) {
         const nth = run.created.get(item)! - total + n;
         const start = (f: number): void => {
-          if ((this.crowds.get(def) ?? 0) >= MAX_RUNS) return;
+          if (run.alive >= run.def.most || (this.crowds.get(def) ?? 0) >= MAX_RUNS) return;
+          run.alive++; run.carries++;
           this.crowds.set(def, (this.crowds.get(def) ?? 0) + 1);
           const at = points ? new THREE.Vector3().fromArray(this.def.emitPoints[run.def.model], (nth % points) * 6) : born(run, item, f, new THREE.Vector3());
-          const child: EmitterRun = { def, age: 0, life: def.life, track: run.track, next: 0, matrix: new THREE.Matrix4(), rotation: new THREE.Quaternion(), binder: null, lens: run.lens, size: run.size, done: false, created: new Map(), pending: [], spread: { pos: def.pos.spread(), rot: def.rot.spread(), scl: def.scl.spread() }, parent: { run, at, scaled: item.scaled, injected: injected(item, nth, run.def.order) } };
+          const child: EmitterRun = { def, age: 0, life: def.life, track: run.track, next: 0, matrix: new THREE.Matrix4(), rotation: new THREE.Quaternion(), binder: null, lens: run.lens, size: run.size, done: false, alive: 0, carries: 0, created: new Map(), pending: [], spread: { pos: def.pos.spread(), rot: def.rot.spread(), scl: def.scl.spread() }, parent: { run, at, scaled: item.scaled, injected: injected(item, nth, run.def.order) } };
           this.runs.push(child);
           this.sound(def);
           this.startEffector(child, -1);
@@ -1213,11 +1234,17 @@ export class Effect {
     }
   }
 
+  private end(run: EmitterRun): void {
+    if (run.done) return;
+    run.done = true;
+    if (run.parent) { this.crowds.set(run.def, this.crowds.get(run.def)! - 1); run.parent.run.alive--; }
+  }
+
   // One of each particle, for the warmer to load and compile.
   sample(): { group: THREE.Group; dispose(): void } {
     const def = this.def.emitters[0];
     if (def) {
-      const run: EmitterRun = { def, age: 0, life: 0, next: 0, matrix: new THREE.Matrix4(), rotation: new THREE.Quaternion(), binder: null, lens: false, size: 1, done: false, created: new Map(), pending: [], spread: { pos: def.pos.spread(), rot: def.rot.spread(), scl: def.scl.spread() } };
+      const run: EmitterRun = { def, age: 0, life: 0, next: 0, matrix: new THREE.Matrix4(), rotation: new THREE.Quaternion(), binder: null, lens: false, size: 1, done: false, alive: 0, carries: 0, created: new Map(), pending: [], spread: { pos: def.pos.spread(), rot: def.rot.spread(), scl: def.scl.spread() } };
       const item: EmitterItem = { enabled: true, target: 0, probability: 100, limit: 1, delay: 0, scaled: true, turned: true, placed: true, grounded: false, life: -1, lifeRandom: 0, inject: null, tone: false };
       for (const particle of this.def.particles) this.spawn(particle, run, 0, undefined, item);
     }
@@ -1268,6 +1295,7 @@ export class Effect {
       group.add(spriteMesh);
     }
     this.crowds.set(def, (this.crowds.get(def) ?? 0) + 1);
+    run.alive++; run.carries++;
     this.particles.push({ def, flips, flip: def.flips?.random ? Math.floor(Math.random() * def.flips.list.length) : 0, age: 0, life, pace: stretched ? def.life / given : 1, loose: !holds(def, life), origin, onPoint: point !== undefined, listed: this.def.emitters.indexOf(run.def) * 256 + run.def.particles.indexOf(item), emitter: run, object, material, masks, sprites: def.simple ? [] : undefined, spriteMesh, nextSprite: 0, released: 0, scaled: item.scaled, turned: item.turned, injected: injected(item, nth, run.def.order), placed: item.placed, grounded: item.grounded && !run.lens && !def.billboard && !def.axisY, tone: item.tone, soft, distort, palette, joined: false, spread: { pos: def.pos.spread(), rot: def.rot.spread(), scl: def.scl.spread(), uv: def.uvSets.map((u) => ({ scale: u.scale.spread(), scroll: u.scroll.spread(), turn: u.turn?.() ?? 0 })) }, middle: new THREE.Vector3(), reach: 0, seen: null });
   }
 
@@ -2031,6 +2059,7 @@ export class VfxSystem {
   }
 
   remove(effect: Effect): void { effect.stop(); }
+  leave(effect: Effect): void { effect.leave(); }
 
   // One of each of an effect's particles with its images loaded, never shown: what warming needs.
   async sample(path: string): Promise<{ group: THREE.Group; dispose(): void } | null> {
