@@ -1,5 +1,5 @@
 import { lineText, yellStays } from './names';
-import type { Actor, Packet } from './types';
+import type { Acted, Actor, Packet } from './types';
 import { ROLES } from './roles';
 
 const NO_TARGET = 0xE0000000;
@@ -80,9 +80,10 @@ export class PacketClient {
   private animate(actor: number, clip: string): void { this.clips.set(actor, [...this.clips.get(actor) ?? [], clip].slice(-4)); }
 
   // The player's own action, which the sim resolves without a packet.
-  act(actor: number, action: number): void {
+  act({ actor, action, target, at, targets }: Acted): void {
     this.animate(actor, `act_${action}`);
-    this.fired.push({ actor, action, x: 0, y: 0, z: 0, rot: 0, target: null, targets: [] });
+    const [x, y, z] = at ?? [0, 0, 0];
+    this.fired.push({ actor, action, x, y, z, rot: 0, target: target ?? null, targets });
   }
 
   mark(what: { actor: number; id?: number; path?: string; vfx?: number }): void {

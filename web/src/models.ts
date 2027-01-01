@@ -21,6 +21,7 @@ const PLAYER_SKELETON = 'c0801';
 export class ModelLibrary {
   private manifest: Record<string, BnpcEntry> = {};
   private humans: Record<string, string> = {};
+  private limits: Record<string, { file: string; jobs: number[]; bars: number }> = {};
   private binds: Record<string, Record<number, [bone: string, x: number, y: number, z: number]>> = {};
   private readonly loading = new Map<string, Promise<GLTF | null>>();
   private readonly loader = new GLTFLoader();
@@ -35,6 +36,10 @@ export class ModelLibrary {
       if (r.ok && (r.headers.get('content-type') ?? '').includes('json')) this.humans = await r.json();
     } catch { /* no humans extracted */ }
     try {
+      const r = await fetch(`${import.meta.env.BASE_URL}assets/humans/limits.json`);
+      if (r.ok && (r.headers.get('content-type') ?? '').includes('json')) this.limits = await r.json();
+    } catch { /* extracted before limit breaks were */ }
+    try {
       const r = await fetch(`${import.meta.env.BASE_URL}assets/bindpoints.json`);
       if (r.ok && (r.headers.get('content-type') ?? '').includes('json')) this.binds = await r.json();
     } catch { /* extracted before bind points were */ }
@@ -45,6 +50,17 @@ export class ModelLibrary {
   human(job: number): Promise<ModelInstance | null> {
     const file = this.humans[job];
     return file ? this.instanceOf(`humans/${file}`) : Promise.resolve(null);
+  }
+
+  // The limit break of a job at so many bars, where a fight that gives the party a gauge brought them along.
+  limit(job: number, bars: number): number | null {
+    const found = Object.entries(this.limits).find(([, l]) => l.bars === bars && l.jobs.includes(job));
+    return found ? Number(found[0]) : null;
+  }
+  isLimit(action: number): boolean { return !!this.limits[action]; }
+  // Its motions, the same for every body.
+  limitClips(action: number): Promise<THREE.AnimationClip[]> {
+    return this.instanceOf(`humans/${this.limits[action].file}`).then((m) => m?.clips ?? []);
   }
 
   // Which resident cast loop ("_sp_<x>_…") a cast of this action plays.

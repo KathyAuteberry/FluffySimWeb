@@ -49,6 +49,9 @@ export interface Actor {
   statuses: Status[];
 }
 
+// What the player used: at whom, where on the ground, and who shows it landing on them.
+export interface Acted { actor: number; action: number; target?: number; at?: [number, number, number]; targets: number[]; }
+
 export interface EventObject {
   id: number; eobj: number;
   state: number; // The state it was spawned in; later ones come as beats.
@@ -107,7 +110,7 @@ export interface Snapshot {
   boundary?: { shape: 'circle' | 'square'; size: number };
   bgm?: { track: number; plays: number; offset: number };
   events: string[];
-  acted?: [actor: number, action: number][];
+  acted?: Acted[];
   packets?: Packet[];
   // How fast the sim's clock runs: below 1 in Learn Mode's slow motion, above in a fast-forward.
   speed?: number;

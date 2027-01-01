@@ -118,6 +118,8 @@ public static partial class SimHost
         {
             casting = (id, aimed, spot);
             (actor.IsCasting, actor.CastActionId, actor.CurrentCastTime, actor.TotalCastTime) = (true, id, 0, row.CastSeconds);
+            actor.ActorCasts.Add(new ActorCastData(id, ActionType.Action, row.CastSeconds, 0, true, player.Rotation,
+                (spot ?? player.Position) + game.World.ScenarioOrigin, aimed, null));
             Act(PlayerActionStep.CastStarted, id, aimed, row.CastSeconds, spot);
             if (LimitBreakHandler.IsLimitBreak(id)) new LimitBreakHandler().OnCastStart(ActionType.Action, id);
             return "";
@@ -168,13 +170,10 @@ public static partial class SimHost
     {
         switch (button.Target)
         {
+            case ButtonTarget.Self when button.Kind == ButtonKind.LimitBreak && Natives.Data.Action(id) is { CanTargetSelf: false, TargetArea: false }:
+                return Foe(ranges.GetValueOrDefault(id, MeleeRange));
             case ButtonTarget.Enemy when button.Kind != ButtonKind.EnemyDebuff:
-            {
-                var reach = button.Kind == ButtonKind.Attack ? (actionReaches(id) ? RangedRange : MeleeRange) : RangedRange;
-                var enemies = game!.World.Children.OfType<SimEnemy>().Where(e => e is { IsActive: true, Targetable: true, EntityId: not 0 }).ToArray();
-                var enemy = enemies.FirstOrDefault(e => e.EntityId == picked) ?? enemies.OrderBy(e => Gap(player, e)).FirstOrDefault();
-                return enemy is not null && Gap(player, enemy) <= reach ? (ulong)enemy.GameObjectId : null;
-            }
+                return Foe(button.Kind == ButtonKind.Attack ? (actionReaches(id) ? RangedRange : MeleeRange) : RangedRange);
             case ButtonTarget.Ally:
             {
                 var row = Natives.Data.Action(id)!;
@@ -188,6 +187,12 @@ public static partial class SimHost
                 return (ulong)player.GameObjectId;
         }
 
+        ulong? Foe(float reach)
+        {
+            var enemies = game!.World.Children.OfType<SimEnemy>().Where(e => e is { IsActive: true, Targetable: true, EntityId: not 0 }).ToArray();
+            var enemy = enemies.FirstOrDefault(e => e.EntityId == picked) ?? enemies.OrderBy(e => Gap(player, e)).FirstOrDefault();
+            return enemy is not null && Gap(player, enemy) <= reach ? (ulong)enemy.GameObjectId : null;
+        }
         static bool actionReaches(uint id) => id == JobActions.ShotActionId || fake!.BattleCharas.Player.ClassJob == (byte)JobId.Dancer;
     }
 
@@ -201,7 +206,7 @@ public static partial class SimHost
     private static string Resolve(SimPlayer player, uint id, ulong target, Vector3? spot = null)
     {
         var world = game!.World;
-        acted.Add((player.EntityId, id));
+        acted.Add((player.EntityId, id, (uint)target, spot is { } at ? at + world.ScenarioOrigin : null, Struck(player, id, target)));
         if (PracticeDefensiveActions.Apply(player, id)) Act(PlayerActionStep.Resolved, id, target, spot: spot);
         else
         {
@@ -224,6 +229,12 @@ public static partial class SimHost
         }
         return AutoAttackHandler.IsAutoAttack(id) ? "Attack" : Natives.Data.ActionName(id);
     }
+
+    // Who shows the action landing on them: a tank's or healer's limit break reaches the whole party.
+    private static uint[] Struck(SimPlayer player, uint id, ulong target)
+        => LimitBreakHandler.IsLimitBreak(id) && Natives.Data.Action(id) is { CanTargetSelf: true }
+            ? [.. game!.World.Party.ActiveMembers().Where(m => m.IsAlive()).Select(m => m.EntityId)]
+            : target != 0 && target != (ulong)player.GameObjectId ? [(uint)target] : [];
 
     // Once a step, while the run isn't paused: cooldowns run down, and a cast goes off or breaks.
     private static void TickActions(float delta)

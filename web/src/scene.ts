@@ -31,6 +31,7 @@ interface ActorView {
   marker: HTMLImageElement | null;
   anim: ActorAnimation | null;
   fade?: BodyFade;
+  limits: Set<number>; // The limit breaks whose motions it has.
   person?: THREE.Object3D; // A party member's body.
   model: THREE.Object3D | null; parts: string; // The switched parts it shows.
   speed: number; thrown: number;
@@ -63,7 +64,8 @@ class ActorAnimation {
   private castStage: 'start' | 'loop' | null = null;
   private action: THREE.AnimationAction | null = null;
 
-  constructor(object: THREE.Object3D, private readonly clips: THREE.AnimationClip[]) {
+  constructor(private readonly object: THREE.Object3D, private readonly clips: THREE.AnimationClip[]) {
+    this.clips = [...clips];
     poseLikeHavok(object, clips);
     this.mixer = new THREE.AnimationMixer(object);
     this.mixer.addEventListener('finished', () => {
@@ -81,6 +83,12 @@ class ActorAnimation {
     return this.found.get(suffix);
   }
 
+  add(clips: THREE.AnimationClip[]): void {
+    poseLikeHavok(this.object, clips);
+    this.clips.push(...clips);
+    this.found.clear();
+  }
+
   // An action's release animation or a timeline's, when the extractor found one for this skeleton.
   play(clip: string): void {
     if (!this.clip(clip)) return;
@@ -95,7 +103,7 @@ class ActorAnimation {
   private looped = false;
   private castClips(cast: string): [string | null, string | null] {
     const has = (name: string): string | null => (this.clip(name) ? name : null);
-    if (cast[0] === '=') return [has(`cast_${cast.slice(1)}`), null];
+    if (cast[0] === '=') return [has(`cast_${cast.slice(1)}`), has(`castlp_${cast.slice(1)}`)];
     if (cast === 'magic') return [has('_mgc_thm_1'), has('_mgc_thm_2lp')];
     if (cast.startsWith('mgc_')) return [has(`_${cast}_1`), has(`_${cast}_2lp`)];
     const paired = /^(show|hide)_(.+)$/.exec(cast);
@@ -881,8 +889,9 @@ export class SceneView {
       view.root.rotation.y = a.rot;
       if (a.scale && view.model) view.model.scale.setScalar(a.scale);
       (view.body.material as THREE.MeshStandardMaterial).opacity = a.hp > 0 || !a.role ? 1 : 0.35;
+      if (snap.limitBreak && !a.bnpcBase) this.readyLimit(a, view, snap.limitBreak);
       for (const clip of client?.takeClips(a.id) ?? []) view.anim?.play(clip);
-      view.anim?.update(a.hp <= 0 && a.maxHp > 0, view.speed > 1.5 && !sliding, dt, a.cast && a.bnpcBase ? this.models.castLoop(a.bnpcBase, a.cast.action) : null, client?.modelStates.get(a.id), view.root.visible);
+      view.anim?.update(a.hp <= 0 && a.maxHp > 0, view.speed > 1.5 && !sliding, dt, this.castOf(a), client?.modelStates.get(a.id), view.root.visible);
       this.float(view, a, dt);
       this.updateCastOmen(a);
     }
@@ -1023,6 +1032,22 @@ export class SceneView {
     this.actors.delete(id);
   }
 
+  private castOf(a: Actor): string | null {
+    if (!a.cast) return null;
+    if (a.bnpcBase) return this.models.castLoop(a.bnpcBase, a.cast.action);
+    return this.models.isLimit(a.cast.action) ? `=${a.cast.action}` : null;
+  }
+
+  // With bars to spend, a party member's limit break is fetched before they use it.
+  private readyLimit(a: Actor, view: ActorView, bars: number): void {
+    const id = view.anim && this.models.limit(a.job, bars);
+    if (!id || view.limits.has(id)) return;
+    view.limits.add(id);
+    const anim = view.anim!;
+    void this.models.limitClips(id).then((clips) => anim.add(clips));
+    this.also(this.warmer.actions([id]));
+  }
+
   // Whose look a copy of a player has: it appears where its owner stands.
   private ownerJob(a: Actor): number {
     let best = 0, near = Infinity;
@@ -1086,7 +1111,7 @@ export class SceneView {
     const label = document.createElement('div');
     label.className = 'nameplate' + (isParty ? ' party' : ' enemy');
     this.overlay.appendChild(label);
-    const view: ActorView = { key: actorKey(a), root, body, ring, label, marker: null, anim: null, model: null, parts: '', speed: 0, thrown: 0, lift: 0, floating: 0 };
+    const view: ActorView = { key: actorKey(a), root, body, ring, label, marker: null, anim: null, model: null, parts: '', speed: 0, thrown: 0, lift: 0, floating: 0, limits: new Set() };
     const job = isParty ? this.humanJob(a) : this.models.copies(a.bnpcBase) ? this.ownerJob(a) : 0;
     if (this.models.hasHuman(job)) {
       void this.models.human(job).then((model) => {
@@ -1103,7 +1128,7 @@ export class SceneView {
 
   private updateCastOmen(a: Actor): void {
     const cast = a.cast;
-    if (!cast || cast.castType === undefined || cast.castType === 1 || cast.current < (cast.omenDelay ?? 0)) return;
+    if (!cast || !a.bnpcBase || cast.castType === undefined || cast.castType === 1 || cast.current < (cast.omenDelay ?? 0)) return;
     const key = `${cast.action}:${cast.x.toFixed(2)}:${cast.z.toFixed(2)}:${cast.rot.toFixed(3)}`;
     const existing = this.castOmens.get(a.id);
     const played = !!cast.omen && this.effects.castOmen(`${a.id}:${key}`, cast.omen, cast.castType, cast.range ?? 0, cast.width ?? 0, a.radius, cast.x, cast.y, cast.z, cast.rot);

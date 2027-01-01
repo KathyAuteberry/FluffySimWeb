@@ -23,7 +23,7 @@ public static partial class SimHost
     private static IScenario? scenario;
     private static readonly List<string> events = [];
     // What the player used since the last snapshot, which the sim resolves without a packet.
-    private static readonly List<(uint Actor, uint Action)> acted = [];
+    private static readonly List<(uint Actor, uint Action, uint Target, Vector3? Spot, uint[] Struck)> acted = [];
     private static readonly Dictionary<(uint Entity, ushort Status, uint Source), (float Remaining, float SeenAt)> statusClock = new();
     private static readonly Dictionary<FakeVfxHandle, float> vfxBorn = new();
     private static float clock;
@@ -417,7 +417,18 @@ public static partial class SimHost
                 w.WriteEndArray();
             }
             w.WriteStartArray("acted");
-            foreach (var (actor, action) in acted) { w.WriteStartArray(); w.WriteNumberValue(actor); w.WriteNumberValue(action); w.WriteEndArray(); }
+            foreach (var (actor, action, target, spot, struck) in acted)
+            {
+                w.WriteStartObject();
+                w.WriteNumber("actor", actor);
+                w.WriteNumber("action", action);
+                if (target != 0 && target != actor) w.WriteNumber("target", target);
+                if (spot is { } at) { w.WriteStartArray("at"); w.WriteNumberValue(at.X); w.WriteNumberValue(at.Y); w.WriteNumberValue(at.Z); w.WriteEndArray(); }
+                w.WriteStartArray("targets");
+                foreach (var id in struck) w.WriteNumberValue(id);
+                w.WriteEndArray();
+                w.WriteEndObject();
+            }
             acted.Clear();
             w.WriteEndArray();
             w.WriteStartArray("events");

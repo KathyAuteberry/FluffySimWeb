@@ -3,7 +3,7 @@ import { FORM, type ModelLibrary } from './models';
 import type { VfxSystem } from './vfx';
 
 interface Assets {
-  action?: number[]; actionTimeline?: number[]; bnpcBase?: number[]; transformation?: number[]; classJob?: number[]; eobj?: number[]; groundVfx?: number[]; lockon?: number[];
+  action?: number[]; actionTimeline?: number[]; bnpcBase?: number[]; transformation?: number[]; classJob?: number[]; limitBreak?: number[]; eobj?: number[]; groundVfx?: number[]; lockon?: number[];
   status?: number[]; statusLoop?: number[]; tether?: number[]; territory?: number[]; vfx?: string[];
 }
 
@@ -46,6 +46,19 @@ export class Warmer {
     this.count(all.length);
     await this.vfx.ready;
     for (const path of all) await this.once(path, () => this.effect(path));
+  }
+
+  // What actions of the party start.
+  async actions(ids: number[]): Promise<void> {
+    await this.vfx.ready;
+    await this.paths(this.started(ids));
+  }
+
+  private started(ids: number[]): string[] {
+    return ids.flatMap((id) => {
+      const fx = this.vfx.action(id);
+      return [fx?.castVfx ?? '', ...[fx?.cast, fx?.release, fx?.hit].flatMap((key) => this.vfx.timeline(key, null).map((e) => e.path))];
+    }).filter((path) => path.endsWith('.avfx'));
   }
 
   // The arena a scenario begins in, and its middle.
@@ -94,6 +107,8 @@ export class Warmer {
         for (const skeleton of skeletons) for (const e of this.vfx.timeline(key, skeleton)) add(e.path);
       for (const base of bases) for (const e of this.models.castFx(base, id)) add(e.Path);
     }
+    for (const bars of assets.limitBreak ?? [])
+      for (const job of assets.classJob ?? []) { const id = this.models.limit(job, bars); if (id) this.started([id]).forEach(add); }
     return paths;
   }
 
