@@ -778,7 +778,7 @@ interface EmitterRun {
   created: Map<EmitterItem, number>;
   pending: { at: number; start: (frame: number) => void }[];
   // A child emitter rides its parent, from one of the parent model's emit points.
-  parent?: { run: EmitterRun; at: THREE.Vector3; scaled: boolean; injected: THREE.Quaternion | null };
+  parent?: { run: EmitterRun; at: THREE.Vector3; scaled: boolean; turned: boolean; injected: THREE.Quaternion | null };
 }
 
 // A curve's first value: a disc's shape and colours are read as constants. Keys are
@@ -1072,12 +1072,16 @@ export class Effect {
 
   // Where a child emitter hangs: at its point on the parent, with the parent's scale only if its
   // item takes it (a black hole's smoke comes from a shell scaled 16 and is not itself 16 times
-  // as large).
+  // as large), and its turn on the same terms: the lasers of TOP's Wave Repeater stand upright on a ring that lies on
+  // its side.
   private parentMatrix(parent: NonNullable<EmitterRun['parent']>): THREE.Matrix4 {
     m1.copy(parent.run.matrix).multiply(m2.makeTranslation(parent.at));
     if (parent.injected) m1.multiply(m2.makeRotationFromQuaternion(parent.injected));
-    if (parent.scaled) return m1;
+    const turned = parent.turned || parent.run.lens;
+    if (parent.scaled && turned) return m1;
     m1.decompose(v9, q3, v10);
+    if (!turned) { q3.copy(this.ownerTurn); if (parent.injected) q3.multiply(parent.injected); }
+    if (parent.scaled) return m1.compose(v9, q3, v10);
     return m1.compose(v9, q3, parent.run.lens ? v10.setScalar(LENS_SCALE) : v10.copy(this.ownerScale).multiplyScalar(parent.run.size));
   }
 
@@ -1215,7 +1219,7 @@ export class Effect {
         run.alive++; run.carries++;
         this.crowds.set(def, (this.crowds.get(def) ?? 0) + 1);
         const at = from !== undefined ? new THREE.Vector3().fromArray(this.def.emitPoints[run.def.model], from * 6) : born(run, item, f, new THREE.Vector3());
-        const child: EmitterRun = { def, age: 0, life: def.life, track: run.track, next: 0, matrix: new THREE.Matrix4(), rotation: new THREE.Quaternion(), binder: null, lens: run.lens, size: run.size, done: false, alive: 0, carries: 0, created: new Map(), pending: [], spread: { pos: def.pos.spread(), rot: def.rot.spread(), scl: def.scl.spread() }, parent: { run, at, scaled: item.scaled, injected: injected(item, nth, run.def.order) } };
+        const child: EmitterRun = { def, age: 0, life: def.life, track: run.track, next: 0, matrix: new THREE.Matrix4(), rotation: new THREE.Quaternion(), binder: null, lens: run.lens, size: run.size, done: false, alive: 0, carries: 0, created: new Map(), pending: [], spread: { pos: def.pos.spread(), rot: def.rot.spread(), scl: def.scl.spread() }, parent: { run, at, scaled: item.scaled, turned: item.turned, injected: injected(item, nth, run.def.order) } };
         this.runs.push(child);
         this.sound(def);
         this.startEffector(child, -1);
