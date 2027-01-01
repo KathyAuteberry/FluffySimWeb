@@ -1442,16 +1442,17 @@ export class Effect {
       sp.pos.addScaledVector(sp.vel, step);
       const t = sd.life > 0 ? Math.min(1, sp.age / sd.life) ** sd.scaleCurve : 0;
       const c = simpleColor(sd, sp.age, c2);
-      // A unit sprite spans 1 m, as a powder particle's quad does. UNVERIFIED: the particle's own
-      // scale spreads the sprites' create area instead of sizing them; multiplied in, the fragment
-      // of fate's 8→44 scale made its smoke sprites hundreds of metres wide.
+      // A scale is the sprite's distance from its middle to its edge, so the usual pivot of 1 hangs it by that edge
+      // and a square waymark's rising squares are as wide as the one on the ground. A quad particle's is its whole
+      // width. UNVERIFIED: the particle's own scale spreads the sprites' create area instead of sizing them;
+      // multiplied in, the fragment of fate's 8→44 scale made its smoke sprites hundreds of metres wide.
       const sx = (sd.scaleStart[0] + (sd.scaleEnd[0] - sd.scaleStart[0]) * t) * own.x * sp.size;
       const sy = (sd.scaleStart[1] + (sd.scaleEnd[1] - sd.scaleStart[1]) * t) * own.y * sp.size;
-      v9.set(sx, pt.def.flat ? 1 : sy, pt.def.flat ? sy : 1);
+      v9.set(2 * sx, pt.def.flat ? 1 : 2 * sy, pt.def.flat ? 2 * sy : 1);
       q3.copy(facing).multiply(q1.setFromAxisAngle(pt.def.flat ? UP : FORWARD, sp.roll));
       v10.set(sd.pivot[0] * sx, pt.def.flat ? 0 : sd.pivot[1] * sy, pt.def.flat ? -sd.pivot[1] * sy : 0).applyQuaternion(q3).add(sp.pos);
       m1.compose(v10, q3, v9);
-      pt.reach = Math.max(pt.reach, v10.distanceTo(pt.middle) + Math.max(Math.abs(sx), Math.abs(sy)));
+      pt.reach = Math.max(pt.reach, v10.distanceTo(pt.middle) + Math.hypot(sx, sy));
       mesh.setMatrixAt(n, m1);
       mesh.setColorAt(n, col.setRGB(c.x, c.y, c.z));
       alpha.setX(n, c.w);
