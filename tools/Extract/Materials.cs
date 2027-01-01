@@ -64,13 +64,12 @@ static class Materials
         if (mtrl.Shader == "lightshaft.shpk" && mtrl.Textures.Length > 1 && Texture(game, mtrl.Textures[1], maxTexture) is { } m)
             mask = Png.FromBgra(m.Bgra, m.W, m.H);
         var constants = Constants(game, materialPath, mtrl.Shader);
-        // A background material glows by its emissive colour where its mask texture's alpha says:
-        // an hourglass's frame lights along its streaks and edges. Written grey, alpha in every channel.
-        // UNVERIFIED: the alpha read as the emissive mask. Floors whose alpha covers most of them
-        // came out white, so only a sparse mask glows.
+        // A background material glows by its picture squared, its emissive colour and its mask texture's alpha
+        // (bg.shpk). Written grey, alpha in every channel; a full mask changes nothing and is left out.
+        // UNVERIFIED for bguvscroll.shpk, which the page draws by eye: only a sparse mask glows there.
         if (mtrl.Shader is "bg.shpk" or "bguvscroll.shpk" && constants?.GetValueOrDefault("emissive") is { } e && e.Any(v => v > 0)
             && mtrl.Textures.FirstOrDefault(t => t.EndsWith("_s.tex")) is { } spec && Texture(game, spec, maxTexture) is { } s
-            && Coverage(s.Bgra) < 0.25f)
+            && Coverage(s.Bgra) < (mtrl.Shader == "bg.shpk" ? 0.99f : 0.25f))
         {
             var grey = new byte[s.Bgra.Length];
             for (var i = 0; i < grey.Length; i += 4) grey[i] = grey[i + 1] = grey[i + 2] = grey[i + 3] = s.Bgra[i + 3];

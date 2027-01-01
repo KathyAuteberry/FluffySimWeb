@@ -1343,21 +1343,23 @@ const BLANK = 100;
 
 // bg.shpk: a picture, or two with a layout and colour each, blended by the vertices. Colour and picture multiply as
 // stored, the vertices' own colours are added less a half, and only that is squared to light. It glows by its picture
-// squared, times its emissive colour.
+// squared, times its emissive colour and its mask.
 interface Ground { diffuse?: number[]; multiDiffuse?: number[]; uvScale?: number[]; emissive?: number[]; multiEmissive?: number[]; painted?: number[] }
 function drawGround(material: THREE.MeshStandardMaterial, data: Ground, layered: boolean): void {
   const second = layered && material.aoMap || material.map!, scale = data.uvScale ?? [1, 1, 1, 1], painted = !!data.painted;
   if (layered && material.aoMap) { second.colorSpace = THREE.SRGBColorSpace; second.anisotropy = 8; material.aoMap = null; }
   const pair = (first?: number[], other?: number[]) => [first, other].map((v) => new THREE.Vector3(...rgb(v ?? [0])));
   const uniforms = { second: { value: second }, layerGlow: { value: pair(data.emissive, data.multiEmissive) }, layerScale: { value: new THREE.Vector4(...scale) }, layerTint: { value: pair(data.diffuse ?? [1], data.multiDiffuse ?? data.diffuse ?? [1]) } };
+  const mask = material.emissiveMap;
+  if (mask) { mask.colorSpace = THREE.NoColorSpace; material.emissiveMap = null; Object.assign(uniforms, { mask: { value: mask } }); }
   material.userData.layerUniforms = uniforms;
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = `${layered ? 'attribute vec2 uv1;\nattribute float _blend;\nvarying vec3 vSecond;\n' : ''}${painted ? 'attribute vec4 _paint;\nvarying vec3 vPaint;\n' : ''}${shader.vertexShader}`
       .replace('#include <uv_vertex>', `#include <uv_vertex>\n${layered ? 'vSecond = vec3(uv1, _blend);' : ''}${painted ? 'vPaint = _paint.rgb - 0.5;' : ''}`);
-    shader.fragmentShader = `uniform sampler2D second;\nuniform vec4 layerScale;\nuniform vec3 layerTint[2], layerGlow[2];\n${layered ? 'varying vec3 vSecond;\n' : ''}${painted ? 'varying vec3 vPaint;\n' : ''}${shader.fragmentShader}`
+    shader.fragmentShader = `uniform sampler2D second${mask ? ', mask' : ''};\nuniform vec4 layerScale;\nuniform vec3 layerTint[2], layerGlow[2];\n${layered ? 'varying vec3 vSecond;\n' : ''}${painted ? 'varying vec3 vPaint;\n' : ''}${shader.fragmentShader}`
       .replace('#include <map_fragment>', `vec4 ground = sRGBTransferOETF(texture2D(map, vMapUv * layerScale.xy));
-vec3 groundGlow = ground.rgb * ground.rgb * layerGlow[0];
+vec3 groundGlow = ground.rgb * ground.rgb * layerGlow[0]${mask ? ' * texture2D(mask, vMapUv * layerScale.xy).r' : ''};
 ground.rgb *= layerTint[0];
 ${layered ? `vec4 upper = sRGBTransferOETF(texture2D(second, vSecond.xy * layerScale.zw));
 groundGlow = mix(groundGlow, upper.rgb * upper.rgb * layerGlow[1], vSecond.z);
@@ -1366,7 +1368,7 @@ ${painted ? 'ground.rgb = max(ground.rgb + vPaint, 0.0);' : ''}
 diffuseColor *= vec4(ground.rgb * ground.rgb, ground.a);`)
       .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\ntotalEmissiveRadiance += groundGlow;');
   };
-  material.customProgramCacheKey = () => `ground ${layered} ${painted}`;
+  material.customProgramCacheKey = () => `ground ${layered} ${painted} ${!!mask}`;
 }
 
 // crystal.shpk (ice, mirrors): its picture mixed with its surroundings, which it both reflects and glows by. The
@@ -1447,7 +1449,7 @@ function shadeAsGame(material: THREE.Material): THREE.Material {
   // ring, which the game doesn't show. Its nebulae have one too.
   const layered = !!data.layers && !(material.aoMap && Number(material.aoMap.userData.bytes) < BLANK);
   if (data.layers && !layered) material.aoMap = null;
-  const ground = /^bg(uvscroll)?\.shpk$/.test(data.shader) && !material.emissiveMap && !!material.map;
+  const ground = /^bg(uvscroll)?\.shpk$/.test(data.shader) && (data.shader === 'bg.shpk' || !material.emissiveMap) && !!material.map;
   if (ground) drawGround(material, data, layered);
   else if (layered) material.aoMap = null;
   else if (data.diffuse) material.color.multiply(new THREE.Color(...rgb(data.diffuse)));
