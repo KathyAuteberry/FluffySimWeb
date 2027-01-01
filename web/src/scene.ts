@@ -875,7 +875,7 @@ export class SceneView {
       view.root.visible = !this.effects.hides(a) && shown > (view.fade ? 0 : 0.5) && (a.targetable || !this.models.nameless(a.bnpcBase));
       const parts = [...new Set([...shownParts(client?.partFlags.get(a.id) ?? 0), ...this.effects.parts(a.id)])];
       if (view.model && view.parts !== parts.join()) { view.parts = parts.join(); showParts(view.model, parts); }
-      if (view.ring) view.ring.visible = a.targetable;
+      if (view.ring) view.ring.visible = a.targetable && a.hp > 0;
       if (view.model && a.bnpcBase) this.models.light(view.model, a.bnpcBase, client?.glowing.get(a.id) ?? UNLIT, client?.clock ?? 0);
       const moved = Math.hypot(a.x - view.root.position.x, a.z - view.root.position.z);
       view.speed = a.pace ?? (played > 0 ? view.speed * 0.7 + (moved / played) * 0.3 : view.speed);
@@ -1201,7 +1201,7 @@ export class SceneView {
       const isParty = !!a.role || a.player;
       // As in retail, friendly NPCs (the fragment of fate) carry no nameplate, nor does what can't be targeted,
       // even while it casts (the hourglasses of Ultimate Relativity).
-      const show = !a.hidden && (isParty || (a.hostile && a.targetable));
+      const show = !a.hidden && (isParty || (a.hostile && a.targetable && a.hp > 0));
       if (!show) { view.label.style.display = 'none'; continue; }
       v.set(a.x, a.y + floatHeight(view) + (isParty ? 2.2 : Math.max(3, a.radius * 1.5)), a.z).project(this.camera);
       if (v.z > 1) { view.label.style.display = 'none'; continue; }
