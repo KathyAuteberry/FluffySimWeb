@@ -3,6 +3,7 @@ import { registerAssetWorker } from './extract';
 import { Library } from './library';
 import { getFight, openLibrary } from './library-ui';
 import { params, resumeWith } from './resume';
+import { keepLast, lastStrat, loadLast } from './last';
 import { fightRunning } from './store';
 import { Targeting } from './targeting';
 import * as THREE from 'three';
@@ -141,8 +142,10 @@ async function boot(): Promise<void> {
   }
 }
 
+const lastPlayed = loadLast();
 function preferredScenario(): CatalogEntry | undefined {
   return catalog.find((c) => c.id === params.get('scenario'))
+    ?? catalog.find((c) => c.id === lastPlayed.fight && has(c.id))
     ?? (library && !library.ready(DEFAULT_ID) ? catalog.find((c) => library!.chosen.has(c.id) && library!.ready(c.id)) : undefined)
     ?? catalog.find((c) => c.type.includes('FruNative.CrystallizeTime'))
     ?? catalog.find((c) => c.name.includes(DEFAULT_SCENARIO));
@@ -157,13 +160,13 @@ function fillMenus(): void {
   if (preferred) scenarioSelect.value = preferred.id;
   roleSelect.innerHTML = ROLES.map((r, i) => `<option value="${i}">${ROLE_SHORT[r]}</option>`).join('');
   const named = catalog.find((c) => c.id === params.get('scenario')), link = readLink(params, named, Object.values(ROLE_SHORT));
-  roleSelect.value = String(link.role ?? 4);
+  roleSelect.value = String(link.role ?? lastPlayed.role ?? 4);
   fillJobs(params.get('job'));
   seedInput.value = link.seed ?? '';
   showSeed();
   autopilot.checked = params.has('autopilot');
   if (named && link.set) settings.fromLink(named.id, link.set);
-  fillStrats(link.strat);
+  fillStrats(link.strat ?? lastStrat(lastPlayed, preferred));
   $('link-note').textContent = link.notes.join(' ');
 }
 
@@ -262,7 +265,7 @@ async function rehearse(loaded: Sim): Promise<void> {
   let opening: Snapshot | undefined, played = 0;
   const lasts = await view.lasts(id);
   const how = new Pace(() => (lasts ? played / lasts : null));
-  const effects = await loaded.rehearse(id, 0, Number(params.get('role') ?? 4),
+  const effects = await loaded.rehearse(id, 0, Number(params.get('role') ?? lastPlayed.role ?? 4),
     (s) => { opening = s; if (s.territory && s.origin) view.setArena(s.territory, new THREE.Vector3(...s.origin), 20); },
     (phase, weather, layers, mapEffects, plays) => { view.expectArena(phase, weather, layers, mapEffects); view.expectPlays(plays); },
     (seconds) => { played = seconds; if (pace !== how) tell(() => t('Rehearsing the fight…'), how, () => (early ? SKIP() : '')); return !hurry; }).catch((e) => { console.warn('rehearsal failed', e); return new Set<string>(); });
@@ -329,6 +332,7 @@ async function start(watch = false, same = false): Promise<void> {
     menu.classList.remove('hidden');
     return;
   }
+  keepLast({ fight: scenarioSelect.value, strat: catalog.find((c) => c.id === scenarioSelect.value)?.strats[Number(stratSelect.value || 0)], role: Number(roleSelect.value) });
   seeds.last = seed;
   showSeed();
   mpStarting = sim.mpState().inSession;
