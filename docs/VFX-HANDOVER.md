@@ -292,7 +292,11 @@ combine flags `TCCT`/`TCAT`, `Data`) reads `web/public/assets/vfx/**/<name>.json
 - Screen and Reverse multiply the colour by the opacity before either is cut to 1, then cut the product to 1 (`mul_sat` in the
   particle shaders). Uncut, a glow past white took light away from what was already bright.
 - UNVERIFIED, not applied: on a floor that is fading out, the waymarks' spikes reach about 0.25 m below the ground. An offset of ten
-  times `DpOf` metres gives that, `DpOf` metres gives almost nothing. It would move some 20,000 particles.
+  times `DpOf` metres gives that, `DpOf` metres gives almost nothing. It would move some 18,000 particles
+  and made no visible difference in 31 moments of eleven scenarios.
+- Not applied: the particle shaders multiply every colour by a factor from the tone map (`g_ToneMapParameter`, `g_ToneMapSampler`),
+  whose values are not in the files. In recordings of dark arenas (Omega's P3, Dancing Mad's P1) all glows are brighter and paler
+  than the page's. UNVERIFIED that this factor is why; the owner's ReShade is the other candidate.
 - A soft particle's opacity is `(distance to the scene / SPFR)²`, for flat ones too, and its place includes `DpOf`, which
   adds `DpOf / w` to clip z. The page squares the fade but still reads `DpOf` as metres and leaves flat particles whole: the
   flat rule with an offset of ten times `DpOf` metres (a near plane of 0.1 m, UNVERIFIED) covered FRU's Mirror, Mirror at
