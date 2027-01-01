@@ -18,7 +18,6 @@ export const debug: { only: Set<number> | null } = { only: null };
 const MAX_PARTICLES = 160;
 const MAX_RUNS = 64;
 const MIN_SCALE = 1e-4;
-const DEFAULT_INTERVAL = 30;
 
 function get<T = unknown>(t: Tree | undefined, name: string): T | undefined {
   if (!t) return undefined;
@@ -305,13 +304,11 @@ interface SimpleDef {
 
 interface SimpleSprite { pos: THREE.Vector3; vel: THREE.Vector3; age: number; size: number; roll: number; turn: number; cell: number }
 
-// limit: how many it creates in all, where its create time (CrTm) is 1; at 0 it goes on creating
-// every interval. UNVERIFIED, but no endless particle in the data has 0, and a burst otherwise
-// repeats on its emitter's default 30-frame interval. An emitter left at that interval creates the
-// whole number at once: made one by one, a cannon's second glow whitened its closing beam a second late.
+// when (CrTm): 1 makes all of `amount` (CrCn) as its emitter starts, whatever the emitter's count says; 0 makes the
+// emitter's count there and then every interval; 2 makes `amount` as its emitter ends.
 // `tone` (PICo): whether its particle takes its emitter's colour. 2 does and 0 does not; UNVERIFIED: 1 (109 items) read as 0,
 // by a turning mark's chevrons, which stay white under an emitter that turns orange.
-interface EmitterItem { enabled: boolean; target: number; probability: number; limit: number; delay: number; scaled: boolean; turned: boolean; placed: boolean; grounded: boolean; life: number; lifeRandom: number; inject: [number, number, number] | null; tone: boolean }
+interface EmitterItem { enabled: boolean; target: number; probability: number; when: number; amount: number; delay: number; scaled: boolean; turned: boolean; placed: boolean; grounded: boolean; life: number; lifeRandom: number; inject: [number, number, number] | null; tone: boolean }
 
 // UNVERIFIED reading of the injection angles (BIAX, BIAY, BIAZ): what an item makes is turned about its emitter by
 // that much more than the one before it. Counts and angles go together (3 at 120 degrees, 4 at 90, 6 at 60), and Light
@@ -374,6 +371,7 @@ interface EmitterDef {
   color: ColorCurve | null;
   radius: Curve | null; length: Curve | null; model: number;
   ring: number; // Its divisions, if it sends what it makes round them in turn.
+  scatters: boolean; // Sends from any of its model's points, not from each in turn.
   most: number; // How many of its particles and child emitters live at once (ClCn). At that, it makes no more.
   particles: EmitterItem[];
   emitters: EmitterItem[];
@@ -486,7 +484,7 @@ class EffectDef {
     this.emitters = all<Tree>(root, 'Emit').map((e) => {
       const data = get<Tree>(e, 'Data');
       const items = (name: string) => groups(all<Tree>(e, name), 'bEnb').map((g) => ({
-        enabled: num(g, 'bEnb') !== 0, target: num(g, 'TgtB', -1), probability: num(g, 'CrPr', 100), limit: num(g, 'CrTm', 1) === 0 ? Infinity : num(g, 'CrCn', 1), delay: num(g, 'GenD'), scaled: takesEmitterScale(g), turned: takesEmitterTurn(g), placed: num(g, 'PICd', 1) !== 6, grounded: num(g, 'PICd', 1) === 7,
+        enabled: num(g, 'bEnb') !== 0, target: num(g, 'TgtB', -1), probability: num(g, 'CrPr', 100), when: num(g, 'CrTm', 1), amount: num(g, 'CrCn', 1), delay: num(g, 'GenD'), scaled: takesEmitterScale(g), turned: takesEmitterTurn(g), placed: num(g, 'PICd', 1) !== 6, grounded: num(g, 'PICd', 1) === 7,
         // An item may replace its particle's own lifetime, and the particle's curves stretch to it.
         life: num(g, 'bOvr') !== 0 ? num(g, 'OvrV') : -1, lifeRandom: num(g, 'OvrR'),
         inject: num(g, 'BIAX') || num(g, 'BIAY') || num(g, 'BIAZ') ? [num(g, 'BIAX'), num(g, 'BIAY'), num(g, 'BIAZ')] as [number, number, number] : null,
@@ -504,6 +502,7 @@ class EffectDef {
         pos: new Vec3Curve(get(e, 'Pos'), 0), rot: new Vec3Curve(get(e, 'Rot'), 0), scl: new Vec3Curve(get(e, 'Scl'), 1),
         color: get(e, 'Col') ? new ColorCurve(get(e, 'Col')) : null,
         radius: Curve.of(get(data, 'Rads')) ?? Curve.of(get(data, 'Rad')), length: Curve.of(get(data, 'Len')), model: num(data, 'MdNo', -1),
+        scatters: num(e, 'EVT') === 5 && num(data, 'GeMT') % 2 === 0,
         ring: num(e, 'EVT') === 4 && num(data, 'GeMT') === 3 ? num(data, 'DivX') : 0,
         // The emitter items come after a repeat of the particle items.
         particles, emitters: items('ItEm').slice(particles.length), effector: num(e, 'EfNo', -1),
@@ -760,7 +759,8 @@ const UNDRAWN: number[] = [Kind.ModelSkin, Kind.Dissolve, Kind.Line];
 function commutes(a: number, b: number): boolean { return a === b && (a === DrawMode.Add || a === DrawMode.Screen); }
 
 interface EmitterRun {
-  turns?: Map<EmitterItem, number>; // How many each item has sent round a ring.
+  sent?: number; // How many it has sent from its points or round its ring, its items taking turns.
+  waits?: boolean; // For its interval to rise above 0.
   def: EmitterDef;
   age: number;
   life: number;
@@ -990,7 +990,7 @@ export class Effect {
         // What it has promised for later still comes: a release's emitter lives 10 frames and its
         // clock faces appear 18 to 28 frames in.
         // Its curves stay where they were: a scale that closes with its life would take what lives on along.
-        if (!run.done && (this.stopped || !run.pending.length)) { run.age -= step; this.end(run); }
+        if (!run.done && (this.stopped || !run.pending.length)) { run.age -= step; this.end(run); if (!this.stopped) this.emit(run, loopFrame(run.age, run.def.loop), 2); }
         if (run.done && !run.carries) continue;
       }
       const over = spent && !held(run.def);
@@ -1032,12 +1032,14 @@ export class Effect {
         p.start(f);
         return false;
       });
+      if (!over && run.next === 0) this.emit(run, f, 1);
       while (!over && run.age >= run.next) {
-        this.emit(run, f);
+        if (!run.waits) this.emit(run, f, 0);
         const interval = run.def.interval?.value(f) ?? 0;
-        // UNVERIFIED: at most one lot a frame. An interval curve that ends at 0 passes through tiny ones, which
-        // made lots without end and froze the page (P3 Apocalypse).
-        run.next = interval > 0 ? run.next + Math.max(1, interval) : Infinity;
+        if (run.waits && interval > 0) this.emit(run, f, 0);
+        run.waits = interval <= 0;
+        // At most one round a frame.
+        run.next += Math.max(1, interval);
       }
     }
 
@@ -1170,67 +1172,54 @@ export class Effect {
     }
   }
 
-  private emit(run: EmitterRun, frame: number): void {
-    // A create count that falls to 0 ends the burst: a flash emitted on frames 0–6 only. Held from
-    // the step key on instead, a Maelstrom's burst and dark core (count 0 at frame 0, 1 at 30, 0 at
-    // 40) came 1 s after the game's; read on the timeline's frame, the Oracle's cast lost its
-    // white burst (counts at 5–13 on an emitter started at 17).
-    const count = Math.max(0, Math.round(run.def.count?.count(frame) ?? 1));
-    const counts = run.def.count?.keys ?? [];
-    // One at a time until a step to none is steady too: a limit cut's 21 dots and as many lit ones as its number
-    // cannot come one a second before it stops at frame 120.
-    const stops = counts.length === 2 && counts[0][4] === 1 && counts[1][0] >= DEFAULT_INTERVAL && counts[1][1] === KeyType.Step && counts[1][4] === 0;
-    const steady = run.def.interval?.keys.length === 1 && run.def.interval.value(0) === DEFAULT_INTERVAL && (counts.length === 1 || stops);
-    if (count === 0) return;
-    // A ring whose count stops before one at a time would fill it stands at once: the ice spikes around the dragons'
-    // breath rise together. UNVERIFIED for other rings.
-    const last = counts.at(-1), every = run.def.interval?.keys.length === 1 ? run.def.interval.value(0) : 0;
-    const fills = (item: EmitterItem) => run.def.ring > 0 && item.limit === run.def.ring && count === 1 && every > 0
-      && counts.length > 1 && last![4] === 0 && Math.ceil(last![0] / every) < item.limit;
-    const allowed = (item: EmitterItem) => {
-      const made = run.created.get(item) ?? 0, n = Math.min((steady && item.limit !== Infinity) || fills(item) ? item.limit : count, item.limit - made);
-      run.created.set(item, made + n);
-      return n;
+  // One round: of the items made as it starts (1), at every interval (0) or as it ends (2).
+  private emit(run: EmitterRun, frame: number, when: number): void {
+    const count = when === 0 ? Math.max(0, Math.round(run.def.count?.count(frame) ?? 1)) : 0;
+    const points = run.def.kind === 5 && run.def.model >= 0 ? this.def.emitPoints[run.def.model]?.length / 6 || 0 : 0;
+    // A model emitter's items share its points: each thing made takes the next, or any of them.
+    const point = (): number | undefined => {
+      if (!points) return undefined;
+      if (run.def.scatters) return Math.floor(Math.random() * points);
+      const at = run.sent ?? 0;
+      run.sent = (at + 1) % points;
+      return at;
     };
-    for (const item of run.def.particles) {
-      if (!item.enabled || item.target < 0 || Math.random() * 100 >= item.probability) continue;
-      const def = this.def.particles[item.target];
-      if (!def || (debug.only && !debug.only.has(item.target)) || UNDRAWN.includes(def.kind)) continue;
-      const points = run.def.kind === 5 && run.def.model >= 0 ? this.def.emitPoints[run.def.model]?.length / 6 || 0 : 0;
-      const send = (at: number, nth: number, point?: number) => run.pending.push({ at: run.age + at, start: (f) => { if (run.alive < run.def.most && (this.crowds.get(def) ?? 0) < MAX_PARTICLES) this.spawn(def, run, f, point, item, nth); } });
-      for (let total = allowed(item), n = total; n > 0; n--) {
+    const round = (item: EmitterItem, make: (f: number, nth: number) => void): void => {
+      for (let n = 1, total = when === 0 ? count : item.amount; n <= total; n++) {
+        const start = (f: number): void => {
+          if (Math.random() * 100 >= item.probability) return;
+          const nth = run.created.get(item) ?? 0;
+          run.created.set(item, nth + 1);
+          make(f, nth);
+        };
         // Each one delay after the one before: five flashes of 8 frames come 8 frames apart, and the black balls
         // of Kefka's charges run across the arena.
-        const at = item.delay * (total - n + 1), nth = run.created.get(item)! - n;
-        // UNVERIFIED: a model emitter sends each particle from its next emit point: the arena's change
-        // makes 2 rings a frame for 12 frames on a model with 24 points. One whose particles are numbered
-        // (as many as it has points, on a count of 1) sends them from every point at once.
-        if (points && (item.limit === Infinity || (steady && item.limit > 1))) {
-          send(at, nth, nth % points);
-        } else if (points) for (let i = 0; i < points; i++) send(at, nth, i);
-        else send(at, nth);
+        if (when === 1 && item.delay > 0) run.pending.push({ at: run.age + item.delay * n, start }); else start(frame);
       }
+    };
+    for (const item of run.def.particles) {
+      const def = this.def.particles[item.target];
+      if (!item.enabled || item.when !== when || !def) continue;
+      const drawn = !(debug.only && !debug.only.has(item.target)) && !UNDRAWN.includes(def.kind);
+      round(item, (f, nth) => {
+        const at = point();
+        if (drawn && run.alive < run.def.most && (this.crowds.get(def) ?? 0) < MAX_PARTICLES) this.spawn(def, run, f, at, item, nth);
+      });
     }
-    // UNVERIFIED: a model emitter hands its count of child emitters to its emit points in turn:
-    // an exaline omen's 7 chevron columns come from a count of 7 on a model with 7 points.
-    const points = run.def.kind === 5 && run.def.model >= 0 ? this.def.emitPoints[run.def.model]?.length / 6 || 0 : 0;
     for (const item of run.def.emitters) {
       const def = this.def.emitters[item.target];
-      if (!item.enabled || !def || Math.random() * 100 >= item.probability) continue;
-      for (let n = 0, total = allowed(item); n < total; n++) {
-        const nth = run.created.get(item)! - total + n;
-        const start = (f: number): void => {
-          if (run.alive >= run.def.most || (this.crowds.get(def) ?? 0) >= MAX_RUNS) return;
-          run.alive++; run.carries++;
-          this.crowds.set(def, (this.crowds.get(def) ?? 0) + 1);
-          const at = points ? new THREE.Vector3().fromArray(this.def.emitPoints[run.def.model], (nth % points) * 6) : born(run, item, f, new THREE.Vector3());
-          const child: EmitterRun = { def, age: 0, life: def.life, track: run.track, next: 0, matrix: new THREE.Matrix4(), rotation: new THREE.Quaternion(), binder: null, lens: run.lens, size: run.size, done: false, alive: 0, carries: 0, created: new Map(), pending: [], spread: { pos: def.pos.spread(), rot: def.rot.spread(), scl: def.scl.spread() }, parent: { run, at, scaled: item.scaled, injected: injected(item, nth, run.def.order) } };
-          this.runs.push(child);
-          this.sound(def);
-          this.startEffector(child, -1);
-        };
-        if (item.delay > 0) run.pending.push({ at: run.age + item.delay * (n + 1), start }); else start(frame);
-      }
+      if (!item.enabled || item.when !== when || !def) continue;
+      round(item, (f, nth) => {
+        const from = point();
+        if (run.alive >= run.def.most || (this.crowds.get(def) ?? 0) >= MAX_RUNS) return;
+        run.alive++; run.carries++;
+        this.crowds.set(def, (this.crowds.get(def) ?? 0) + 1);
+        const at = from !== undefined ? new THREE.Vector3().fromArray(this.def.emitPoints[run.def.model], from * 6) : born(run, item, f, new THREE.Vector3());
+        const child: EmitterRun = { def, age: 0, life: def.life, track: run.track, next: 0, matrix: new THREE.Matrix4(), rotation: new THREE.Quaternion(), binder: null, lens: run.lens, size: run.size, done: false, alive: 0, carries: 0, created: new Map(), pending: [], spread: { pos: def.pos.spread(), rot: def.rot.spread(), scl: def.scl.spread() }, parent: { run, at, scaled: item.scaled, injected: injected(item, nth, run.def.order) } };
+        this.runs.push(child);
+        this.sound(def);
+        this.startEffector(child, -1);
+      });
     }
   }
 
@@ -1245,7 +1234,7 @@ export class Effect {
     const def = this.def.emitters[0];
     if (def) {
       const run: EmitterRun = { def, age: 0, life: 0, next: 0, matrix: new THREE.Matrix4(), rotation: new THREE.Quaternion(), binder: null, lens: false, size: 1, done: false, alive: 0, carries: 0, created: new Map(), pending: [], spread: { pos: def.pos.spread(), rot: def.rot.spread(), scl: def.scl.spread() } };
-      const item: EmitterItem = { enabled: true, target: 0, probability: 100, limit: 1, delay: 0, scaled: true, turned: true, placed: true, grounded: false, life: -1, lifeRandom: 0, inject: null, tone: false };
+      const item: EmitterItem = { enabled: true, target: 0, probability: 100, when: 1, amount: 1, delay: 0, scaled: true, turned: true, placed: true, grounded: false, life: -1, lifeRandom: 0, inject: null, tone: false };
       for (const particle of this.def.particles) this.spawn(particle, run, 0, undefined, item);
     }
     this.group.userData.textures = this.particles.flatMap((p) => [...(p.flips ?? []), ...p.masks.map((m) => m.texture), ...(p.distort ? [p.distort.texture] : []), ...(p.palette ? [p.palette.texture] : [])]);
@@ -1927,8 +1916,8 @@ function born(run: EmitterRun, item: EmitterItem, frame: number, out: THREE.Vect
   if (def.kind === 3) return out.randomDirection().multiplyScalar(radius * Math.cbrt(Math.random()));
   if (def.kind !== 4) return out;
   if (def.ring) {
-    const turns = run.turns ??= new Map(), nth = turns.get(item) ?? 0, a = nth / def.ring * Math.PI * 2;
-    turns.set(item, nth + 1);
+    const a = (run.sent ?? 0) / def.ring * Math.PI * 2;
+    run.sent = ((run.sent ?? 0) + 1) % def.ring;
     // The first stands on Z. UNVERIFIED: which way round they go, and that they start at the foot.
     return out.set(Math.sin(a) * radius, 0, Math.cos(a) * radius);
   }

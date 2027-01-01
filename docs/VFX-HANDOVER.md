@@ -138,8 +138,6 @@ combine flags `TCCT`/`TCAT`, `Data`) reads `web/public/assets/vfx/**/<name>.json
 - A particle whose loop lies inside its life stays in the loop until it is let go. 79 of the 80 effects with
   such particles carry an order that does it; before, Diamond Dust's icicle circles went after 2 of their 8.6 seconds.
 - A head marker plays to its own end (Limit Cut's numbers take 8 s or more); only one without an end goes after 6 s.
-- A model emitter sends each particle from its next emit point, not every particle from every point, unless its
-  particles are numbered (UNVERIFIED for the numbered ones).
 - What makes the release's sky pale is its inverting sphere (`d1049sp08c0k1` particle 3), not the glows drawn over
   it: at t=12.3 the error against the recording is 76, without the three glows 64, with the inversion at half
   strength 53. Its texture is plain white there and its colour is as the file says, so why the game's is darker is open.
@@ -241,14 +239,10 @@ combine flags `TCCT`/`TCAT`, `Data`) reads `web/public/assets/vfx/**/<name>.json
   Its ground glow (particle 4, 25 m) took its emitter's scale of 4; an emitter item's influence
   type (`PICd`, VFXEditor's ParentInfluenceCoordOptions) says it should not, so items of type 0
   or 6, or 1/7 without `ICbS`, now keep only their owner's scale (`vfx.ts`). Its burst (particle 7) is cut by a TC3 mask that
-  scrolls off at frame 43; TC3/TC4 are now read (their joins: see the shaders below). The burst, core and flash (emitter 1, count 0 at frame 0, 1 at 30, 0 at 40 of its own age,
-  started at frame 30) came 1 s after the game's, which bursts with its radial blur at t≈24.05
-  and flashes at t≈25.35; the Maelstrom at 28.5 likewise bursts at 29.5. A create count now
-  reads a segment's type from its later key (VFXEditor's rule) and a step key's value from just
-  after the key before it, so the burst lands at frame 31 (UNVERIFIED beyond the Maelstrom and
-  the Oracle's cast, whose white burst moved to t≈11.7 against the game's 11.57). Read on the
-  timeline's frame instead, the Oracle's cast loses that burst (emitter 3, counts at 5–13,
-  started at 17); started with their timeline, emitters burst before the game's. Other curves
+  scrolls off at frame 43; TC3/TC4 are now read (their joins: see the shaders below). The burst, core and flash (emitter 1,
+  started at frame 30) come as it starts, with the game's radial blur at t≈24.05: their items are of `CrTm` 1, for which its
+  count (0 at frame 0, 1 at 30, 0 at 40) means nothing. For items of `CrTm` 0 a count still reads a segment's type from its
+  later key and a step key's value from just after the key before it (UNVERIFIED). Other curves
   still hold a step key's value, and `Curve.sample` takes a segment's type from its earlier key
   and draws spline as linear. Under this rule two emitters outside this fight emit only once
   or not at all: `m0253sp08c0k1` 5 and `d1049sp02c1k1` 0. Its white swirl
@@ -351,6 +345,10 @@ combine flags `TCCT`/`TCAT`, `Data`) reads `web/public/assets/vfx/**/<name>.json
 - A BNpcState row with `Slot` 2 makes the client warp the actor out by itself, 1.25 s after actor control 0x5FB (UNVERIFIED: read off
   Limit Cut's Kefka, the only one simulated).
 - An emitter with a life of 0 still makes its first round (19 files, the Exaflares' fire in P5 among them).
+- An emitter has at most `ClCn` particles and child emitters alive at once, all its items together; at that it makes no more until
+  one ends (0 or less: no limit). Read from the game's program: what makes one leaves when the emitter's count of living ones has
+  reached it, and the count falls as one is taken out. 30 in most emitters. Without it the smoke of FRU's House of Light had some
+  115 puffs to a cone where 7 and 8 are allowed, and filled the sky pink.
 - A cylinder emitter (`EVT` 4) with `GeMT` 3 sends what it makes round its `DivX` divisions in turn, the first on Z: 238 of 347 items
   number as many as the divisions. The other methods stay by chance. UNVERIFIED: which way round they go.
 - The page's caps (160 of a particle, 64 of a child emitter) count each kind in the file on its own. As one cap for the effect, 18 of
@@ -358,14 +356,13 @@ combine flags `TCCT`/`TCAT`, `Data`) reads `web/public/assets/vfx/**/<name>.json
 - UNVERIFIED: a boss's materials glow by its animation state (0x3E): state n of a slot plays `overlay/spn` of the model's
   `material.pap`, whose bones 1, 2, … are the materials by letter and move by the red, green and blue factor.
 - `ModelSkin` and `Dissolve` particles recolour a character or the floor; the page leaves them out.
-- Creation counts (`CrTm` 1, `CrCn`): an emitter left at the default interval of 30 creates the whole number at once, on a
-  model one for each next point (529 items ask for exactly as many as the model has points). With an interval of its own,
-  one lot at a time (UNVERIFIED).
-- An emitter has at most `ClCn` particles and child emitters alive at once, all its items together; at that it makes no more until
-  one ends (0 or less: no limit). Read from the game's program: what makes one leaves when the emitter's count of living ones has
-  reached it, and the count falls as one is taken out. 30 in most emitters. Without it the smoke of FRU's House of Light had some
-  115 puffs to a cone where 7 and 8 are allowed, and filled the sky pink.
+- When an item makes its things (`CrTm`), as the client does it: 1 makes all `CrCn` as the emitter starts and never looks at
+  the emitter's count (`CrC`) or interval; 0 makes `CrC` there and then again every interval, and has no use for `CrCn` or
+  `GenD`; 2 makes `CrCn` as the emitter ends. `CrPr` is rolled for each thing. UNVERIFIED: nothing of 2 when the effect is stopped.
+- A model emitter gives each thing one point, its items sharing one counter: the next (`GeMT` 1, 3; in the order of `VNum`, which is 0, 1, 2… in every file) or
+  any (0, 2). Sent from every point, Wave Cannon 2's sparks were five times as many and hid the arena in white.
 - An emitter that is over goes on placing what it made, until its owner leaves: P4 Eyes' orbs grow long after their emitters' 60 frames.
+- UNVERIFIED and not copied: the client's interval timer seems to make a round both as it runs out and as it is set again a frame later.
 - A body's own effect ends by its first trigger (KILL over some frames), not at once.
 - `Math.random` is a fixed sequence in the bench, so one particle more moves every ribbon after it: Crystallize Time at
   12.3 s scores 59 to 85 by that alone. Repeat a comparison with shifted rolls before blaming a change.
