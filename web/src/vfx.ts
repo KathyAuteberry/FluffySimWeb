@@ -1122,10 +1122,6 @@ export class Effect {
       if (!item.enabled || item.target < 0 || Math.random() * 100 >= item.probability) continue;
       const def = this.def.particles[item.target];
       if (!def || (debug.only && !debug.only.has(item.target)) || UNDRAWN.includes(def.kind)) continue;
-      // Distortion maps bend what is behind them (heat haze); the page has no refraction pass,
-      // and blended over the scene as colour they make dark slabs. Added, the same texture only
-      // lights up (a numbered waymark's stacked squares). UNVERIFIED.
-      if (!def.additive && /\/dist_[^/]*$/.test(this.def.textures[def.texture] ?? '')) continue;
       const points = run.def.kind === 5 && run.def.model >= 0 ? this.def.emitPoints[run.def.model]?.length / 6 || 0 : 0;
       const send = (at: number, nth: number, point?: number) => run.pending.push({ at: run.age + at, start: (f) => { if ((this.crowds.get(def) ?? 0) < MAX_PARTICLES) this.spawn(def, run, f, point, item, nth); } });
       for (let total = allowed(item), n = total; n > 0; n--) {
@@ -1714,12 +1710,15 @@ function patchMap(material: THREE.MeshBasicMaterial, def: ParticleDef, map: bool
     ...masks.map((k, i) => `m = texture2D(mask${i}, vMask${i}Uv${bent(k.def.uvSet)}); ${k.def.colorToAlpha ? toAlpha('m') : ''} ${COLOR_JOIN[k.def.color] ?? ''} ${ALPHA_JOIN[k.def.alpha] ?? ''}`),
     'diffuseColor *= c;',
   ].filter(Boolean).join('\n');
+  const within = def.drawMode === DrawMode.Screen || def.drawMode === DrawMode.Reverse;
   const extra = [...masks.map((k, i) => ({ map: `mask${i}`, uv: `vMask${i}Uv`, texture: k.texture, layout: layout(k.def.uvSet) })), ...(distort ? [{ map: 'bendMap', uv: 'vBendUv', texture: distort.texture, layout: layout(def.distort!.uvSet) }] : [])];
   material.onBeforeCompile = (shader) => {
     shader.fragmentShader = `${distort ? 'uniform float bendPower;\n' : ''}${shader.fragmentShader}`
       .replace('#include <map_fragment>', body)
-      // The game's targets hold no opacity past 1, and a blend by one would darken what is behind.
-      .replace('#include <opaque_fragment>', `diffuseColor.a = clamp(diffuseColor.a, 0.0, 1.0);\n#include <opaque_fragment>`)
+      // The game's targets hold no opacity past 1, and a blend by one would darken what is behind. Screen and Reverse
+      // multiply a colour by its opacity first and keep that within 1 (the game's particle shaders): past it, they would
+      // take light away from what is already bright.
+      .replace('#include <opaque_fragment>', `${within ? 'outgoingLight = clamp(outgoingLight * diffuseColor.a, 0.0, 1.0) / clamp(diffuseColor.a, 1e-4, 1.0);\n' : ''}diffuseColor.a = clamp(diffuseColor.a, 0.0, 1.0);\n#include <opaque_fragment>`)
       .replace('#include <colorspace_fragment>', '');
     if (distort) shader.uniforms.bendPower = distort.power;
     shader.uniforms.depthOffset = { value: def.depthOffset };
@@ -1745,7 +1744,7 @@ if (mvPosition.z < -0.11) gl_Position.z = nearer.z / nearer.w * gl_Position.w;`)
         .replace('#include <uv_vertex>', `#include <uv_vertex>\n${e.uv} = (${e.map}Transform * vec3(${e.layout}, 1.0)).xy;`);
     }
   };
-  material.customProgramCacheKey = () => [body, layout(def.uvSet), ...extra.map((e) => e.layout)].join('\n');
+  material.customProgramCacheKey = () => [body, String(within), layout(def.uvSet), ...extra.map((e) => e.layout)].join('\n');
 }
 
 function wraps(t: Tree | undefined): [THREE.Wrapping, THREE.Wrapping] { return [wrapMode(num(t, 'TBUT')), wrapMode(num(t, 'TBVT'))]; }

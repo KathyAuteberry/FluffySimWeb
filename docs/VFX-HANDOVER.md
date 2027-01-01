@@ -286,6 +286,13 @@ combine flags `TCCT`/`TCAT`, `Data`) reads `web/public/assets/vfx/**/<name>.json
   2026 the page added such textures after three.js had made the colour, so none of them was ever drawn.
 - Facing: `max(|n·v|, 1e-5)^FrC` runs from `ColB` at the rim to `ColE` in the middle.
 - Draw modes 9 to 12 are modes 1 to 4 with 8 added (files).
+- A texture named `dist_*` is drawn like any other when it is the first one. Until January 2027 the page left such alpha-blended
+  particles out as heat haze it could not draw. Eight of the 13 in the data are the black column every waymark stands in: without it
+  the spikes, the beam and the rising squares were lost against a bright floor.
+- Screen and Reverse multiply the colour by the opacity before either is cut to 1, then cut the product to 1 (`mul_sat` in the
+  particle shaders). Uncut, a glow past white took light away from what was already bright.
+- UNVERIFIED, not applied: on a floor that is fading out, the waymarks' spikes reach about 0.25 m below the ground. An offset of ten
+  times `DpOf` metres gives that, `DpOf` metres gives almost nothing. It would move some 20,000 particles.
 - A soft particle's opacity is `(distance to the scene / SPFR)²`, for flat ones too, and its place includes `DpOf`, which
   adds `DpOf / w` to clip z. The page squares the fade but still reads `DpOf` as metres and leaves flat particles whole: the
   flat rule with an offset of ten times `DpOf` metres (a near plane of 0.1 m, UNVERIFIED) covered FRU's Mirror, Mirror at
