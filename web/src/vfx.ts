@@ -1193,7 +1193,8 @@ export class Effect {
     object.matrixAutoUpdate = false;
     const group = run.lens ? this.lens : this.group;
     group.add(object);
-    const given = item.life >= 0 ? item.life + item.lifeRandom * Math.random() : -1, stretched = given > 0 && def.life > 0;
+    // A particle without an end keeps to that: the ice on Sanctity of the Ward's floor lies until its object goes.
+    const given = item.life >= 0 && def.life >= 0 ? item.life + item.lifeRandom * Math.random() : -1, stretched = given > 0 && def.life > 0;
     const life = stretched ? def.life : given >= 0 ? given : def.life >= 0 ? def.life + def.lifeRandom * Math.random() : -1;
     let spriteMesh: THREE.InstancedMesh | undefined;
     if (def.simple) {
