@@ -156,6 +156,15 @@ static class Arena
         return o;
     }
 
+    // UNVERIFIED as a rule: The Omega Protocol's galaxies, turning groups inside a tilted one, stand in the game as if
+    // the tilt were applied twice, with the group's own turn between. This order fits them to a few degrees.
+    private static Matrix4x4 TiltedTwice(Lumina.Data.Parsing.Common.Transformation own, Matrix4x4 parent)
+    {
+        if (!Matrix4x4.Decompose(parent, out _, out var tilt, out _) || Vector3.Transform(Vector3.UnitY, tilt).Y > 0.999f) return parent;
+        if (!Matrix4x4.Decompose(ToMatrix(own), out _, out var turn, out _)) return parent;
+        return Matrix4x4.CreateFromQuaternion(turn) * Matrix4x4.CreateFromQuaternion(tilt) * Matrix4x4.CreateFromQuaternion(Quaternion.Inverse(turn)) * parent;
+    }
+
     // sub: the object's place inside its top-level shared group as the client numbers it (an arena
     // snapshot's SubId), one byte of SGB instance id per nesting level, outermost first. An object outside any
     // shared group carries its own instance id there.
@@ -186,12 +195,14 @@ static class Arena
                 {
                     var o = places.TryGetValue(child.InstanceId, out var place) ? Moved(child, place) : child;
                     var with = moves;
+                    var under = world;
                     if (turns.TryGetValue(child.InstanceId, out var turn))
                     {
-                        motions.Add(turn with { Frame = Elements(ToMatrix(o.Transform) * world) });
+                        if (turn.Turn.On && child.Object is SharedGroupInstanceObject) under = TiltedTwice(o.Transform, world);
+                        motions.Add(turn with { Frame = Elements(ToMatrix(o.Transform) * under) });
                         with = [motions.Count - 1, .. moves ?? []];
                     }
-                    Collect(game, o, world, layer, placed, depth + 1, group, depth < 4 ? sub | (child.InstanceId & 0xFF) << (8 * (3 - depth)) : sub, with);
+                    Collect(game, o, under, layer, placed, depth + 1, group, depth < 4 ? sub | (child.InstanceId & 0xFF) << (8 * (3 - depth)) : sub, with);
                 }
                 break;
         }
