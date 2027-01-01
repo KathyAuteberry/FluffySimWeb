@@ -11,21 +11,23 @@ const LEVEL = 400, PATCH = 100, DRIFT = [13, 15];
 // horizon, and below the horizon its last one. Written as display values, like the fog.
 export class Sky {
   readonly mesh: THREE.Mesh;
-  private readonly uniforms = { picture: { value: null as THREE.Texture | null }, painted: { value: 0 }, tint: { value: new THREE.Color(1, 1, 1) }, haze: { value: new THREE.Color() }, hazed: { value: 0 }, below: { value: 0 }, mist: { value: new THREE.Color() }, eye: { value: new THREE.Vector3() }, drift: { value: new THREE.Vector2() } };
+  private readonly uniforms = { picture: { value: null as THREE.Texture | null }, painted: { value: 0 }, tint: { value: new THREE.Color(1, 1, 1) }, plain: { value: new THREE.Color() }, covered: { value: 0 }, haze: { value: new THREE.Color() }, hazed: { value: 0 }, below: { value: 0 }, mist: { value: new THREE.Color() }, eye: { value: new THREE.Vector3() }, drift: { value: new THREE.Vector2() } };
   private readonly pictures = new Map<string, THREE.Texture>();
 
   constructor() {
     this.mesh = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 16), new THREE.ShaderMaterial({
       side: THREE.BackSide, depthTest: false, depthWrite: false, uniforms: this.uniforms,
       vertexShader: 'varying vec3 way; void main() { way = position; gl_Position = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.0); }',
-      fragmentShader: `uniform sampler2D picture; uniform float painted, hazed, below; uniform vec3 haze, mist, eye, tint; uniform vec2 drift; varying vec3 way;
+      fragmentShader: `uniform sampler2D picture; uniform float painted, hazed, below; uniform vec3 haze, mist, eye, tint, plain; uniform float covered; uniform vec2 drift; varying vec3 way;
 float dice(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 float noise(vec2 p) { vec2 i = floor(p), f = fract(p), u = f * f * (3.0 - 2.0 * f);
   return mix(mix(dice(i), dice(i + vec2(1, 0)), u.x), mix(dice(i + vec2(0, 1)), dice(i + vec2(1, 1)), u.x), u.y); }
 void main() {
   vec3 d = normalize(way);
   float up = asin(clamp(d.y, 0.0, 1.0)) / 1.5707963;
-  vec3 sky = painted * tint * texture2D(picture, vec2(0.5, clamp(up, 0.02, 0.98))).rgb;
+  float under = smoothstep(0.02, -0.02, d.y);
+  vec3 sky = painted * mix(vec3(1.0), tint, under) * texture2D(picture, vec2(0.5, clamp(up, 0.02, 0.98))).rgb;
+  sky = mix(sky, plain, covered * (1.0 - under));
   vec3 fog = haze;
   // The mist's clouds, on a level far below the arena; towards the horizon they grow too fine to see.
   if (below > 0.0 && d.y < -0.05) {
@@ -47,8 +49,10 @@ void main() {
     this.uniforms.drift.value.y += DRIFT[1] * dt;
   }
 
-  // mist: how much of the haze's colour is the mist's.
-  show(url: string | null, haze: THREE.Color, mist: THREE.Color, hazed: number, below: number, tint: THREE.Color): void {
+  // mist: how much of the haze's colour is the mist's; tint: for what lies under the horizon; plain: one colour in place of the picture over it.
+  show(url: string | null, haze: THREE.Color, mist: THREE.Color, hazed: number, below: number, tint: THREE.Color, plain: THREE.Color | null): void {
+    this.uniforms.covered.value = plain ? 0.9 : 0;
+    if (plain) this.uniforms.plain.value.copy(plain);
     this.uniforms.tint.value.copy(tint);
     this.uniforms.mist.value.copy(mist);
     this.uniforms.haze.value.copy(haze);

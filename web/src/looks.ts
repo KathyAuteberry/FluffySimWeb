@@ -20,6 +20,10 @@ export const FIGURES: Record<string, number[]> = {
   '1122 77': [0.19, 0.37, 0.62], '1122 78': [0.85, 0.87, 1.11], '1122 79': [0.39, 0.56, 0.74], '1122 89': [0.88, 0.62, 1.34], '1122 174': [0.85, 0.87, 1.11], '1122 175': [0.85, 0.87, 1.11], '1122 176': [0.99, 0.85, 1.24],
 };
 // UNVERIFIED, measured in the same recordings: how much brighter the fog and the sky under the horizon show than in the weather.
-export const VOIDS: Record<string, number[]> = { '968 2': [5, 2.6, 6], '968 3': [1.1, 1.2, 1.7], '968 47': [1.5, 1.22, 1.29], '968 66': [2.35, 2.35, 3.28], '1122 79': [0.77, 1.5, 1.8], '1122 176': [1.25, 0.08, 1.61] };
+export const VOIDS: Record<string, number[]> = { '968 2': [11.3, 11.4, 16], '968 3': [1.1, 1.2, 1.7], '968 47': [1.5, 1.22, 1.29], '968 66': [2.35, 2.35, 3.28], '1122 79': [0.77, 1.5, 1.8], '1122 176': [1.25, 0.08, 1.61] };
 // UNVERIFIED: what everything far away fades into where a recording shows another colour than the weather's fog, sky included.
 export const FAR_HAZE: Record<string, number> = { '968 2': 0xa5582c };
+// UNVERIFIED, as above: how far away that colour is all there is, in metres.
+export const FAR_REACH: Record<string, number> = { '968 2': 600 };
+// UNVERIFIED, measured in recordings: the colour over the horizon where the game's clouds hide the weather's sky.
+export const SKIES: Record<string, number> = { '968 3': 0x184a84, '968 47': 0x053273, '968 66': 0x5c0f4a };

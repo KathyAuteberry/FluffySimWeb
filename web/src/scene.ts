@@ -1,5 +1,5 @@
 import { t } from './i18n';
-import { DIMMED, FAR_HAZE, FIGURES, INDOORS, LAMPS, VOIDS } from './looks';
+import { DIMMED, FAR_HAZE, FAR_REACH, FIGURES, INDOORS, LAMPS, SKIES, VOIDS } from './looks';
 import { npcName } from './names';
 import * as THREE from 'three';
 import type { Actor, Snapshot, Waymark } from './types';
@@ -716,13 +716,14 @@ export class SceneView {
     const mist = look.mist * MIST_SKY, high = new THREE.Color().setRGB(...look.skyHigh.slice(0, 3).map((c) => c / 255) as [number, number, number], THREE.SRGBColorSpace).toArray();
     this.haze.color.setRGB(...[0, 1, 2].map((i) => Math.min(1, look.fog[i] / 255 + mist * high[i])) as [number, number, number], THREE.LinearSRGBColorSpace);
     if (far !== undefined) this.haze.color.copy(shownAs(far));
-    const tint = new THREE.Color().fromArray(VOIDS[place] ?? [1, 1, 1]);
+    // With a colour of its own for what is far away, only the fog under the arena takes the void's.
+    const lift = new THREE.Color().fromArray(VOIDS[place] ?? [1, 1, 1]), tint = far === undefined ? lift : new THREE.Color(1, 1, 1);
     this.haze.color.multiply(tint);
     this.haze.near = look.fogNear;
-    this.haze.far = look.fogNear + (look.fogFar - look.fogNear) / Math.max(0.001, look.fogMost);
+    this.haze.far = FAR_REACH[place] ?? look.fogNear + (look.fogFar - look.fogNear) / Math.max(0.001, look.fogMost);
     if (mist) { this.haze.near = MIST[0]; this.haze.far = MIST[1]; }
-    lightBackdrop(look, this.haze, !mist);
-    this.sky.show(look.sky ? `${import.meta.env.BASE_URL}assets/territory/${this.arenaTerritory}/sky-${look.sky}.png` : null, this.haze.color, new THREE.Color().setRGB(mist * high[0], mist * high[1], mist * high[2], THREE.LinearSRGBColorSpace), far !== undefined ? 1 : look.fogOnSky * Math.min(1, look.fogMost), mist ? 1 : 0, tint);
+    lightBackdrop(look, far === undefined ? this.haze : new THREE.Fog(this.haze.color.clone().multiply(lift), look.fogNear, look.fogFar), !mist);
+    this.sky.show(look.sky ? `${import.meta.env.BASE_URL}assets/territory/${this.arenaTerritory}/sky-${look.sky}.png` : null, this.haze.color, new THREE.Color().setRGB(mist * high[0], mist * high[1], mist * high[2], THREE.LinearSRGBColorSpace), look.fogOnSky * Math.min(1, look.fogMost), mist || far !== undefined ? 1 : 0, tint, SKIES[place] === undefined ? null : shownAs(SKIES[place]));
   }
 
   // Where nobody knows which layers belong to a phase, the lights of every phase shine at once (111 in
