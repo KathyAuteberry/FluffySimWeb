@@ -29,6 +29,9 @@ export class ScreenPipeline {
   // to black or white. Only a weather that bends the curve uses it: the fitted grading above already
   // holds the others' small brightness and contrast.
   readonly filter = new THREE.Vector4(0, 0, 0, 1);
+  // The recordings of some duties went through a ReShade colour preset: cooler greys, stronger colours. With this on,
+  // the fitted grading stays out and the preset's own curve, as a polynomial near it, comes last.
+  readonly preset = { value: false };
   private readonly scene = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
   private blurred: THREE.WebGLRenderTarget | null = null;
   private readonly mips = Array.from({ length: LEVELS }, () => new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false }));
@@ -84,10 +87,11 @@ export class ScreenPipeline {
       gl_FragColor = vec4(s / 16.0, 1.0);
     }`, THREE.AdditiveBlending);
 
-  private readonly outMaterial = pass({ tScene: { value: null }, tBloom: { value: null }, strength: { value: 0 }, grade: { value: new THREE.Vector4() }, filmed: { value: this.filter } }, `
+  private readonly outMaterial = pass({ tScene: { value: null }, tBloom: { value: null }, strength: { value: 0 }, grade: { value: new THREE.Vector4() }, filmed: { value: this.filter }, preset: this.preset }, `
     uniform sampler2D tScene, tBloom;
     uniform float strength;
     uniform vec4 grade, filmed;
+    uniform bool preset;
     varying vec2 vUv;
     void main() {
       vec3 c = max(texture2D(tScene, vUv).rgb, 0.0) + strength * texture2D(tBloom, vUv).rgb;
@@ -98,6 +102,16 @@ export class ScreenPipeline {
         c = clamp(c, 0.0, 1.0);
         c = mix(mix(c * 0.5, (c - filmed.z) * (0.5 / (filmed.w - filmed.z) + 0.5) + filmed.z * 0.5, step(filmed.z, c)), c * 0.5 + 0.5, step(filmed.w + 1e-6, c));
         c = (c * (1.0 - filmed.x) + filmed.x - 0.5) / (1.0 - filmed.y) + 0.5;
+      }
+      if (preset) {
+        c = clamp(c, 0.0, 1.0);
+        c = vec3(0.856, 0.021, 0.083) * c.r + vec3(0.051, 0.761, 0.043) * c.g + vec3(-0.046, 0.046, 0.782) * c.b
+        + vec3(1.270, -0.462, -0.526) * c.r * c.r + vec3(-0.388, 1.476, -0.404) * c.g * c.g + vec3(-0.525, -0.912, 1.531) * c.b * c.b
+        + vec3(0.433, 0.140, -0.425) * c.r * c.g + vec3(-0.869, 0.131, 0.431) * c.g * c.b + vec3(0.183, -0.071, 0.288) * c.b * c.r
+        + vec3(-1.758, 0.721, 0.742) * c.r * c.r * c.r + vec3(0.624, -1.758, 0.648) * c.g * c.g * c.g + vec3(0.923, 1.251, -1.934) * c.b * c.b * c.b
+        + vec3(0.791, -1.044, 0.262) * c.r * c.r * c.g + vec3(1.334, 0.117, -1.083) * c.r * c.r * c.b + vec3(-1.152, 0.839, 0.107) * c.g * c.g * c.r
+        + vec3(0.531, 1.016, -1.120) * c.g * c.g * c.b + vec3(-1.310, -0.260, 0.862) * c.b * c.b * c.r + vec3(0.342, -1.281, 0.830) * c.b * c.b * c.g
+        + vec3(-0.203, 0.343, -0.126) * c.r * c.g * c.b;
       }
       gl_FragColor = vec4(c, 1.0);
     }`);
@@ -148,7 +162,8 @@ export class ScreenPipeline {
     out.tScene.value = frame.texture;
     out.tBloom.value = this.mips[0].texture;
     out.strength.value = this.look.bloom;
-    out.grade.value.set(this.look.saturation, this.look.contrast, this.look.gain, this.look.spill);
+    if (this.preset.value) out.grade.value.set(1, 1, 1, this.look.spill);
+    else out.grade.value.set(this.look.saturation, this.look.contrast, this.look.gain, this.look.spill);
     this.draw(renderer, this.outMaterial, null);
   }
 

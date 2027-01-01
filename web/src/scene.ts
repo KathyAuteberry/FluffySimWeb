@@ -1,5 +1,5 @@
 import { t } from './i18n';
-import { DIMMED, FAR_HAZE, FAR_REACH, FIGURES, INDOORS, LAMPS, SKIES, VOIDS } from './looks';
+import { DIMMED, FAR_HAZE, FAR_REACH, FIGURES, INDOORS, LAMPS, METALS, PRESET, SKIES, VOIDS } from './looks';
 import { npcName } from './names';
 import * as THREE from 'three';
 import type { Actor, Snapshot, Waymark } from './types';
@@ -700,6 +700,7 @@ export class SceneView {
     this.arenaSun.color.setHex(0xffffff); this.arenaSun.intensity = PLAIN_SUN;
     this.sky.mesh.visible = !!look;
     this.screen.filter.fromArray(look?.filter ?? [0, 0, 0, 1]);
+    this.screen.preset.value = PRESET.has(String(this.arenaTerritory));
     if (!look) { this.haze.color.copy(shownAs(NIGHT)); this.haze.near = 60; this.haze.far = 160; return; }
     if (around) {
       this.arenaFill.color.fromArray(around.map((v, i) => v * (indoors?.around[i] ?? 1))); this.arenaFill.groundColor.copy(this.arenaFill.color); this.arenaFill.intensity = GAME_LIGHT;
@@ -1450,7 +1451,8 @@ function shadeAsGame(material: THREE.Material): THREE.Material {
   const layered = !!data.layers && !(material.aoMap && Number(material.aoMap.userData.bytes) < BLANK);
   if (data.layers && !layered) material.aoMap = null;
   const ground = /^bg(uvscroll)?\.shpk$/.test(data.shader) && (data.shader === 'bg.shpk' || !material.emissiveMap) && !!material.map;
-  if (ground) drawGround(material, data, layered);
+  const metal = METALS.find((m) => m.name.test(material.name)), by = (v: number[] | undefined, k: number[]) => v && rgb(v).map((c, i) => c * k[i]);
+  if (ground) drawGround(material, metal ? { ...data, diffuse: by(data.diffuse, metal.lit), multiDiffuse: by(data.multiDiffuse, metal.lit), emissive: by(data.emissive, metal.glow), multiEmissive: by(data.multiEmissive, metal.glow) } : data, layered);
   else if (layered) material.aoMap = null;
   else if (data.diffuse) material.color.multiply(new THREE.Color(...rgb(data.diffuse)));
   if (material.emissiveMap && data.emissive) {
