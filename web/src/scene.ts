@@ -1,5 +1,5 @@
 import { t } from './i18n';
-import { DIMMED, FAR_HAZE, FIGURES, INDOORS, VOIDS } from './looks';
+import { DIMMED, FAR_HAZE, FIGURES, INDOORS, LAMPS, VOIDS } from './looks';
 import { npcName } from './names';
 import * as THREE from 'three';
 import type { Actor, Snapshot, Waymark } from './types';
@@ -684,9 +684,9 @@ export class SceneView {
   private lightArena(): void {
     const { phase, weather } = this.shownState, look = this.weather?.looks[weather], own = FILLS[`${this.arenaTerritory} ${phase}`];
     const around = GAME_LIT[this.arenaTerritory]?.includes(weather) ? look?.around : undefined;
-    const place = `${this.arenaTerritory} ${weather}`, indoors = INDOORS[place], far = FAR_HAZE[place], dim = DIMMED[place], lamps: Lamp[] = [];
+    const place = `${this.arenaTerritory} ${weather}`, indoors = INDOORS[place], far = FAR_HAZE[place], dim = DIMMED[place], lent = LAMPS[place], lamps: Lamp[] = [];
     this.arena?.traverse((o) => {
-      if (o.userData.light) { lightLamp(o as THREE.SpotLight, !!around); if (indoors) (o as THREE.SpotLight).intensity *= indoors.lamps; }
+      if (o.userData.light) { lightLamp(o as THREE.SpotLight, !!around); if (indoors) (o as THREE.SpotLight).intensity *= indoors.lamps; if (lent) (o as THREE.SpotLight).color.multiply(new THREE.Color().fromArray(lent)); }
       if (o.userData.lamp && o.visible && around) lamps.push(o.userData.lamp as Lamp);
     });
     lightByLamps(lamps, this.arenaCentre);
@@ -1481,7 +1481,9 @@ const FLOOR_LIGHT = 8, MOST_LIGHTS = 6;
 const FLOOR_POINTS = [[0, 0], ...Array.from({ length: 8 }, (_, i) => [12 * Math.sin(i * Math.PI / 4), 12 * Math.cos(i * Math.PI / 4)])];
 function layoutLight(l: LayoutLight, origin: THREE.Vector3): THREE.Object3D | null {
   if (l.type !== 'Spot') return null;
-  if (Math.hypot(l.position[0] - origin.x, l.position[2] - origin.z) > 30) return null;
+  // A lamp high up counts by where its light lands.
+  const fall = l.position[1] > 60 && l.direction[1] < 0 ? (l.position[1] - origin.y) / -l.direction[1] : 0;
+  if (Math.hypot(l.position[0] + l.direction[0] * fall - origin.x, l.position[2] + l.direction[2] * fall - origin.z) > 30) return null;
   const color = new THREE.Color().setRGB(l.color[0] / 255, l.color[1] / 255, l.color[2] / 255, THREE.SRGBColorSpace);
   // UNVERIFIED: the game's intensity scale and cone, matched by eye to retail's floor colour.
   const spot = new THREE.SpotLight(color, l.intensity * 0.14, 0, THREE.MathUtils.degToRad(l.cone), 0.3, 0);
