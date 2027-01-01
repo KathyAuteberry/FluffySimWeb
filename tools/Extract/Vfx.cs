@@ -175,10 +175,8 @@ static class Vfx
             var tex = game.GetFile<TexFile>(path);
             if (tex is null) { Console.WriteLine($"  missing {path}"); return; }
             var (bgra, w, h) = Png.Downscale(WithClearTexels(tex), tex.Header.Width, tex.Header.Height, opts.MaxTexture);
-            // UNVERIFIED: an alpha-only texture is a mask the particle colours. An opaque one stays
-            // opaque: a particle that wants its brightness as alpha says so (bC2A).
-            if (Enumerable.Range(0, w * h).All(i => bgra[i * 4] == 0 && bgra[i * 4 + 1] == 0 && bgra[i * 4 + 2] == 0))
-                for (var i = 0; i < w * h; i++) bgra[i * 4] = bgra[i * 4 + 1] = bgra[i * 4 + 2] = 255;
+            // An alpha-only texture stays black, as the game's shaders read it: the particles that only mask
+            // with one leave its colour out (TCCT 0), and the ones that add it gain nothing.
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
             File.WriteAllBytes(target, Png.FromBgra(bgra, w, h));
         }

@@ -226,6 +226,9 @@ interface MaskDef { texture: number; uvSet: number; wrap: [THREE.Wrapping, THREE
 // A texture whose red and green push the UV sets it names (TD).
 interface DistortDef { texture: number; uvSet: number; wrap: [THREE.Wrapping, THREE.Wrapping]; targets: boolean[]; power: Curve | null }
 
+// A colour ramp the first texture's values are looked up in, channel by channel, moved along it by `offset`.
+interface PaletteDef { texture: number; wrap: THREE.Wrapping; offset: Curve | null }
+
 interface FresnelDef { power: number; begin: number[]; end: number[] }
 
 interface ParticleDef {
@@ -253,6 +256,7 @@ interface ParticleDef {
   texture: number; uvSet: number; uvSets: UvSet[]; wrap: [THREE.Wrapping, THREE.Wrapping]; colorToAlpha: boolean;
   tint: boolean; cutout: boolean; // Whether the first texture gives its colour and its opacity.
   distort: DistortDef | null;
+  palette: PaletteDef | null;
   depthOffset: number;
   // A powder sprite's depth is taken this many of its sizes nearer the camera (CnOf): a light burst
   // half a size nearer stands before the floor it is centred on, a whole disc.
@@ -532,6 +536,7 @@ class EffectDef {
             colorToAlpha: num(t, 'bC2A') !== 0, color: num(t, 'TCCT'), alpha: num(t, 'TCAT'),
           })),
         distort: distortOf(get<Tree>(p, 'TD')),
+        palette: paletteOf(get<Tree>(p, 'TP')),
         // UNVERIFIED: culling 1 keeps a model's outer faces, 2 its inner ones (a release's dark
         // sphere is a backdrop, not a ball over the arena).
         side: num(p, 'CulT') === 1 ? THREE.FrontSide : num(p, 'CulT') === 2 ? THREE.BackSide : THREE.DoubleSide,
@@ -715,6 +720,7 @@ interface Particle {
   tone: boolean;
   soft: { value: number } | null;
   distort: { texture: THREE.Texture; power: { value: number } } | null;
+  palette: { texture: THREE.Texture; offset: { value: number } } | null;
   joined: boolean; // Drawn this frame by a batch instead of its own mesh.
   spread: Spread;
   middle: THREE.Vector3; reach: number; // The sphere its sprites fill.
@@ -1177,7 +1183,7 @@ export class Effect {
       const item: EmitterItem = { enabled: true, target: 0, probability: 100, limit: 1, delay: 0, scaled: true, turned: true, placed: true, life: -1, lifeRandom: 0, inject: null, tone: false };
       for (const particle of this.def.particles) this.spawn(particle, run, 0, undefined, item);
     }
-    this.group.userData.textures = this.particles.flatMap((p) => [...(p.flips ?? []), ...p.masks.map((m) => m.texture), ...(p.distort ? [p.distort.texture] : [])]);
+    this.group.userData.textures = this.particles.flatMap((p) => [...(p.flips ?? []), ...p.masks.map((m) => m.texture), ...(p.distort ? [p.distort.texture] : []), ...(p.palette ? [p.palette.texture] : [])]);
     const batches = this.def.particles.filter((d) => this.batches(d)).map((d) => this.batch(d, 0).mesh).filter((m) => !m.parent);
     for (const m of batches) this.group.add(m);
     return { group: this.group, dispose: () => { for (const p of this.particles) this.discard(p); for (const m of batches) m.removeFromParent(); } };
@@ -1198,7 +1204,7 @@ export class Effect {
       const v = this.def.modelVertices[run.def.model];
       if (v?.length) { const i = Math.floor(Math.random() * (v.length / 3)) * 3; origin.set(v[i], v[i + 1], v[i + 2]); }
     }
-    const { object, material, masks, flips, distort, soft } = this.look(def);
+    const { object, material, masks, flips, distort, palette, soft } = this.look(def);
     object.matrixAutoUpdate = false;
     const group = run.lens ? this.lens : this.group;
     group.add(object);
@@ -1224,7 +1230,7 @@ export class Effect {
       group.add(spriteMesh);
     }
     this.crowds.set(def, (this.crowds.get(def) ?? 0) + 1);
-    this.particles.push({ def, flips, flip: def.flips?.random ? Math.floor(Math.random() * def.flips.list.length) : 0, age: 0, life, pace: stretched ? def.life / given : 1, loose: !holds(def, life), origin, onPoint: point !== undefined, listed: this.def.emitters.indexOf(run.def) * 256 + run.def.particles.indexOf(item), emitter: run, object, material, masks, sprites: def.simple ? [] : undefined, spriteMesh, nextSprite: 0, released: 0, scaled: item.scaled, turned: item.turned, injected: injected(item, nth, run.def.order), placed: item.placed, tone: item.tone, soft, distort, joined: false, spread: { pos: def.pos.spread(), rot: def.rot.spread(), scl: def.scl.spread(), uv: def.uvSets.map((u) => ({ scale: u.scale.spread(), scroll: u.scroll.spread(), turn: u.turn?.() ?? 0 })) }, middle: new THREE.Vector3(), reach: 0, seen: null });
+    this.particles.push({ def, flips, flip: def.flips?.random ? Math.floor(Math.random() * def.flips.list.length) : 0, age: 0, life, pace: stretched ? def.life / given : 1, loose: !holds(def, life), origin, onPoint: point !== undefined, listed: this.def.emitters.indexOf(run.def) * 256 + run.def.particles.indexOf(item), emitter: run, object, material, masks, sprites: def.simple ? [] : undefined, spriteMesh, nextSprite: 0, released: 0, scaled: item.scaled, turned: item.turned, injected: injected(item, nth, run.def.order), placed: item.placed, tone: item.tone, soft, distort, palette, joined: false, spread: { pos: def.pos.spread(), rot: def.rot.spread(), scl: def.scl.spread(), uv: def.uvSets.map((u) => ({ scale: u.scale.spread(), scroll: u.scroll.spread(), turn: u.turn?.() ?? 0 })) }, middle: new THREE.Vector3(), reach: 0, seen: null });
   }
 
   // A particle's mesh and shader.
@@ -1239,6 +1245,9 @@ export class Effect {
     const bend = def.distort && this.def.texture(def.distort.texture);
     const distort = bend ? { texture: bend, power: { value: 0 } } : null;
     if (bend) { bend.wrapS = def.distort!.wrap[0]; bend.wrapT = def.distort!.wrap[1]; }
+    const ramp = def.palette && this.def.texture(def.palette.texture);
+    const palette = ramp ? { texture: ramp, offset: { value: 0 } } : null;
+    if (ramp) ramp.wrapS = ramp.wrapT = def.palette!.wrap;
     const material = new THREE.MeshBasicMaterial({
       map, transparent: true, depthWrite: false, depthTest: def.depthTest,
       side: def.kind === Kind.Model || def.kind === Kind.LightModel || ([Kind.Disc, Kind.Quad].includes(def.kind) && !def.billboard && !def.axisY) ? def.side : THREE.DoubleSide, fog: false,
@@ -1249,19 +1258,19 @@ export class Effect {
     });
     setBlend(material, def.drawMode);
     const object = this.makeObject(def, material);
-    patchMap(material, def, !!map, masks, distort, (object as THREE.Mesh).geometry);
+    patchMap(material, def, !!map, masks, distort, palette, (object as THREE.Mesh).geometry);
     if (def.fresnel && (object as THREE.Mesh).geometry?.getAttribute('normal')) withFresnel(material, def.fresnel);
     const soft = def.soft && !def.simple && (PLANAR.includes(def.kind) || def.kind === Kind.Model || def.kind === Kind.LightModel) ? { value: 0 } : null;
     if (soft) withSoftFade(material, soft, this.def.softRange);
     if (GROUND.includes(def.kind)) withGround(material);
     if (def.drawMode === DrawMode.Reverse) object.onAfterRender = clearNegatives;
     object.renderOrder = def.priority; // Higher draw priority draws later, over the rest.
-    return { object, material, masks, flips, distort, soft };
+    return { object, material, masks, flips, distort, palette, soft };
   }
 
   // Whether particles of a kind can be drawn as one batch.
   batches(def: ParticleDef): boolean {
-    return def.joins ??= !def.simple && !def.flips && def.drawMode !== DrawMode.Reverse && !STRIPS.includes(def.kind) && !(def.ring?.width && def.ring.width.keys.length > 1)
+    return def.joins ??= !def.simple && !def.flips && !def.palette && def.drawMode !== DrawMode.Reverse && !STRIPS.includes(def.kind) && !(def.ring?.width && def.ring.width.keys.length > 1)
       && fitsBatch((def.texture >= 0 ? 1 : 0) + def.masks.length + (def.distort ? 1 : 0), layoutsOf(def, this.def.models[def.model]).filter((l) => l !== 'uv').length + (def.fresnel ? 1 : 0));
   }
 
@@ -1341,6 +1350,7 @@ export class Effect {
       if (bendUv) { placeTexture(pt.distort.texture, bendUv, f, pt.spread.uv[def.distort!.uvSet]); pt.distort.texture.updateMatrix(); }
       pt.distort.power.value = (def.distort!.power?.value(f) ?? 0);
     }
+    if (pt.palette) pt.palette.offset.value = def.palette!.offset?.value(f) ?? 0;
     const local = def.pos.sample(f, v1);
     const scale = def.scl.sample(f, v3);
     const rot = def.rot.sample(f, v2);
@@ -1707,7 +1717,7 @@ function layoutsOf(def: ParticleDef, model: THREE.BufferGeometry | undefined): s
   return [...new Set([...(def.texture >= 0 ? [def.uvSet] : []), ...def.masks.map((m) => m.uvSet), ...(def.distort ? [def.distort.uvSet] : [])].map((set) => layoutOf(set, geometry)))];
 }
 
-function patchMap(material: THREE.MeshBasicMaterial, def: ParticleDef, map: boolean, masks: { def: MaskDef; texture: THREE.Texture }[], distort: Particle['distort'], geometry: THREE.BufferGeometry | undefined): void {
+function patchMap(material: THREE.MeshBasicMaterial, def: ParticleDef, map: boolean, masks: { def: MaskDef; texture: THREE.Texture }[], distort: Particle['distort'], palette: Particle['palette'], geometry: THREE.BufferGeometry | undefined): void {
   const layout = (set: number) => layoutOf(set, geometry);
   // The texture's luminance becomes its opacity and its colour plain white, as the game's own particle shaders
   // do it (apricot_shape.shpk, apricot_model.shpk). Keeping a hue blew up the compression noise of near-black
@@ -1720,13 +1730,16 @@ function patchMap(material: THREE.MeshBasicMaterial, def: ParticleDef, map: bool
     map ? `c = texture2D(map, vMapUv${bent(def.uvSet)});` : '',
     map && def.colorToAlpha ? toAlpha('c') : '',
     map && !def.tint ? 'c.rgb = vec3(1.0);' : '', map && !def.cutout ? 'c.a = 1.0;' : '',
+    palette ? 'c += paletteOffset;\nc = vec4(ramp(c.r).r, ramp(c.g).g, ramp(c.b).b, ramp(c.a).a);' : '',
     ...masks.map((k, i) => `m = texture2D(mask${i}, vMask${i}Uv${bent(k.def.uvSet)}); ${k.def.colorToAlpha ? toAlpha('m') : ''} ${COLOR_JOIN[k.def.color] ?? ''} ${ALPHA_JOIN[k.def.alpha] ?? ''}`),
     'diffuseColor *= c;',
   ].filter(Boolean).join('\n');
   const within = def.drawMode === DrawMode.Screen || def.drawMode === DrawMode.Reverse;
   const extra = [...masks.map((k, i) => ({ map: `mask${i}`, uv: `vMask${i}Uv`, texture: k.texture, layout: layout(k.def.uvSet) })), ...(distort ? [{ map: 'bendMap', uv: 'vBendUv', texture: distort.texture, layout: layout(def.distort!.uvSet) }] : [])];
   material.onBeforeCompile = (shader) => {
-    shader.fragmentShader = `${distort ? 'uniform float bendPower;\n' : ''}${shader.fragmentShader}`
+    // At its full size: where a value jumps, the smaller sizes would mix the ramp's ends.
+    const ramp = 'uniform sampler2D paletteMap;\nuniform float paletteOffset;\nvec4 ramp(float at) { return textureLod(paletteMap, vec2(at, 1.0 - at), 0.0); }\n';
+    shader.fragmentShader = `${distort ? 'uniform float bendPower;\n' : ''}${palette ? ramp : ''}${shader.fragmentShader}`
       .replace('#include <map_fragment>', body)
       // The game's targets hold no opacity past 1, and a blend by one would darken what is behind. Screen and Reverse
       // multiply a colour by its opacity first and keep that within 1 (the game's particle shaders): past it, they would
@@ -1734,6 +1747,7 @@ function patchMap(material: THREE.MeshBasicMaterial, def: ParticleDef, map: bool
       .replace('#include <opaque_fragment>', `${within ? 'outgoingLight = clamp(outgoingLight * diffuseColor.a, 0.0, 1.0) / clamp(diffuseColor.a, 1e-4, 1.0);\n' : ''}diffuseColor.a = clamp(diffuseColor.a, 0.0, 1.0);\n#include <opaque_fragment>`)
       .replace('#include <colorspace_fragment>', '');
     if (distort) shader.uniforms.bendPower = distort.power;
+    if (palette) { shader.uniforms.paletteMap = { value: palette.texture }; shader.uniforms.paletteOffset = palette.offset; }
     shader.uniforms.depthOffset = { value: def.depthOffset };
     shader.uniforms.centerOffset = { value: def.centerOffset };
     // UNVERIFIED: the depth offset read as metres toward the camera, in depth only.
@@ -1765,6 +1779,11 @@ function wraps(t: Tree | undefined): [THREE.Wrapping, THREE.Wrapping] { return [
 function distortOf(t: Tree | undefined): DistortDef | null {
   if (!num(t, 'bEna') || num(t, 'TxNo', -1) < 0) return null;
   return { texture: num(t, 'TxNo'), uvSet: num(t, 'UvSN'), wrap: wraps(t), targets: ['bT1', 'bT2', 'bT3', 'bT4'].map((n) => num(t, n) !== 0), power: Curve.of(get(t, 'DPow')) };
+}
+
+function paletteOf(t: Tree | undefined): PaletteDef | null {
+  if (!num(t, 'bEna') || num(t, 'TxNo', -1) < 0) return null;
+  return { texture: num(t, 'TxNo'), wrap: wrapMode(num(t, 'TBT')), offset: Curve.of(get(t, 'POff')) };
 }
 
 // The format's border types are 0 repeat, 1 clamp, 2 mirror. Many telegraphs hold half a picture and mirror it.

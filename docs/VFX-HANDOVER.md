@@ -284,6 +284,10 @@ combine flags `TCCT`/`TCAT`, `Data`) reads `web/public/assets/vfx/**/<name>.json
   in order, before facing and before the particle's own colour: colour 0 multiplies, 1 adds, 2 subtracts, 3 takes the
   larger and 4 the smaller, 5 leaves it; opacity multiplies, takes the larger or smaller, or is left. Until December
   2026 the page added such textures after three.js had made the colour, so none of them was ever drawn.
+- An opacity-only texture (A8, and the others that hold no colour) is black to the shader. Until January 2027 the extractor wrote
+  417 of them white, so each of the 140 particles that add one (`TCCT` 1) gained full white: the cone telegraphs hold two and burned out.
+- A palette (`TP`, 95 particles) recolours the first texture before the others join: each channel's value plus `POff` is the place
+  in the ramp its own channel is read from. With `bC2A` only the opacity varies. UNVERIFIED: that `POff` is added as it stands.
 - Facing: `max(|n·v|, 1e-5)^FrC` runs from `ColB` at the rim to `ColE` in the middle.
 - Draw modes 9 to 12 are modes 1 to 4 with 8 added (files).
 - A texture named `dist_*` is drawn like any other when it is the first one. Until January 2027 the page left such alpha-blended
