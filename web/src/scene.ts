@@ -97,6 +97,7 @@ class ActorAnimation {
     const has = (name: string): string | null => (this.clip(name) ? name : null);
     if (cast[0] === '=') return [has(`cast_${cast.slice(1)}`), null];
     if (cast === 'magic') return [has('_mgc_thm_1'), has('_mgc_thm_2lp')];
+    if (cast.startsWith('mgc_')) return [has(`_${cast}_1`), has(`_${cast}_2lp`)];
     const paired = /^(show|hide)_(.+)$/.exec(cast);
     return paired ? [has(`_${paired[1]}_sp_${paired[2]}_start`), has(`_${paired[1]}_sp_${paired[2]}_loop`)] : [has(`_sp_${cast}_1`), has(`_sp_${cast}_2lp`)];
   }
