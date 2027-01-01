@@ -132,7 +132,7 @@ static class Human
         bool Own(string key, string? name)
         {
             key = key.Replace("[SKL_ID]", $"c{race}");
-            if (key == "" || game.GetFile($"chara/human/c{race}/animation/a0001/bt_common/{key}.pap") is not { Data.Length: > 32 } file) return false;
+            if (key == "" || (game.GetFile($"chara/human/c{race}/animation/a0001/bt_common/{key}.pap") ?? (WithWeapon.TryGetValue(key, out var folder) ? ByHash(game, folder, key) : null)) is not { Data.Length: > 32 } file) return false;
             Borrowed(file, _ => true, name, $"c{race}");
             return true;
         }
@@ -171,9 +171,21 @@ static class Human
             .Where(a => a.ClassJobCategory.ValueNullable is { RowId: not 0 } c && has?.GetValue(c) is true && a.AnimationEnd.RowId != 0);
     }
 
-    private static Lumina.Data.FileResource? ByHash(GameData game, string folder, uint file)
+    // Haurchefant's, Estinien's and Ysayle's own actions lie with their weapon's animations, in folders known by hash only.
+    private static readonly Dictionary<string, uint> WithWeapon = new()
     {
-        var hash = (ulong)GameData.ParseFilePath(folder + "/x").FolderHash << 32 | file;
+        ["human_sp/c0501/human_sp130"] = 0xE04927C7, ["human_sp/c0501/human_sp131"] = 0x07548150,
+        ["mon_sp/c0501/hide/mon_sp007"] = 0xA5C79175, ["mon_sp/c0601/hide/mon_sp002"] = 0xAF7E9E02,
+    };
+
+    private static Lumina.Data.FileResource? ByHash(GameData game, uint folder, string key) =>
+        ByHash(game, (ulong)folder << 32 | (uint)GameData.ParseFilePath($"chara/{key}.pap").IndexHash);
+
+    private static Lumina.Data.FileResource? ByHash(GameData game, string folder, uint file) =>
+        ByHash(game, (ulong)GameData.ParseFilePath(folder + "/x").FolderHash << 32 | file);
+
+    private static Lumina.Data.FileResource? ByHash(GameData game, ulong hash)
+    {
         foreach (var category in game.Repositories.Values.SelectMany(r => r.Categories.Values).SelectMany(c => c))
             if (category.IndexHashTableEntries?.TryGetValue(hash, out var entry) == true) return category.GetFile<Lumina.Data.FileResource>(entry.DataFileId, entry.Offset);
         return null;
