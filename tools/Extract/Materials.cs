@@ -176,8 +176,6 @@ static class Materials
         // These two keep a surface's opacity in the blue of its normal map: feathers are cut out of plain cards by it.
         var opacity = mtrl.Shader is "character.shpk" or "characterlegacy.shpk" && Find("_n.tex", "_norm.tex") is { } normal ? Texture(game, normal, maxTexture) : null;
         var shine = useTable && mtrl.Shader == "characterlegacy.shpk" && Find("_s.tex") is { } shinePath ? Texture(game, shinePath, maxTexture) : null;
-        // UNVERIFIED: a map in red alone is a mask, not a colour (the cloaks of King Thordan and his knights).
-        if (shine is { } map && !Enumerable.Range(0, map.W * map.H).Any(i => Math.Max(map.Bgra[i * 4], map.Bgra[i * 4 + 1]) > 64)) shine = null;
         var (w, h) = diffuse is { } d ? (d.W, d.H) : scroll is { } sc ? (sc.W, sc.H) : (index!.Value.W, index!.Value.H);
         var outBgra = new byte[w * h * 4];
         var glowing = new byte[w * h * 4];
@@ -195,7 +193,14 @@ static class Materials
                 var (row, glow, shines) = idPath is not null ? Row(mtrl, px.Z /* red, BGRA order */, 1 - px.Y) : Row(mtrl, px.W, 0);
                 if (scroll is { } over) { var o4 = Sample(over, x * over.W / w, y * over.H / h); glow *= new Vector3(o4.X, o4.Y, o4.Z); }
                 c = new Vector4(c.X * row.X, c.Y * row.Y, c.Z * row.Z, c.W);
-                if (shine is { } sh) { var s4 = Sample(sh, x * sh.W / w, y * sh.H / h); c = new Vector4(Shone(c.X, s4.X * shines.X), Shone(c.Y, s4.Y * shines.Y), Shone(c.Z, s4.Z * shines.Z), c.W); }
+                if (shine is { } sh)
+                {
+                    var s4 = Sample(sh, x * sh.W / w, y * sh.H / h);
+                    // UNVERIFIED: a mask's green is how much shines; red is high on cloth too (King Thordan's cloak).
+                    if (mtrl.Masked) s4 = new(s4.Y, s4.Y, s4.Y, 1);
+                    var part = 1 - Colourful(c);
+                    c = new Vector4(Shone(c.X, s4.X * shines.X * part), Shone(c.Y, s4.Y * shines.Y * part), Shone(c.Z, s4.Z * shines.Z * part), c.W);
+                }
                 // Light of its own, which the game adds after lighting the surface.
                 for (var k = 0; k < 3; k++) glowing[o + k] = (byte)Math.Clamp(glow[k] * 255, 0, 255);
                 glowing[o + 3] = 255;
@@ -245,6 +250,12 @@ static class Materials
     // UNVERIFIED, by eye against recordings of Dragonsong: what a surface reflects, as if it did so evenly from every side.
     // Gold and silver armour has next to no colour of its own.
     private const float Shine = 0.5f;
+    // What has a strong colour of its own keeps it: the dragon's eye under an even grey gloss is deep red in game.
+    private static float Colourful(Vector4 c)
+    {
+        float most = Math.Max(c.X, Math.Max(c.Y, c.Z)), least = Math.Min(c.X, Math.Min(c.Y, c.Z));
+        return most <= 0 ? 0 : (most - least) / most * Math.Min(1, most / 0.1f);
+    }
     private static float Shone(float own, float shine) => MathF.Sqrt(own * own + Shine * shine * shine);
 
     // The table's diffuse, glow and specular, BGR to match the texel order. The table stores colour squared.
@@ -273,7 +284,7 @@ static class Materials
         return textures[path] = t;
     }
 
-    public sealed record Mtrl(string Shader, string[] Textures, Vector3[]? Table, Vector3[]? Glow = null, Vector3[]? Shine = null);
+    public sealed record Mtrl(string Shader, string[] Textures, Vector3[]? Table, Vector3[]? Glow = null, Vector3[]? Shine = null, bool Masked = false);
 
     public static Mtrl Parse(byte[] d)
     {
@@ -307,6 +318,9 @@ static class Materials
                 glow[r] = new Vector3((float)BitConverter.ToHalf(d, at + 16), (float)BitConverter.ToHalf(d, at + 18), (float)BitConverter.ToHalf(d, at + 20));
             }
         }
-        return new(Str(shaderOffset), textures, table, glow, shine);
+        // Shader key 0xC8BD1DEF: the gloss map holds masks, not colours.
+        var keysAt = dataAt + dataSetSize + 12;
+        var masked = Enumerable.Range(0, BitConverter.ToUInt16(d, keysAt - 10)).Select(i => keysAt + i * 8).Any(k => BitConverter.ToUInt32(d, k) == 0xC8BD1DEF && BitConverter.ToUInt32(d, k + 4) == 0xA02F4828);
+        return new(Str(shaderOffset), textures, table, glow, shine, masked);
     }
 }
