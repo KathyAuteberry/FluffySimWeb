@@ -4,6 +4,7 @@ export interface Cast {
   name: string;
   current: number;
   total: number;
+  full?: boolean; // Its bar is full and its action still to come: the actor keeps its pose.
   bar?: number; // How long its bar runs, where that is longer than the cast.
   omenDelay?: number; // Seconds into the cast before its telegraph shows.
   rot: number;

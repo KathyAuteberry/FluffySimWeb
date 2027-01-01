@@ -898,7 +898,7 @@ export class SceneView {
     for (const [id, view] of this.actors) if (!live.has(id)) this.removeActor(id, view);
     for (const [id, omen] of this.castOmens) {
       const cast = live.has(id) ? snap.actors?.find((a) => a.id === id)?.cast : undefined;
-      if (cast && cast.current >= (cast.omenDelay ?? 0)) continue;
+      if (cast && !cast.full && cast.current >= (cast.omenDelay ?? 0)) continue;
       this.scene.remove(omen.group); disposeGroup(omen.group); this.castOmens.delete(id);
     }
     this.updateVfx(snap);
@@ -1128,7 +1128,7 @@ export class SceneView {
 
   private updateCastOmen(a: Actor): void {
     const cast = a.cast;
-    if (!cast || !a.bnpcBase || cast.castType === undefined || cast.castType === 1 || cast.current < (cast.omenDelay ?? 0)) return;
+    if (!cast || cast.full || !a.bnpcBase || cast.castType === undefined || cast.castType === 1 || cast.current < (cast.omenDelay ?? 0)) return;
     const key = `${cast.action}:${cast.x.toFixed(2)}:${cast.z.toFixed(2)}:${cast.rot.toFixed(3)}`;
     const existing = this.castOmens.get(a.id);
     const played = !!cast.omen && this.effects.castOmen(`${a.id}:${key}`, cast.omen, cast.castType, cast.range ?? 0, cast.width ?? 0, a.radius, cast.x, cast.y, cast.z, cast.rot);

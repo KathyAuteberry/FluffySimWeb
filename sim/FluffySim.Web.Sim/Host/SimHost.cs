@@ -24,6 +24,7 @@ public static partial class SimHost
     private static readonly List<string> events = [];
     // What the player used since the last snapshot, which the sim resolves without a packet.
     private static readonly List<(uint Actor, uint Action, uint Target, Vector3? Spot, uint[] Struck)> acted = [];
+    private static readonly Dictionary<uint, (int Casts, int Effects, float Full)> castClock = new();
     private static readonly Dictionary<(uint Entity, ushort Status, uint Source), (float Remaining, float SeenAt)> statusClock = new();
     private static readonly Dictionary<FakeVfxHandle, float> vfxBorn = new();
     private static float clock;
@@ -205,6 +206,7 @@ public static partial class SimHost
         if (recorder is not null) { recorder.Recording = false; recorder.Drain(); }
         ResetActions();
         statusClock.Clear();
+        castClock.Clear();
         vfxBorn.Clear();
         fake!.Vfx.StaticSpawns.Clear();
     }
@@ -445,6 +447,26 @@ public static partial class SimHost
         return Encoding.UTF8.GetString(stream.ToArray());
     }
 
+    private enum CastStage { None, Running, Full }
+
+    // With its bar full the client keeps an actor casting until the action itself arrives, which the server sends some
+    // 0.3 s later; the sim's stand-in for it stops at the full bar.
+    private static CastStage Casts(FakeCharacter a)
+    {
+        if (a.ActorCasts.Count == 0) return CastStage.None;
+        if (a.IsCasting)
+        {
+            castClock[a.EntityId] = (a.ActorCasts.Count, a.ActionEffects.Count, clock);
+            return CastStage.Running;
+        }
+        if (!castClock.TryGetValue(a.EntityId, out var was)) return CastStage.None;
+        // An action that never comes must not hold its caster for good.
+        if (was.Casts == a.ActorCasts.Count && was.Effects == a.ActionEffects.Count && a.CastActionId == a.ActorCasts[^1].ActionId
+            && a.Health > 0 && a.CurrentCastTime >= a.TotalCastTime && clock - was.Full < 1f) return CastStage.Full;
+        castClock.Remove(a.EntityId);
+        return CastStage.None;
+    }
+
     private static void WriteActors(Utf8JsonWriter w)
     {
         var world = game!.World;
@@ -494,7 +516,7 @@ public static partial class SimHost
                 w.WriteString("displayName", a.Name);
                 w.WriteBoolean("hostile", spawned.IsHostile);
             }
-            if (a.IsCasting && a.ActorCasts.Count > 0)
+            if (Casts(a) is var casts and not CastStage.None)
             {
                 var cast = a.ActorCasts[^1];
                 var row = Natives.Data.Action(cast.ActionId);
@@ -503,6 +525,7 @@ public static partial class SimHost
                 w.WriteString("name", row?.Name ?? "");
                 w.WriteNumber("current", a.CurrentCastTime);
                 w.WriteNumber("total", a.TotalCastTime);
+                if (casts == CastStage.Full) w.WriteBoolean("full", true);
                 if (cast.OmenDelay > 0) w.WriteNumber("omenDelay", cast.OmenDelay);
                 w.WriteNumber("rot", cast.Rotation);
                 w.WriteNumber("x", cast.Position.X);
