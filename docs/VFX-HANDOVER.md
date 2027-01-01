@@ -144,7 +144,10 @@ combine flags `TCCT`/`TCAT`, `Data`) reads `web/public/assets/vfx/**/<name>.json
   it: at t=12.3 the error against the recording is 76, without the three glows 64, with the inversion at half
   strength 53. Its texture is plain white there and its colour is as the file says, so why the game's is darker is open.
 - A `CnOf` of 0.5 brings a powder half its size nearer the camera, so floors don't cut it.
-- Simple-animation sprites read their sheet cells, drag, random size, roll and pivot.
+- Simple-animation sprites read their sheet cells, drag, random size, roll and pivot. Their scale counts from the middle
+  to the edge, so a sprite of scale 1 is 2 m wide: a square waymark's rising squares are as wide as the one on the
+  ground. A plain quad's scale is its whole width (the waymark letters). UNVERIFIED: a powder without the simple
+  animation is drawn as the quad.
 - The depth offset is not applied behind the camera, where it cut floor-wide planes across.
 - An emitter's child emitter items (`ItEm`) begin with a repeat of its particle items, in all ten
   emitters of the extracted effects that have both. Read as children, they made emitters start
@@ -304,8 +307,13 @@ combine flags `TCCT`/`TCAT`, `Data`) reads `web/public/assets/vfx/**/<name>.json
 - A tether's texture covers `Len` metres (32 as a rule), not the tether; its emitter's `Pos` moves the end it starts from.
 - Ribbons of one tether are equally far away, so the order their emitter makes them in decides which is on top. In the
   recording a black hole's tether is a wide orange band, a thin dark line over it, and the dots over both.
-- Open: that dark line is a fifth of its ribbon (`UvSt` scale 5, border type 1), so a clamped texture seems to end at its edge. Drawn
-  so, the band is fainter than the game's; stretched, as it is now, the line is a dark red band.
+  That line is a row of dark dashes. Its texture, `chn_px01ah`, is DXT1 and clear over 79% of its area by the format's
+  one-bit alpha, which Lumina drops: written as opaque black it made the whole ribbon a dark red band. The extractor
+  puts it back (`Vfx.WithClearTexels`; of the 13,330 effect textures, 15 are more than a tenth clear).
+- A ribbon's `Wd`, as a disc's width, counts to both sides of its middle: Delta's braided tethers are twice as wide in
+  the recording as when it was the whole width. Lasers (`Wdt`) are still drawn by the whole width (UNVERIFIED).
+- A tether's V starts at 0 at its owner and falls toward the target. It shows only where a texture is stretched by a
+  fraction: the black hole's orange band is a tenth of `chn_px01ah`, opaque on one side of its middle, clear on the other.
 - A decal (`PrVT` 10 and its ring) colours the arena within its box, so nothing shows past the arena's rim. The page draws it as a flat
   quad and leaves out pixels whose arena surface lies outside the box, read from the arena's depth. `apricot_decal.shpk`: the box is half
   the scale each way, it fades over the last fifth of its half height, and U and V run from its +X, +Z corner.
