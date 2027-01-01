@@ -188,7 +188,7 @@
         // `draw: false` draws only what leads up to a shot, which spares the GPU.
         bench.draw = draw || (started && want.length > 0 && (window.__fsw.last?.t ?? 0) + 4 * dt >= want[0]);
         const row = bench.step(dt);
-        if (!started && (row.t < 1 || (row.t <= before && bench.running()))) { started = true; while (want.length && want[0] < row.t) want.shift(); }
+        if (!started && (row.t < 1 || ((row.t <= before || row.t > before + 1) && bench.running()))) { started = true; while (want.length && want[0] < row.t) want.shift(); }
         if (detail) Object.assign(row, effects());
         if (started) bench.rows.push(row);
         if (started && want.length && row.t >= want[0]) { bench.shots[want.shift()] = bench.capture(); }
