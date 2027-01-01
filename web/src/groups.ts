@@ -6,7 +6,8 @@ export type Step = [place: number, frame: number, what: number, trigger: number]
 export type GroupPlays = Record<string, { Faded: number; Do: Step[] }>; // By state bit (tools/Extract/MapStates.cs).
 export interface PlacedEffect { sub: number; path: string; position: number[]; rotation: number[]; scale: number[] }
 
-const BEGIN = 0, END = 1, FIRE = 2;
+export const BEGIN = 0;
+const END = 1, FIRE = 2;
 
 // The bits of a change to play: its timeline, or the state it leaves where the group has no such timeline.
 export function played(plays: GroupPlays, timeline: number, state: number): string[] {

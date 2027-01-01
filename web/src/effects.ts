@@ -4,7 +4,7 @@ import type { Actor, Snapshot, Waymark } from './types';
 import { VfxSystem, type Anchor, type Effect, type Fade, type Part } from './vfx';
 import type { AnimFx } from './models';
 import { EventModels, type EventModel } from './eobjects';
-import { EffectGroups, played, type GroupPlays, type PlacedEffect } from './groups';
+import { BEGIN, EffectGroups, played, type GroupPlays, type PlacedEffect } from './groups';
 
 const WAYMARK_FILES: Record<string, string> = { A: 'a', B: 'b', C: 'c', D: 'd', One: '1', Two: '2', Three: '3', Four: '4' };
 // The game's waymarks (a glow on the ground, the letter high above it); `?waymarkicons` keeps the
@@ -87,6 +87,7 @@ export class SceneEffects {
 
   // Whether an actor is hidden still. One spawned unseen appears by the timeline that fades it in, which the
   // sim's stand-in for the client doesn't know of an action's. One hidden after it was seen, its scenario hides.
+  private readonly over = new Set<number>(); // Event objects told to end what they show.
   private readonly seen = new Set<number>();
   private readonly revealed = new Set<number>();
   hides(a: { id: number; hidden: boolean }): boolean {
@@ -157,7 +158,7 @@ export class SceneEffects {
   }
 
   // An event object plays the timeline of the state it is spawned in, then one for each beat. An effect that no
-  // timeline of its group mentions shows for as long as the object does.
+  // timeline of its group mentions shows for as long as the object does; one that a timeline starts waits for it.
   private eventObjects(snap: Snapshot, client: PacketClient | undefined): void {
     const seen = new Set<number>(), beats = client?.beats.splice(0) ?? [];
     for (const o of snap.eobjs ?? []) {
@@ -178,12 +179,17 @@ export class SceneEffects {
       };
       const play = (bits: string[]): void => { this.models.play(o, known, bits); this.groups.play(key, known.plays, bits, (sub) => { const e = known.effects.find((x) => x.sub === sub); return e ? { path: e.path, anchor: place(e) } : null; }); };
       const first = o.state ? played(known.plays, o.state, o.state) : known.plays['0'] ? ['0'] : [];
-      const steered = first.length || o.state ? new Set(Object.values(known.plays).flatMap((p) => p.Do.map((s) => s[0]))) : new Set<number>();
+      const said = first.length || o.state, steered = new Set(Object.values(known.plays).flatMap((p) => p.Do.filter((s) => said || s[2] === BEGIN).map((s) => s[0])));
       if (!this.objects.has(o.id)) { this.objects.add(o.id); play(first); }
+      for (const beat of beats) if (beat.object === o.id) {
+        if (!beat.over) { this.over.delete(o.id); play(played(known.plays, beat.timeline, beat.state)); continue; }
+        // UNVERIFIED: that this ends everything the object shows, whatever its number.
+        this.over.add(o.id); this.groups.end(key); this.models.end(o.id);
+      }
+      if (this.over.has(o.id)) continue;
       known.effects.forEach((e, i) => { if (!steered.has(e.sub) && this.models.carried(o.id, e.sub) !== null) this.keep(`${key}:${i}`, e.path, place(e)); });
-      for (const beat of beats) if (beat.object === o.id) play(played(known.plays, beat.timeline, beat.state));
     }
-    for (const id of this.objects) if (!seen.has(id)) { this.objects.delete(id); this.groups.end(`eobj:${id}`); this.models.end(id); }
+    for (const id of this.objects) if (!seen.has(id)) { this.objects.delete(id); this.over.delete(id); this.groups.end(`eobj:${id}`); this.models.end(id); }
   }
 
   // What the game's action timelines start: the cast effect for as long as the cast bar runs,
