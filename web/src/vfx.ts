@@ -273,6 +273,7 @@ interface ParticleDef {
   model: number;
   strip: StripDef | null;
   depthTest: boolean;
+  depthWrite: boolean;
   // Fades out as it nears the scene behind it (DsSp, VFXEditor's Soft Particle).
   soft: boolean;
   priority: number;
@@ -568,6 +569,7 @@ class EffectDef {
         model: modelOf(data), bare: [Kind.Model, Kind.LightModel].includes(num(p, 'PrVT')) && modelOf(data) < 0,
         strip: STRIPS.includes(num(p, 'PrVT')) ? stripOf(num(p, 'PrVT'), data, rbdt) : null,
         depthTest: num(p, 'DsDt', 1) !== 0,
+        depthWrite: num(p, 'DsDw') !== 0,
         soft: num(p, 'DsSp') !== 0 && num(p, 'DsDt', 1) !== 0,
         priority: num(p, 'DwPr'),
         simple: num(p, 'PrVT') === Kind.Powder ? simpleOf(get<Tree>(p, 'Smpl')) : null,
@@ -1310,7 +1312,8 @@ export class Effect {
     const palette = ramp ? { texture: ramp, offset: { value: 0 } } : null;
     if (ramp) ramp.wrapS = ramp.wrapT = def.palette!.wrap;
     const material = new THREE.MeshBasicMaterial({
-      map, transparent: true, depthWrite: false, depthTest: def.depthTest,
+      // UNVERIFIED: that a pixel with no opacity leaves the depth alone.
+      map, transparent: true, depthWrite: def.depthWrite, alphaTest: def.depthWrite ? 1e-3 : 0, depthTest: def.depthTest,
       side: def.kind === Kind.Model || def.kind === Kind.LightModel || ([Kind.Disc, Kind.Quad].includes(def.kind) && !def.billboard && !def.axisY) ? def.side : THREE.DoubleSide, fog: false,
       // As the game draws it: three.js would draw a see-through double-sided shape twice, back
       // faces first, and look its shader up again both times.

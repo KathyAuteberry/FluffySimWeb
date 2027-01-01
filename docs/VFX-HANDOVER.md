@@ -285,6 +285,8 @@ combine flags `TCCT`/`TCAT`, `Data`) reads `web/public/assets/vfx/**/<name>.json
   417 of them white, so each of the 140 particles that add one (`TCCT` 1) gained full white: the cone telegraphs hold two and burned out.
 - A palette (`TP`, 95 particles) recolours the first texture before the others join: each channel's value plus `POff` is the place
   in the ramp its own channel is read from. With `bC2A` only the opacity varies. UNVERIFIED: that `POff` is added as it stands.
+- A particle with `DsDw` writes depth (507 particles, 198 files, nearly all solid bodies): only its nearest surface shows, and nothing
+  behind it that is drawn later. Without it every layer of the rising Omega (`m0515show_sp01c0c`) added up to white.
 - Facing: `max(|n·v|, 1e-5)^FrC` runs from `ColB` at the rim to `ColE` in the middle.
 - Draw modes 9 to 12 are modes 1 to 4 with 8 added (files).
 - A texture named `dist_*` is drawn like any other when it is the first one. Until January 2027 the page left such alpha-blended
