@@ -136,6 +136,8 @@ class Vec3Curve {
     return new THREE.Vector3(...v);
   }
   get empty(): boolean { return this.axes.every((a) => !a); }
+  // The most an axis ever reaches, by its keys.
+  most(axis: number): number { return this.axes[axis] ? Math.max(...this.axes[axis].keys.map((k) => k[4])) : this.fallback; }
   get still(): boolean { return this.axes.every((a) => !a || a.keys.length === 1); }
   sample(frame: number, out: THREE.Vector3): THREE.Vector3 {
     return out.set(this.axes[0]?.value(frame) ?? this.fallback, this.axes[1]?.value(frame) ?? this.fallback, this.axes[2]?.value(frame) ?? this.fallback);
@@ -1794,6 +1796,14 @@ function placeTexture(map: THREE.Texture, uv: UvSet, f: number, spread: Spread['
 const COLOR_JOIN = ['c.rgb *= m.rgb;', 'c.rgb += m.rgb;', 'c.rgb = max(c.rgb - m.rgb, 0.0);', 'c.rgb = max(c.rgb, m.rgb);', 'c.rgb = min(c.rgb, m.rgb);', ''];
 const ALPHA_JOIN = ['c.a *= m.a;', 'c.a = max(c.a, m.a);', 'c.a = min(c.a, m.a);', ''];
 
+// Past a clamped picture's ends its edge at full size shows, and a pixel across an end takes its share of both.
+const HELD = `vec4 held(sampler2D picture, vec2 at, vec2 ends) {
+  vec2 wide = max(fwidth(at), 1e-5), part = clamp((min(at + 0.5 * wide, 1.0) - max(at - 0.5 * wide, 0.0)) / wide, 0.0, 1.0);
+  part = mix(vec2(1.0), part, ends);
+  return mix(textureLod(picture, at, 0.0), texture2D(picture, at), part.x * part.y);
+}
+`;
+
 // The model attribute holding a UV set's coordinates.
 function layoutOf(set: number, geometry: THREE.BufferGeometry | undefined): string { return geometry?.getAttribute(`layout${set}`) ? `layout${set}` : 'uv'; }
 function layoutsOf(def: ParticleDef, model: THREE.BufferGeometry | undefined): string[] {
@@ -1808,14 +1818,19 @@ function patchMap(material: THREE.MeshBasicMaterial, def: ParticleDef, map: bool
   // texels: green and orange blocks along a sky's smoke.
   const toAlpha = (v: string) => `${v} = vec4(vec3(1.0), dot(${v}.rgb, vec3(0.298912, 0.586611, 0.114478)));`;
   const bent = (set: number) => (distort && def.distort!.targets[set] ? ' + bend' : '');
+  // A picture shrunk on its surface and clamped holds its edge all around; its small sizes have mixed the picture into that edge.
+  const held = (picture: string, at: string, k: { uvSet: number; wrap: THREE.Wrapping[] }) => {
+    const ends = [0, 1].map((a) => k.wrap[a] === THREE.ClampToEdgeWrapping && (def.uvSets[k.uvSet]?.scale.most(a) ?? 1) > 1 ? '1.0' : '0.0');
+    return ends.includes('1.0') ? `held(${picture}, ${at}, vec2(${ends}))` : `texture2D(${picture}, ${at})`;
+  };
   const body = [
     'vec4 c = vec4(1.0), m;',
     distort ? 'vec2 bend = (texture2D(bendMap, vBendUv).rg - 0.5) * vec2(1.0, -1.0) * bendPower;' : '',
-    map ? `c = texture2D(map, vMapUv${bent(def.uvSet)});` : '',
+    map ? `c = ${held('map', `vMapUv${bent(def.uvSet)}`, def)};` : '',
     map && def.colorToAlpha ? toAlpha('c') : '',
     map && !def.tint ? 'c.rgb = vec3(1.0);' : '', map && !def.cutout ? 'c.a = 1.0;' : '',
     palette ? 'c += paletteOffset;\nc = vec4(ramp(c.r).r, ramp(c.g).g, ramp(c.b).b, ramp(c.a).a);' : '',
-    ...masks.map((k, i) => `m = texture2D(mask${i}, vMask${i}Uv${bent(k.def.uvSet)}); ${k.def.colorToAlpha ? toAlpha('m') : ''} ${COLOR_JOIN[k.def.color] ?? ''} ${ALPHA_JOIN[k.def.alpha] ?? ''}`),
+    ...masks.map((k, i) => `m = ${held(`mask${i}`, `vMask${i}Uv${bent(k.def.uvSet)}`, k.def)}; ${k.def.colorToAlpha ? toAlpha('m') : ''} ${COLOR_JOIN[k.def.color] ?? ''} ${ALPHA_JOIN[k.def.alpha] ?? ''}`),
     'diffuseColor *= c;',
   ].filter(Boolean).join('\n');
   const within = def.drawMode === DrawMode.Screen || def.drawMode === DrawMode.Reverse;
@@ -1823,7 +1838,7 @@ function patchMap(material: THREE.MeshBasicMaterial, def: ParticleDef, map: bool
   material.onBeforeCompile = (shader) => {
     // At its full size: where a value jumps, the smaller sizes would mix the ramp's ends.
     const ramp = 'uniform sampler2D paletteMap;\nuniform float paletteOffset;\nvec4 ramp(float at) { return textureLod(paletteMap, vec2(at, 1.0 - at), 0.0); }\n';
-    shader.fragmentShader = `${distort ? 'uniform float bendPower;\n' : ''}${palette ? ramp : ''}${shader.fragmentShader}`
+    shader.fragmentShader = `${distort ? 'uniform float bendPower;\n' : ''}${palette ? ramp : ''}${body.includes('held(') ? HELD : ''}${shader.fragmentShader}`
       .replace('#include <map_fragment>', body)
       // The game's targets hold no opacity past 1, and a blend by one would darken what is behind. Screen and Reverse
       // multiply a colour by its opacity first and keep that within 1 (the game's particle shaders): past it, they would

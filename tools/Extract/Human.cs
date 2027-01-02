@@ -48,7 +48,7 @@ static class Human
 
     // A figure's body, gear and hair on its race's skeleton, with the clips it stands and runs in.
     private static Glb Build(GameData game, Options opts, string race, Dictionary<string, (int Model, int Variant)> gear, int face, int hair, int? tail,
-        Func<Materials.Baked, Vector4?>? tint, Func<Glb, int[], Dictionary<string, int>, Dictionary<string, byte[]?>, string?>? arm, bool pushed, IEnumerable<Lumina.Excel.Sheets.Action>? actions = null, Dictionary<string, string>? casts = null)
+        Func<Materials.Baked, Vector4?>? tint, Func<Glb, int[], Dictionary<string, int>, Dictionary<string, byte[]?>, string?>? arm, bool pushed, IEnumerable<Lumina.Excel.Sheets.Action>? actions = null, Dictionary<string, string>? casts = null, int motions = 1)
     {
         var pbd = new Pbd(game.GetFile("chara/xls/boneDeformer/human.pbd")!.Data);
         var skeleton = Skeleton.FromSklb((game.GetFile($"chara/human/c{race}/skeleton/base/b0001/skl_c{race}b0001.sklb") ?? throw new FileNotFoundException($"no skeleton for c{race}")).Data);
@@ -58,12 +58,12 @@ static class Human
         var glb = new Glb();
         var (skin, joints) = glb.Skeleton(skeleton);
         var textures = new Dictionary<string, byte[]?>();
-        void Part(string path, int variant, int from = 0)
+        void Part(string path, int variant, int from = 0, Func<string[], bool>? shows = null)
         {
             Func<string, Matrix4x4>? deform = null;
             if (from != 0 && pbd.Path(from, int.Parse(race)) is { } chain)
                 deform = bone => chain.Aggregate(Matrix4x4.Identity, (m, d) => m * Pbd.For(d, bone, skeleton, bones));
-            if (MeshExport.Build(game, glb, path, variant, textures, opts.MaxTexture, bones, deform, [.. Ancestors(pbd, int.Parse(race))], tint) is { } mesh) glb.Node(Path.GetFileNameWithoutExtension(path), mesh, Matrix4x4.Identity, skin);
+            if (MeshExport.Build(game, glb, path, variant, textures, opts.MaxTexture, bones, deform, [.. Ancestors(pbd, int.Parse(race))], tint, shows) is { } mesh) glb.Node(Path.GetFileNameWithoutExtension(path), mesh, Matrix4x4.Identity, skin);
             else Console.WriteLine($"  missing {path}");
         }
         foreach (var slot in Slots)
@@ -73,7 +73,9 @@ static class Human
             var from = Ancestors(pbd, int.Parse(race)).FirstOrDefault(r => game.FileExists(GearPath(r, g.Model, slot)));
             if (from == 0) { Console.WriteLine($"  no {slot} e{g.Model:D4}"); continue; }
             if (from != int.Parse(race)) Console.WriteLine($"  {slot} from c{from:D4}");
-            Part(GearPath(from, g.Model, slot), g.Variant, from);
+            // A variant names its surfaces and parts only through the piece's own list: many share one.
+            var look = Imc.Read(game, $"chara/equipment/e{g.Model:D4}", g.Variant, Array.IndexOf(Slots, slot));
+            Part(GearPath(from, g.Model, slot), look?.Material ?? g.Variant, from, look is { } l ? all => all.All(a => Imc.Shows(l.Attributes, a)) : null);
         }
         Part($"chara/human/c{race}/obj/face/f{face:D4}/model/c{race}f{face:D4}_fac.mdl", 1);
         Part($"chara/human/c{race}/obj/hair/h{hair:D4}/model/c{race}h{hair:D4}_hir.mdl", 1);
@@ -99,7 +101,7 @@ static class Human
         if (pushed) Borrowed(game.GetFile($"{common}/resident/action.pap"), n => n.Contains("_pc_knockback_"));
         // ModelState 28's pose: hanging in the air, as Floating Fetters holds a player. A woman has one of her own.
         var of = int.Parse(race) / 100 % 2 == 0 ? "c0201" : "c0101";
-        Borrowed(game.GetFile($"chara/human/{of}/animation/a0001/bt_common/idle_sp/idle_sp_2.pap"), _ => true, from: of);
+        if (casts is null || !Own("idle_sp/idle_sp_2", null)) Borrowed(game.GetFile($"chara/human/{of}/animation/a0001/bt_common/idle_sp/idle_sp_2.pap"), _ => true, from: of);
         // An NPC's other pose (ModelState 27), as Haurchefant's behind his shield, belongs to its own race.
         if (casts is not null) Own("idle_sp/idle_sp_1", null);
         // The file with a person's deaths, whose name nobody has worked out: only its hash is known.
@@ -127,11 +129,11 @@ static class Human
             else if (game.GetFile($"chara/action/{key}.tmb") is { } tmb && Tmb.Clip(tmb.Data) is { } clip) Borrowed(game.GetFile($"{common}/resident/action.pap"), n => n == clip, $"act_{action.RowId}");
         }
 
-        // An animation made for this body itself.
+        // An animation made for this body itself: a person of the story can have a set of their own before the race's.
         bool Own(string key, string? name)
         {
             key = key.Replace("[SKL_ID]", $"c{race}");
-            if (key == "" || (game.GetFile($"chara/human/c{race}/animation/a0001/bt_common/{key}.pap") ?? (WithWeapon.TryGetValue(key, out var folder) ? ByHash(game, folder, key) : null)) is not { Data.Length: > 32 } file) return false;
+            if (key == "" || (game.GetFile($"chara/human/c{race}/animation/a{motions:D4}/bt_common/{key}.pap") ?? game.GetFile($"chara/human/c{race}/animation/a0001/bt_common/{key}.pap")) is not { Data.Length: > 32 } file) return false;
             Borrowed(file, _ => true, name, $"c{race}");
             return true;
         }
@@ -192,16 +194,6 @@ static class Human
             .Where(a => a.ClassJobCategory.ValueNullable is { RowId: not 0 } c && has?.GetValue(c) is true && a.AnimationEnd.RowId != 0 && !LimitBreaks.Is(a));
     }
 
-    // Haurchefant's, Estinien's and Ysayle's own actions lie with their weapon's animations, in folders known by hash only.
-    private static readonly Dictionary<string, uint> WithWeapon = new()
-    {
-        ["human_sp/c0501/human_sp130"] = 0xE04927C7, ["human_sp/c0501/human_sp131"] = 0x07548150,
-        ["mon_sp/c0501/hide/mon_sp007"] = 0xA5C79175, ["mon_sp/c0601/hide/mon_sp002"] = 0xAF7E9E02,
-    };
-
-    private static Lumina.Data.FileResource? ByHash(GameData game, uint folder, string key) =>
-        ByHash(game, (ulong)folder << 32 | (uint)GameData.ParseFilePath($"chara/{key}.pap").IndexHash);
-
     private static Lumina.Data.FileResource? ByHash(GameData game, string folder, uint file) =>
         ByHash(game, (ulong)GameData.ParseFilePath(folder + "/x").FolderHash << 32 | file);
 
@@ -234,7 +226,7 @@ static class Human
         Eid.Add(game, $"c{race}");
         var tint = Palette.Tint(game, new((byte)c.Tribe.RowId, c.Face, c.HairStyle, 0, c.SkinColor, c.EyeColor, c.HairColor, (byte)c.Gender));
         return Build(game, opts, race, gear, Existing(game, race, "face", "f", "fac", c.Face), Existing(game, race, "hair", "h", "hir", c.HairStyle), tail, tint,
-            (glb, joints, bones, textures) => Weapons.Equip(game, glb, $"c{race}", worn, joints, bones, textures, opts.MaxTexture), pushed: false, actions, casts: acted);
+            (glb, joints, bones, textures) => Weapons.Equip(game, glb, $"c{race}", worn, joints, bones, textures, opts.MaxTexture), pushed: false, actions, casts: acted, motions: npc.ModelChara.ValueNullable?.AnimationVariant ?? 1);
     }
 
     private static string GearPath(int race, int model, string slot) => $"chara/equipment/e{model:D4}/model/c{race:D4}e{model:D4}_{slot}.mdl";
