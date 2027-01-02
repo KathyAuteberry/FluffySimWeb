@@ -191,6 +191,10 @@ interface KeyedView { key: string; group: THREE.Group; }
 // and how each lights the arena.
 interface ArenaWeather { weathers: number[]; shown: Record<string, number[]>; looks: Record<string, WeatherLook> }
 
+// Dragonsong's square border is laid out twice, and the game shows only the copy whose crystals stand still. The
+// layout does not tell them apart.
+const NEVER_PLAYED = /\/b2416dmg2[cd]_h1\.avfx$/;
+
 // Draws a Snapshot. Everything here is a view: no sim state lives in the scene.
 export class SceneView {
   readonly renderer: THREE.WebGLRenderer;
@@ -352,6 +356,7 @@ export class SceneView {
               // phase change, a gimmick); the loose ones play all along.
               const [, , group, sub] = e.name.split('|');
               if (group !== '0') { this.groupEffects.set(`${group}|${sub}`, e); continue; }
+              if (NEVER_PLAYED.test(e.path)) continue;
               // A placeholder named like the models, so the layer filter shows or hides it with them.
               const node = new THREE.Object3D();
               node.name = THREE.PropertyBinding.sanitizeNodeName(e.name);
