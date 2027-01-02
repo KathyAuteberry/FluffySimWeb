@@ -46,7 +46,8 @@ function watch() {
     for (const [group, held] of effects.groups?.running ?? []) for (const [sub, h] of held) if (h.effect && h.running) wanted(`${group}:${sub}`, h.path, h.effect);
     for (const a of last.actors ?? []) {
       const shown = view.actors.get(a.id);
-      if (a.hidden || !shown?.root.visible) continue;
+      if (a.hostile && a.targetable && a.hp > 0 && a.bnpcBase && !shown?.root.visible) note(`targetable but not seen: ${a.bnpcBase} ${a.displayName ?? a.name}`);
+      if (!shown?.root.visible) continue;
       if (a.bnpcBase && !models.empty(a.bnpcBase) && !models.has(a.bnpcBase) && !models.copies(a.bnpcBase)) note(`no model: ${a.bnpcBase} ${a.displayName ?? a.name}`);
       if (a.role && !models.hasHuman(a.job)) note(`no model: job ${a.job}`);
       if (a.bnpcBase && a.cast && models.has(a.bnpcBase) && !models.castLoop(a.bnpcBase, a.cast.action)) note(`no cast animation: ${a.bnpcBase} ${a.displayName ?? a.name}, ${a.cast.action} ${a.cast.name}`);
