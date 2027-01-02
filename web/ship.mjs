@@ -27,6 +27,12 @@ const HEADERS = `/*
   Cache-Control: public, max-age=31536000, immutable
 `;
 
+// The copy for testing (npm run deploy:next) says what it is, and search engines leave it out.
+const NEXT = process.env.FSW_NEXT === "1";
+const UNLISTED = `/*
+  X-Robots-Tag: noindex
+`;
+
 // Cloudflare's free static hosting takes no more.
 const MAX_FILE = 25 * 1024 * 1024, MAX_FILES = 20000;
 
@@ -55,7 +61,7 @@ export function ship(publicDir, dist, notices) {
   writeFileSync(join(dist, "licenses.txt"), `${notices}\nSource code of this copy:\n${sources(resolve(publicDir, "../..")).map((s) => `  ${s.name}: ${at(s)}`).join("\n")}\n`);
   // Without one, Cloudflare Pages answers a missing file with the page itself and a 200.
   writeFileSync(join(dist, "404.html"), NOT_FOUND);
-  writeFileSync(join(dist, "_headers"), HEADERS);
+  writeFileSync(join(dist, "_headers"), NEXT ? HEADERS + UNLISTED : HEADERS);
 }
 
 const START = "/*json-start*/", END = "/*json-end*/";
@@ -314,6 +320,7 @@ export function shipPlugin(root) {
       handler: (html, ctx) => {
         const [page, sim] = linked ? linked.map(at) : [SOURCE_URL, FLUFFYSIM_URL];
         html = html.replace(/class="source-page"/g, `class="source-page" href="${page}"`).replace(/class="source-sim"/g, `class="source-sim" href="${sim}"`);
+        if (NEXT) html = html.replace("<title>", "<title>Test version: ").replace(/<a id="progress-link"/, `<strong>Test version</strong> $&`);
         return ctx.server ? html : html.replace(/<a id="progress-link"[^]*?<\/a>/, `$& <a id="licenses-link" href="licenses.txt" target="_blank">Licences</a>`);
       },
     },

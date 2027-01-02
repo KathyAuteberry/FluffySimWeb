@@ -1,0 +1,12 @@
+{
+  // The test copy's own place, so that it can never replace the public page. Used by deploy.mjs --next; see docs/DEPLOY.md.
+  "$schema": "https://unpkg.com/wrangler/config-schema.json",
+  "name": "fluffysim-web-next",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "./dist", "not_found_handling": "404-page" },
+  // Only the address below, none of Cloudflare's own for the same copy.
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{ "pattern": "next.fluffysim.net", "custom_domain": true }],
+  "send_metrics": false
+}

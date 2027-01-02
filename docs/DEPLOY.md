@@ -39,6 +39,19 @@ Visitors keep the files they extracted. After an update the page asks them only 
 
 To go back, `npx wrangler@4.177.0 rollback` in `web/`. To take the page off the internet, `npx wrangler@4.177.0 delete`.
 
+## Test versions
+
+`https://next.fluffysim.net` is a copy of its own (`web/wrangler.next.jsonc`), for trying a version before everybody gets it. It
+never touches the public page. It says “Test version” and asks search engines to leave it out, but anyone who knows the
+address can open it, so its source is owed too: push the commits of both repositories to their `next` branch first.
+
+```bash
+FSW_SOURCE_IS_PUBLIC=1 npm run deploy:next
+```
+
+A browser keeps the extracted files for each address apart: the first visit extracts again. Multiplayer needs the relay
+to allow this address as well.
+
 ## Setting it up, once
 
 Sign in, in `web/`; a browser window asks you to allow it. The first upload then creates the address: Cloudflare
