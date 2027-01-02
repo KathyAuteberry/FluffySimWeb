@@ -14,7 +14,7 @@ export class Targeting {
   private readonly list = document.getElementById('enemy-list')!;
   private down: { x: number; y: number } | null = null;
 
-  constructor(canvas: HTMLElement, overlay: HTMLElement, private readonly camera: THREE.Camera, scene: THREE.Scene) {
+  constructor(canvas: HTMLElement, overlay: HTMLElement, private readonly camera: THREE.Camera, scene: THREE.Scene, private readonly hides: (a: Actor) => boolean) {
     this.ring = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 2.4).rotateX(-Math.PI / 2),
       new THREE.MeshBasicMaterial({ map: ringTexture(), color: 0xff5050, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
     this.ring.renderOrder = 5;
@@ -37,16 +37,16 @@ export class Targeting {
 
   // Enemies the player can target: hostile, targetable and shown. Friendly NPCs the sim marks
   // targetable (the CT crystal) aren't offered: retail doesn't let you target them.
-  static enemies(actors: Actor[]): Actor[] {
-    return actors.filter((a) => !a.role && !a.player && a.hostile && a.targetable && !a.hidden && a.hp > 0);
+  private enemies(): Actor[] {
+    return this.actors.filter((a) => !a.role && !a.player && a.hostile && a.targetable && !this.hides(a) && a.hp > 0);
   }
 
   private candidates(): Actor[] {
-    return [...Targeting.enemies(this.actors), ...this.actors.filter((a) => (a.role || a.player) && !a.hidden)];
+    return [...this.enemies(), ...this.actors.filter((a) => (a.role || a.player) && !this.hides(a))];
   }
 
   cycle(): void {
-    const enemies = Targeting.enemies(this.actors);
+    const enemies = this.enemies();
     if (!enemies.length) return;
     const i = enemies.findIndex((a) => a.id === this.id);
     this.id = enemies[(i + 1) % enemies.length].id;
@@ -80,7 +80,7 @@ export class Targeting {
   update(actors: Actor[]): void {
     this.actors = actors;
     let target = this.id === null ? undefined : actors.find((a) => a.id === this.id);
-    if (target && (target.hidden || (!target.role && !target.player && !target.targetable))) { this.id = null; target = undefined; }
+    if (target && (this.hides(target) || (!target.role && !target.player && !target.targetable))) { this.id = null; target = undefined; }
     this.ring.visible = !!target;
     if (target) {
       const r = target.role || target.player ? 0.6 : Math.max(0.8, target.radius);
@@ -108,7 +108,7 @@ export class Targeting {
   }
 
   private renderList(): void {
-    const html = Targeting.enemies(this.actors).map((a) => {
+    const html = this.enemies().map((a) => {
       const pct = a.maxHp > 0 ? (100 * a.hp) / a.maxHp : 0;
       const cast = a.cast?.name ? `<div class="cast"><span>${esc(actionName(a.cast.action, a.cast.name))}</span>
         <div class="bar"><div style="width:${(100 * a.cast.current) / Math.max(0.01, a.cast.bar ?? a.cast.total)}%"></div></div></div>` : '';

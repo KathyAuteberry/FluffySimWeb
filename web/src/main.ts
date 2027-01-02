@@ -104,7 +104,7 @@ async function filesCame(): Promise<void> {
   chooseFight();
 }
 $('files').addEventListener('click', () => { if (library) void openLibrary(library).then((replaced) => (replaced ? location.reload() : filesCame())); });
-const targeting = new Targeting($('view'), $('overlay'), view.camera, view.scene);
+const targeting = new Targeting($('view'), $('overlay'), view.camera, view.scene, (a) => view.hides(a));
 const DEFAULT_SCENARIO = 'Crystallize Time', DEFAULT_ID = 'Futures Rewritten (Ultimate) — P4 Crystallize Time';
 const LOADING = (): string => t('Preparing the fight…'), SKIP = (): string => t(' Press Start again to skip.'), READY = (): string => t('Ready.');
 

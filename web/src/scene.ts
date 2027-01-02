@@ -1194,6 +1194,8 @@ export class SceneView {
 
 
 
+  hides(a: Actor): boolean { return this.effects.hides(a); }
+
   private updateLabels(snap: Snapshot, focus: number | null, client?: PacketClient): void {
     const w = this.canvas.clientWidth, h = this.canvas.clientHeight;
     const v = new THREE.Vector3();
@@ -1203,7 +1205,7 @@ export class SceneView {
       const isParty = !!a.role || a.player;
       // As in retail, friendly NPCs (the fragment of fate) carry no nameplate, nor does what can't be targeted,
       // even while it casts (the hourglasses of Ultimate Relativity).
-      const show = !a.hidden && (isParty || (a.hostile && a.targetable && a.hp > 0));
+      const show = !this.effects.hides(a) && (isParty || (a.hostile && a.targetable && a.hp > 0));
       if (!show) { view.label.style.display = 'none'; continue; }
       v.set(a.x, a.y + floatHeight(view) + (isParty ? 2.2 : Math.max(3, a.radius * 1.5)), a.z).project(this.camera);
       if (v.z > 1) { view.label.style.display = 'none'; continue; }
