@@ -114,7 +114,7 @@ export class SceneEffects {
 
   update(snap: Snapshot, client: PacketClient | undefined, dt: number, camera: THREE.Camera, waymarks: Waymark[]): void {
     // A run starting over shows everyone again.
-    if ((snap.t ?? 0) < this.runTime) { this.groups.clear('eobj:'); this.models.clear(); this.objects.clear(); this.fading.clear(); this.parting.clear(); this.seen.clear(); this.revealed.clear(); this.queued.length = this.ringing.length = 0; }
+    if ((snap.t ?? 0) < this.runTime) { this.groups.clear('eobj:'); this.models.clear(); this.objects.clear(); this.fading.clear(); this.parting.clear(); this.seen.clear(); this.revealed.clear(); this.queued.length = this.ringing.length = 0; this.dropLive(); }
     this.runTime = snap.t ?? 0;
     this.actors.clear();
     for (const a of snap.actors ?? []) this.actors.set(a.id, a);
@@ -231,11 +231,12 @@ export class SceneEffects {
       // next thing it does.
       this.switchParts(f.actor, fx.release);
       const fades = fx.release ? this.vfx.fades(fx.release, this.skeleton(f.actor)) : [];
-      // One kept under "show" brings out an actor spawned unseen, fading it in or not.
-      if (fx.release?.includes('/show/')) this.revealed.add(f.actor);
+      // One kept under "show" brings out an actor spawned unseen or warped out, fading it in or not.
+      const shows = !!fx.release?.includes('/show/');
+      if (shows) { this.revealed.add(f.actor); this.seen.delete(f.actor); }
       const last = fades.at(-1);
       if (last) this.fade(f.actor, fades, fx.release!.includes('/hide/') ? Infinity : this.clock + (last.time + last.frames) / 30);
-      else if (this.fading.get(f.actor)?.until) this.fading.delete(f.actor);
+      else if (shows || this.fading.get(f.actor)?.until) this.fading.delete(f.actor);
       const spot = f.x || f.y || f.z ? new THREE.Vector3(f.x, f.y, f.z) : null;
       // A release's goal stays where its target stood when the action landed: the donut that
       // follows a dragon head's pop binds to the player who hugged it, and in game it stays put
@@ -340,8 +341,17 @@ export class SceneEffects {
     this.queued.length = 0;
     this.casting.clear();
     this.fading.clear(); this.seen.clear();
-    for (const l of this.live.values()) if (l.effect) this.vfx.remove(l.effect);
-    this.live.clear();
+    this.dropLive(true);
+  }
+
+  // The next run gives the same numbers to other actors and objects: what it keeps by number would be the last one's.
+  private dropLive(all = false): void {
+    for (const [key, l] of this.live) {
+      if (!all && (key.startsWith('waymark:') || key === 'aim')) continue;
+      if (l.effect) this.vfx.remove(l.effect);
+      l.pending = false;
+      this.live.delete(key);
+    }
   }
 
   private keep(key: string, path: string, anchor: Parameters<VfxSystem['spawn']>[1]): void {
