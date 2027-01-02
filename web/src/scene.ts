@@ -578,8 +578,8 @@ export class SceneView {
   }
 
   // The pieces no map effect switches never move or change within a phase: those of one material
-  // are drawn as a single mesh. Kept until a phase shows other pieces.
-  private joined: { key: string; meshes: THREE.Mesh[] } = { key: '', meshes: [] };
+  // are drawn as a single mesh. Each is kept for as long as the same pieces make it up.
+  private joined = new Map<string, THREE.Mesh>();
 
   private joinPieces(): void {
     if (!this.arenaPieces) return;
@@ -600,17 +600,14 @@ export class SceneView {
         alike.set(key, [...alike.get(key) ?? [], mesh]);
       }
     }
-    const key = [...alike.values()].flat().map((m) => m.id).join();
-    if (key !== this.joined.key) {
-      for (const m of this.joined.meshes) m.geometry.dispose();
-      this.joined = { key, meshes: [...alike].map(([look, meshes]) => {
-        const mesh = new THREE.Mesh(mergeGeometries(meshes.map(placedGeometry)), meshes[0].material);
-        mesh.name = 'joined';
-        mesh.userData.moves = movesOf(look.slice(0, look.indexOf(' ')));
-        return mesh;
-      }) };
-    }
-    root.children = [...loose, ...this.joined.meshes];
+    const before = this.joined;
+    this.joined = new Map([...alike].map(([look, meshes]) => {
+      const key = `${look} ${meshes.map((m) => m.id).join()}`, known = before.get(key);
+      before.delete(key);
+      return [key, known ?? joinedMesh(look, meshes)];
+    }));
+    for (const m of before.values()) if (m.userData.merged) m.geometry.dispose();
+    root.children = [...loose, ...this.joined.values()];
   }
 
   // What the arena's depth pass draws: its solid pieces, without their shading.
@@ -1352,6 +1349,17 @@ function waymarkMesh(m: Waymark): THREE.Object3D {
   g.add(sprite);
   g.position.set(m.x, m.y, m.z);
   return g;
+}
+
+function joinedMesh(look: string, meshes: THREE.Mesh[]): THREE.Mesh {
+  const merged = meshes.length > 1;
+  const mesh = new THREE.Mesh(merged ? mergeGeometries(meshes.map(placedGeometry)) : meshes[0].geometry, meshes[0].material);
+  // Most looks of a large arena belong to one mesh; copying those shapes takes over a second.
+  if (!merged) { mesh.matrixAutoUpdate = false; mesh.matrix.copy(meshes[0].matrixWorld); mesh.matrixWorld.copy(meshes[0].matrixWorld); }
+  mesh.name = 'joined';
+  mesh.userData.merged = merged;
+  mesh.userData.moves = movesOf(look.slice(0, look.indexOf(' ')));
+  return mesh;
 }
 
 // A piece's shape where it stands. A mirrored piece has its triangles turned back round.
