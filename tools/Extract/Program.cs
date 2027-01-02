@@ -20,6 +20,7 @@ using static Lumina.Data.Parsing.Layer.LayerCommon;
 //   extract [--game <sqpack>] [--out <dir>] names   the game's Japanese names
 //   extract [--game <sqpack>] [--out <dir>] music <BGM id,...>
 //   extract [--game <sqpack>] [--out <dir>] dump <FluffySim.Dump output dir> [--filter text]
+//   extract [--game <sqpack>] [--out <dir>] items <FluffySim.Dump output dir> <item>...   only these (Items.cs), as bnpc/13117 or humans/24
 //   extract [--list] debug <game path>...
 //   extract probe <TypeSuffix>...
 //   extract pbd <race> <ancestor race>...   how well a race deformer fits ancestors' bodies
@@ -57,6 +58,7 @@ switch (opts.Command)
     case "eobj": Vfx.Run(game, opts.With(string.Join(',', EObjs.Run(game, opts, opts.Positional.SelectMany(a => a.Split(',')).Select(uint.Parse))))); break;
     case "music": Music.Run(game, opts, opts.Positional.SelectMany(a => a.Split(',')).Select(uint.Parse)); break;
     case "dump": FromDump.Run(game, opts); break;
+    case "items": { var recipe = FromDump.RecipeOf(game, opts.Positional[0]); foreach (var item in opts.Positional.Skip(1)) { Items.Make(game, opts, recipe, item); Items.Keep(opts.Out); } break; }
     case "debug": DebugCmd.Run(game, opts); break;
     default: Console.Error.WriteLine("usage: extract [--game dir] [--out dir] icons | arena <territory> [--list]"); return 1;
 }

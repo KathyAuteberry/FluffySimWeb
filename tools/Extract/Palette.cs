@@ -3,8 +3,8 @@ using Lumina;
 
 // chara/xls/charamake/human.cmp: the character creator's colour palettes, 4 bytes (RGBA) a colour.
 // Two shared blocks (shader parameters, then the creator's swatches) of eyes, highlights and
-// features (256 each) and lips/face paint (128 each); then per clan and sex: skin (256), hair (512),
-// and the creator's skin and hair swatches (256 each).
+// features (256 each) and lips/face paint (128 each); then, 768 colours in, per clan and sex: skin (256),
+// hair (256 pairs, the colour and its partner), and the creator's skin and hair swatches (256 each).
 static class Palette
 {
     private const int Block = 3 * 256 + 4 * 128;
@@ -20,7 +20,7 @@ static class Palette
         var clan = (look.Tribe - 1) * 2 + look.Gender; // the male one first
         var clanBase = 2 * Block + clan * Clan;
         var skin = At(clanBase + 256 + 512 + look.SkinColor);
-        var hair = At(clanBase + 256 + 512 + 256 + look.HairColor);
+        var hair = At(clanBase + 256 + 512 + 256 + 2 * look.HairColor);
         var eyes = At(Block + look.EyeColor);
         return baked =>
         {
