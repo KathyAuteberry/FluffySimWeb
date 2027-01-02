@@ -21,6 +21,7 @@ const WHAT: Record<string, string> = {
   PartyMitigation: 'The party takes less damage.',
   EnemyDebuff: 'Enemies close to you deal less damage.',
   Provoke: 'The enemy turns to you.',
+  Interrupt: 'Stops an enemy’s cast, if its cast bar flashes.',
   KnockbackImmunity: 'Knockbacks and draw-ins don’t move you.',
   Sprint: 'You run faster.',
   Cleanse: 'Takes a curable debuff off.',

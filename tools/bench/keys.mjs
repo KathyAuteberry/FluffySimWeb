@@ -2,6 +2,7 @@
 // Plays a fight with key presses: watches the autopilot's walk once, then walks it again with autopilot
 // off, holding W, A, S and D as a player would from their own camera. --stay stands still instead.
 // --press presses more keys at those seconds: the hotbar's, by where they sit on the board.
+// --still 41.6-50 walks nowhere between those seconds, for a cast. Digit3@100/82 first puts the pointer on that spot of the floor (x, z).
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -12,7 +13,8 @@ const args = options(), web = resolve(String(args.web ?? join(dirname(fileURLToP
 const id = String(args.scenario), seed = Number(args.seed ?? 3), out = resolve(String(args.out ?? join(tmpdir(), 'fluffysim-keys')));
 const shots = String(args.shots ?? '').split(',').filter(Boolean).map(Number), [width, height] = String(args.size ?? '960x540').split('x').map(Number);
 mkdirSync(out, { recursive: true });
-const buttons = String(args.press ?? '').split(',').filter(Boolean).map((p) => { const [t, key] = p.split(':'); return { t: Number(t), key }; });
+const [stillFrom, stillTo] = String(args.still ?? '0-0').split('-').map(Number);
+const buttons = String(args.press ?? '').split(',').filter(Boolean).map((p) => { const [t, press] = p.split(':'), [key, spot] = press.split('@'); return { t: Number(t), key, spot: spot?.split('/').map(Number) }; });
 const errors = [];
 const { run, send, close, origin } = await launch({ web, out, width, height, browser: args.browser, heard: (m, p) => { if (m === 'Runtime.exceptionThrown') errors.push(p.exceptionDetails.exception?.description ?? p.exceptionDetails.text); } });
 const TICK = 6, CODES = { KeyW: 87, KeyA: 65, KeyS: 83, KeyD: 68 };
@@ -49,7 +51,14 @@ try {
   const told = [], due = [...buttons];
   const end = await play(async (s) => {
     told.push(...s.events.map((e) => `${s.t.toFixed(1)} s ${e}`));
-    while (due.length && s.t >= due[0].t) await tap(due.shift().key);
+    while (due.length && s.t >= due[0].t) {
+      const { key, spot } = due.shift();
+      if (spot) {
+        const [x, y] = await run(`(() => { const { camera } = __fsw.view, v = camera.position.clone().set(${spot[0]}, 0, ${spot[1]}).project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; })()`);
+        await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+      }
+      await tap(key);
+    }
     if (want.length && s.t >= want[0]) {
       const { data } = await send('Page.captureScreenshot', { format: 'png' });
       writeFileSync(join(out, `${want.shift()}.png`), Buffer.from(data, 'base64'));
@@ -57,7 +66,7 @@ try {
     const goal = path.find((p) => p.t >= s.t + 0.1) ?? path.at(-1), dx = goal.x - s.x, dz = goal.z - s.z, far = Math.hypot(dx, dz);
     worst = Math.max(worst, far); if (far > 1) off++;
     const codes = new Set();
-    if (far > 0.45 && !args.stay) {
+    if (far > 0.45 && !args.stay && !(s.t >= stillFrom && s.t < stillTo)) {
       const forward = (dx * Math.sin(s.yaw) + dz * Math.cos(s.yaw)) / far, right = (-dx * Math.cos(s.yaw) + dz * Math.sin(s.yaw)) / far;
       if (forward > 0.38) codes.add('KeyW'); else if (forward < -0.38) codes.add('KeyS');
       if (right > 0.38) codes.add('KeyD'); else if (right < -0.38) codes.add('KeyA');

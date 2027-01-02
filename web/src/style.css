@@ -188,7 +188,7 @@ body:has(#learn:not([hidden])) #aim-mode { top: auto; bottom: calc(var(--bar, 52
 @keyframes slot-press { from { transform: scale(.88); filter: brightness(1.7); } }
 @media (prefers-reduced-motion: reduce) { .slot.pressed .face { animation: none; } }
 .kind-Invulnerability { --tone: #d6a62c; } .kind-Mitigation { --tone: #3f6fd8; } .kind-ShortMitigation { --tone: #2f9fc9; } .kind-PartyMitigation { --tone: #7a5bd0; }
-.kind-EnemyDebuff { --tone: #a8437e; } .kind-Provoke { --tone: #c8423e; } .kind-KnockbackImmunity { --tone: #b0682f; } .kind-Sprint { --tone: #3fae5a; }
+.kind-EnemyDebuff { --tone: #a8437e; } .kind-Provoke { --tone: #c8423e; } .kind-Interrupt { --tone: #b8902f; } .kind-KnockbackImmunity { --tone: #b0682f; } .kind-Sprint { --tone: #3fae5a; }
 .kind-Cleanse, .kind-Shield { --tone: #4aa88f; } .kind-LimitBreak { --tone: #c9832b; }
 #own-cast { position: absolute; bottom: calc(var(--bar, 52px) + 26px); left: 50%; transform: translateX(-50%); width: 260px; height: 16px; background: #1c1e2c; border: 1px solid #555; border-radius: 4px; overflow: hidden; font-size: 11px; }
 #own-cast[hidden] { display: none; }

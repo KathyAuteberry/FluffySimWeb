@@ -1,7 +1,7 @@
 namespace FluffySim.Web.Host;
 
 // What a button is for; the page words and colours it.
-public enum ButtonKind { Invulnerability, Mitigation, ShortMitigation, PartyMitigation, EnemyDebuff, Provoke, KnockbackImmunity, Sprint, Cleanse, Shield, Attack, LimitBreak }
+public enum ButtonKind { Invulnerability, Mitigation, ShortMitigation, PartyMitigation, EnemyDebuff, Provoke, KnockbackImmunity, Sprint, Cleanse, Shield, Interrupt, Attack, LimitBreak }
 
 public enum ButtonTarget { Self, Ally, Enemy }
 
@@ -20,6 +20,8 @@ public static class HotbarActions
     private static readonly HotbarAction Sprint = new(ButtonKind.Sprint, [3], 50);
     private static readonly HotbarAction ArmsLength = new(ButtonKind.KnockbackImmunity, [7548], 1209);
     private static readonly HotbarAction Surecast = new(ButtonKind.KnockbackImmunity, [7559], 160);
+    public const uint HeadGrazeId = 7551;
+    private static readonly HotbarAction HeadGraze = new(ButtonKind.Interrupt, [HeadGrazeId], 0, ButtonTarget.Enemy);
     private static readonly HotbarAction Esuna = new(ButtonKind.Cleanse, [7568], 0, ButtonTarget.Ally);
     private static readonly HotbarAction[] TankRole =
     [
@@ -27,6 +29,7 @@ public static class HotbarActions
         new(ButtonKind.EnemyDebuff, [7535], 1193, ButtonTarget.Enemy),     // Reprisal
         new(ButtonKind.Provoke, [7533], 0, ButtonTarget.Enemy),
         ArmsLength, Sprint,
+        new(ButtonKind.Interrupt, [7538], 0, ButtonTarget.Enemy),          // Interject
     ];
 
     private static readonly Dictionary<byte, HotbarAction[]> Jobs = new()
@@ -77,9 +80,9 @@ public static class HotbarActions
         [33] = [Esuna, Surecast, Sprint],
         // Likewise Eukrasian Prognosis II.
         [40] = [new(ButtonKind.Shield, [24291], 2607, ButtonTarget.Ally), new(ButtonKind.Shield, [24292], 2609, Until: 95), Esuna, Surecast, Sprint],
-        [23] = [new(ButtonKind.PartyMitigation, [7405], 1934), new(ButtonKind.Cleanse, [3561], 0, ButtonTarget.Ally), ArmsLength, Sprint],
-        [31] = [new(ButtonKind.PartyMitigation, [16889], 1951), ArmsLength, Sprint],
-        [38] = [new(ButtonKind.PartyMitigation, [16012], 1826), ArmsLength, Sprint],
+        [23] = [new(ButtonKind.PartyMitigation, [7405], 1934), new(ButtonKind.Cleanse, [3561], 0, ButtonTarget.Ally), ArmsLength, Sprint, HeadGraze],
+        [31] = [new(ButtonKind.PartyMitigation, [16889], 1951), ArmsLength, Sprint, HeadGraze],
+        [38] = [new(ButtonKind.PartyMitigation, [16012], 1826), ArmsLength, Sprint, HeadGraze],
     };
 
     private static readonly HotbarAction[] Melee = [ArmsLength, Sprint], Caster = [Surecast, Sprint];

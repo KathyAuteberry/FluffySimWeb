@@ -466,6 +466,7 @@ export const JA_SIM: Record<string, string> = {
   'Take Adelphel\'s tether: step between him and the tethered player': '[Ser Adelphel]の線を取る：線の付いた人との間に入る',
   'Keep the tether and stand north, away from the party: {where}': '線を持ったまま北へ、味方から離れる：{where}',
   'Holy Shield Bash: use {action} before it hits you': '[Holy Shield Bash]：着弾前に{action}を使う',
+  'Your knight follows you: run past the middle until he stands on it: {where}': '担当の騎士は自分を追ってきます。騎士が中央に来るまで、中央を通り過ぎて誘導：{where}',
   'Stack close to Grinnaux, inside Empty Dimension: {where}': '[Empty Dimension]：[Ser Grinnaux]の近くで頭割り：{where}',
   'Stay stacked for Heavensblaze: {where}': '[Heavensblaze]：そのまま頭割り：{where}',
   'Marked: take your waymark, nobody else in your line: {where}': 'マーカーあり：自分のフィールドマーカーへ。直線に他の人を入れない：{where}',

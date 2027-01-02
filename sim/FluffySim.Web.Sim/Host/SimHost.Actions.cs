@@ -26,6 +26,8 @@ public static partial class SimHost
     private static readonly Dictionary<int, float> recasts = new();
     private static (uint Action, ulong Target, Vector3? Spot)? casting;
     private static float actedAt;
+    // Seconds a limit break still holds the player on the spot, unable to act.
+    private static float rooted;
 
     // A tank in the player's seat has to mitigate what the plugin's own setting says they must.
     [JSExport]
@@ -69,7 +71,12 @@ public static partial class SimHost
         foreach (var button in HotbarActions.Of(job).Where(b => level <= b.Until))
         {
             var id = button.Ids.FirstOrDefault(i => Natives.Data.Action(i) is { } row && row.ClassJobLevel <= level);
-            if (id != 0 && (JobActions.Knows(id) || PracticeDefensiveActions.IsSupported(id))) yield return (button, id);
+            if (button.Kind == ButtonKind.Interrupt)
+            {
+                // Only The Holy See has a cast that can be interrupted.
+                if (id != 0 && shown is AnoMech.Scenarios.DsrNative.HolySee.DsrHolySeeScenario) yield return (button, id);
+            }
+            else if (id != 0 && (JobActions.Knows(id) || PracticeDefensiveActions.IsSupported(id))) yield return (button, id);
         }
         // Only The Epic of Alexander asks who has hit an enemy (the Living Liquid's dolls).
         if (shown?.GetType().Namespace?.Contains(".Tea") == true)
@@ -95,7 +102,7 @@ public static partial class SimHost
     public static string UseAction(int action, double target, double x, double z)
     {
         if (game is not { Status: >= SessionStatus.Running } || game.Paused || DebugBotControl.Enabled) return "";
-        if (game.World.Party.Player is not { } player || !player.IsAlive() || player.ActionsLocked || casting is not null) return "";
+        if (game.World.Party.Player is not { } player || !player.IsAlive() || player.ActionsLocked || casting is not null || rooted > 0) return "";
         var actor = fake!.BattleCharas.Player;
         var input = fake.PlayerInput;
         if (actor.Health == 0 || input.PauseInput || input.TransitionInput || fake.PlayerConditions.StatusAffliction) return "";
@@ -144,7 +151,7 @@ public static partial class SimHost
     [JSExport]
     public static string Ground(int action)
     {
-        if (game is not { Status: >= SessionStatus.Running, Paused: false } || DebugBotControl.Enabled || casting is not null) return "";
+        if (game is not { Status: >= SessionStatus.Running, Paused: false } || DebugBotControl.Enabled || casting is not null || rooted > 0) return "";
         if (game.World.Party.Player is not { } player || !player.IsAlive() || player.ActionsLocked) return "";
         var job = fake!.BattleCharas.Player.ClassJob;
         var (button, id) = Buttons(game.ActiveScenario ?? scenario, job).FirstOrDefault(b => b.Id == (uint)action);
@@ -172,6 +179,8 @@ public static partial class SimHost
         {
             case ButtonTarget.Self when button.Kind == ButtonKind.LimitBreak && Natives.Data.Action(id) is { CanTargetSelf: false, TargetArea: false }:
                 return Foe(ranges.GetValueOrDefault(id, MeleeRange));
+            case ButtonTarget.Enemy when button.Kind == ButtonKind.Interrupt:
+                return Foe(id == HotbarActions.HeadGrazeId ? RangedRange : MeleeRange, interrupt: true);
             case ButtonTarget.Enemy when button.Kind != ButtonKind.EnemyDebuff:
                 return Foe(button.Kind == ButtonKind.Attack ? (actionReaches(id) ? RangedRange : MeleeRange) : RangedRange);
             case ButtonTarget.Ally:
@@ -187,12 +196,14 @@ public static partial class SimHost
                 return (ulong)player.GameObjectId;
         }
 
-        ulong? Foe(float reach)
+        ulong? Foe(float reach, bool interrupt = false)
         {
             var enemies = game!.World.Children.OfType<SimEnemy>().Where(e => e is { IsActive: true, Targetable: true, EntityId: not 0 }).ToArray();
-            var enemy = enemies.FirstOrDefault(e => e.EntityId == picked) ?? enemies.OrderBy(e => Gap(player, e)).FirstOrDefault();
+            var enemy = enemies.FirstOrDefault(e => e.EntityId == picked) ?? enemies.OrderByDescending(e => interrupt && Interruptible(e)).ThenBy(e => Gap(player, e)).FirstOrDefault();
             return enemy is not null && Gap(player, enemy) <= reach ? (ulong)enemy.GameObjectId : null;
         }
+        static bool Interruptible(SimEnemy enemy)
+            => fake!.BattleCharas.Find(enemy.EntityId) is { IsCasting: true } actor && actor.ActorCasts.LastOrDefault().Interruptible;
         static bool actionReaches(uint id) => id == JobActions.ShotActionId || fake!.BattleCharas.Player.ClassJob == (byte)JobId.Dancer;
     }
 
@@ -221,8 +232,13 @@ public static partial class SimHost
                     try { JobActions.ApplyEffects(player, id, target, Random.Shared); }
                     // A gauge is the client's; an action's statuses come before its gauge.
                     catch (InvalidOperationException) { }
-                    if (LimitBreakHandler.IsLimitBreak(id)) new LimitBreakHandler().OnAction(ActionType.Action, id);
                     world.NotifyActionResolved(player, id, target, spot);
+                    // Only now, as it empties the gauge a fight may still look at.
+                    if (LimitBreakHandler.IsLimitBreak(id))
+                    {
+                        rooted = LimitBreakHandler.AnimationLock(fake!.BattleCharas.Player.ClassJob, id);
+                        new LimitBreakHandler().OnAction(ActionType.Action, id);
+                    }
                 }
                 new EnemyHitHandler().OnAction(ActionType.Action, id, target);
             }
@@ -245,6 +261,7 @@ public static partial class SimHost
         actedAt = game.World.Events.Elapsed;
         foreach (var group in recasts.Keys.ToArray())
             if ((recasts[group] -= delta) <= 0) recasts.Remove(group);
+        rooted = MathF.Max(0f, rooted - delta);
         if (casting is not { } cast) return;
         var actor = fake!.BattleCharas.Player;
         var left = actor.TotalCastTime - actor.CurrentCastTime;
@@ -274,6 +291,7 @@ public static partial class SimHost
     private static void ResetActions()
     {
         recasts.Clear();
+        rooted = 0;
         if (casting is not null) StopCast();
     }
 

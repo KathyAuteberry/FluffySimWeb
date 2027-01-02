@@ -302,6 +302,7 @@ public static partial class SimHost
         var actor = fake.BattleCharas.Player;
         if (input.PauseInput || input.TransitionInput || conditions.StatusAffliction || conditions.ControlAffliction) return;
         if (player.ConfusedChaseHeld || actor.Health == 0) return;
+        if (rooted > 0) { input.MovementInputActive = false; return; }
         input.MovementInputActive = move.LengthSquared() > 0.0001f;
         if (input.MovementInputActive)
         {

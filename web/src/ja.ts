@@ -98,7 +98,7 @@ export const JA: Record<string, string> = {
 
   // ---- The bar and its keys
   'Nothing can kill you while it lasts.': '効果中は戦闘不能になりません。', 'You take less damage.': '自分の被ダメージを軽減します。', 'A short cooldown against a single hit.': '1回の攻撃に合わせて使う、リキャストの短い軽減です。', 'The party takes less damage.': 'パーティの被ダメージを軽減します。',
-  'Enemies close to you deal less damage.': '周囲の敵の与ダメージを下げます。', 'The enemy turns to you.': '敵が自分の方を向きます。', 'Knockbacks and draw-ins don’t move you.': 'ノックバックと引き寄せを無効にします。', 'You run faster.': '移動速度が上がります。',
+  'Enemies close to you deal less damage.': '周囲の敵の与ダメージを下げます。', 'The enemy turns to you.': '敵が自分の方を向きます。', 'Stops an enemy’s cast, if its cast bar flashes.': '敵の詠唱バーが点滅しているとき、その詠唱を中断します。', 'Knockbacks and draw-ins don’t move you.': 'ノックバックと引き寄せを無効にします。', 'You run faster.': '移動速度が上がります。',
   'Takes a curable debuff off.': '解除できるデバフを1つ解除します。', 'A barrier that takes the next damage.': 'ダメージを防ぐバリアを張ります。', 'One weapon swing, for enemies that care who hit them.': '武器で1回攻撃します。誰が攻撃したかが関係する敵に使います。', 'Your job’s limit break, while the party’s gauge has a bar.': 'ジョブのリミットブレイク。ゲージがたまっていると使えます。',
   'Goes to the party member you have targeted (click one in the party list), or else to you; one that can’t go to yourself takes the other tank.': 'ターゲットしたパーティメンバーに使います（パーティリストをクリックして選択）。いない場合は自分に、自分に使えないものは相方のタンクに使います。',
   'Goes to the enemy you have targeted, or else to the nearest.': 'ターゲットした敵に使います。いない場合は最も近い敵に使います。',
