@@ -11,14 +11,16 @@ const GROUND = /* glsl */`
   varying vec2 at;
   void main() { at = position.xz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
 
-// Thicknesses are in screen pixels (fwidth), so a ring reads the same near and far, but never more than a
+// Thicknesses are in screen pixels, so a ring reads the same near and far, but never more than a
 // small one has room for. One band alone: the time runs out on the ring itself, since a second band around it
 // read as a second ring at another height. Dark under and beside the colour, for floors as bright as it is.
 const RING = /* glsl */`
+  const float WIDE = 8.0;
   uniform vec3 color; uniform float radius, left, strength, danger; varying vec2 at;
   float band(float r, float from, float to, float px) { return smoothstep(from - px, from, r) * (1.0 - smoothstep(to, to + px, r)); }
   void main() {
-    float r = length(at), px = fwidth(r), u = min(px, radius * 0.045), inside = 1.0 - smoothstep(radius, radius + px, r);
+    // Not fwidth: along a slant it counts up to 1.4 pixels for one, and the ring's sides came out thinner than the rest.
+    float r = length(at), px = length(vec2(dFdx(r), dFdy(r))), u = min(px, radius * 0.045), inside = 1.0 - smoothstep(radius, radius + px, r);
     vec3 c = color;
     float a;
     if (danger > 0.5) {
@@ -26,7 +28,7 @@ const RING = /* glsl */`
       a = band(r, radius - 2.0 * px, radius, px) * 0.85 + (r < radius ? 0.10 + 0.10 * hatch : 0.0);
     } else {
       float turn = fract(atan(at.x, -at.y) / 6.2831853 + 1.0), gone = left >= 0.0 ? step(left, turn) : 0.0;
-      float ring = band(r, radius - 7.0 * u, radius, px * 0.7), beside = max(r - radius, radius - 7.0 * u - r) / px;
+      float ring = band(r, radius - WIDE * u, radius, px * 0.7), beside = max(r - radius, radius - WIDE * u - r) / px;
       float dark = max(inside * 0.30, 0.6 * (1.0 - smoothstep(1.5, 5.0, beside)));
       float tint = max(inside * 0.26, 0.45 * exp(-max(r - radius, 0.0) / max(6.0 * px, 0.18)) * (1.0 - inside));
       // The colour laid over the dark, and the ring over both.
