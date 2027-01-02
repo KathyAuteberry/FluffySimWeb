@@ -172,7 +172,7 @@ public static partial class SimHost
 
     // The picked character if the action can go there. Without one an enemy's action takes the nearest
     // enemy and an ally's the player, or, where it can't be used on oneself, the other tank: the game
-    // would ask for a target first.
+    // would ask for a target first. An interrupt does ask, as picking who to stop is part of the mechanic.
     private static ulong? Aim(HotbarAction button, uint id, SimPlayer player, uint picked)
     {
         switch (button.Target)
@@ -180,7 +180,7 @@ public static partial class SimHost
             case ButtonTarget.Self when button.Kind == ButtonKind.LimitBreak && Natives.Data.Action(id) is { CanTargetSelf: false, TargetArea: false }:
                 return Foe(ranges.GetValueOrDefault(id, MeleeRange));
             case ButtonTarget.Enemy when button.Kind == ButtonKind.Interrupt:
-                return Foe(id == HotbarActions.HeadGrazeId ? RangedRange : MeleeRange, interrupt: true);
+                return Foe(id == HotbarActions.HeadGrazeId ? RangedRange : MeleeRange, pickedOnly: true);
             case ButtonTarget.Enemy when button.Kind != ButtonKind.EnemyDebuff:
                 return Foe(button.Kind == ButtonKind.Attack ? (actionReaches(id) ? RangedRange : MeleeRange) : RangedRange);
             case ButtonTarget.Ally:
@@ -196,14 +196,12 @@ public static partial class SimHost
                 return (ulong)player.GameObjectId;
         }
 
-        ulong? Foe(float reach, bool interrupt = false)
+        ulong? Foe(float reach, bool pickedOnly = false)
         {
             var enemies = game!.World.Children.OfType<SimEnemy>().Where(e => e is { IsActive: true, Targetable: true, EntityId: not 0 }).ToArray();
-            var enemy = enemies.FirstOrDefault(e => e.EntityId == picked) ?? enemies.OrderByDescending(e => interrupt && Interruptible(e)).ThenBy(e => Gap(player, e)).FirstOrDefault();
+            var enemy = enemies.FirstOrDefault(e => e.EntityId == picked) ?? (pickedOnly ? null : enemies.MinBy(e => Gap(player, e)));
             return enemy is not null && Gap(player, enemy) <= reach ? (ulong)enemy.GameObjectId : null;
         }
-        static bool Interruptible(SimEnemy enemy)
-            => fake!.BattleCharas.Find(enemy.EntityId) is { IsCasting: true } actor && actor.ActorCasts.LastOrDefault().Interruptible;
         static bool actionReaches(uint id) => id == JobActions.ShotActionId || fake!.BattleCharas.Player.ClassJob == (byte)JobId.Dancer;
     }
 
