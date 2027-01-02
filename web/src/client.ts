@@ -44,7 +44,7 @@ export class PacketClient {
   // Timelines the arena's shared groups began to play; `settled` ones began before the fight did.
   // A map effect's timeline to play, and the state it leaves behind. settled: the state alone, as it is.
   readonly mapPlays: { slot: number; timeline: number; state: number; settled?: boolean }[] = [];
-  readonly beats: { object: number; timeline: number; state: number; over?: boolean }[] = [];
+  readonly beats: { object: number; timeline: number; state: number; over?: boolean; set?: boolean }[] = [];
   // What each actor resolved or was told to play since the scene last looked, as names of model clips.
   private readonly clips = new Map<number, string[]>();
   // Actor → its ModelState, which picks the pose it idles in.
@@ -214,6 +214,10 @@ export class PacketClient {
       case 0xB7: this.ground.push({ id: args[0] ?? 0, x: dequantize(args[1]), y: dequantize(args[2]), z: dequantize(args[3]), key: ++this.groundKey }); break;
       case 0x25F: this.leaving.push(actor); break;
       case 0x19A: this.beats.push({ object: actor, state: args[0] ?? 0, timeline: 0, over: true }); break;
+      // UNVERIFIED: what the other values of this one do to an object.
+      case 0x6A: if (args[0] === 7) this.beats.push({ object: actor, state: 0, timeline: 0, over: true }); break;
+      // A tower fills: the object takes a state without a timeline of its own to lead there.
+      case 0x199: this.beats.push({ object: actor, state: args[0] ?? 0, timeline: 0, set: true }); break;
       case 0x19D: this.beats.push({ object: actor, state: args[0] ?? 0, timeline: args[1] ?? 0 }); break;
       case 0x197: this.play(actor, args[0] ?? 0); break;
       case 0x1F6: {

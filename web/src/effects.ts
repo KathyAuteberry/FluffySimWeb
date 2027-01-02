@@ -186,12 +186,12 @@ export class SceneEffects {
         };
         return { ...p, position, orientation: turn.clone().multiply(p.orientation!) };
       };
-      const play = (bits: string[]): void => { this.models.play(o, known, bits); this.groups.play(key, known.plays, bits, (sub) => { const e = known.effects.find((x) => x.sub === sub); return e ? { path: e.path, anchor: place(e) } : null; }); };
+      const play = (bits: string[], afresh = false): void => { this.models.play(o, known, bits); this.groups.play(key, known.plays, bits, (sub) => { const e = known.effects.find((x) => x.sub === sub); return e ? { path: e.path, anchor: place(e) } : null; }, false, afresh); };
       const first = o.state ? played(known.plays, o.state, o.state) : known.plays['0'] ? ['0'] : [];
       const said = first.length || o.state, steered = new Set(Object.values(known.plays).flatMap((p) => p.Do.filter((s) => said || s[2] === BEGIN).map((s) => s[0])));
       if (!this.objects.has(o.id)) { this.objects.add(o.id); play(first); }
       for (const beat of beats) if (beat.object === o.id) {
-        if (!beat.over) { this.over.delete(o.id); play(played(known.plays, beat.timeline, beat.state)); continue; }
+        if (!beat.over) { this.over.delete(o.id); play(played(known.plays, beat.timeline, beat.state), beat.set); continue; }
         // UNVERIFIED: that this ends everything the object shows, whatever its number.
         this.over.add(o.id); this.groups.end(key); this.models.end(o.id);
       }

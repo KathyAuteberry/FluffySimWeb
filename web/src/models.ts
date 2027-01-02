@@ -12,6 +12,8 @@ interface BnpcEntry { File: string | null; Scale: number; Type: number; Invisibl
 // The ModelStates in which a body with a surface also wears its variant's effect. UNVERIFIED: read from the flag
 // only their BNpcState rows carry; recordings show neither Chaos's nor the dragon heads' effect in other states.
 const WEARS_EFFECT = new Set([21, 22, 23]);
+// Omega's rockets and smoke. UNVERIFIED that the state alone decides: other bodies are in it without their effect.
+const FLAME_THROWER = 5, ROCKETS = '/m0110/';
 
 // A form a status turns an actor into is a model of its own, numbered this plus its Transformation row.
 export const FORM = 10_000_000;
@@ -102,7 +104,7 @@ export class ModelLibrary {
   // UNVERIFIED: ModelChara type 5 names no model in any of its 24 rows. One that can't be targeted is a
   // helper with nothing to draw (the great wyrm of Darklit Dragonsong); Alexander's plasma shield can be.
   nameless(bnpcBase: number | undefined): boolean { const e = this.manifest[bnpcBase ?? 0]; return e?.Type === 5 && !e.File; }
-  vfx(bnpcBase: number, state = 0): string | null { const e = this.manifest[bnpcBase]; return e?.Vfx && (!e.File || WEARS_EFFECT.has(state)) ? e.Vfx : null; }
+  vfx(bnpcBase: number, state = 0): string | null { const e = this.manifest[bnpcBase]; return e?.Vfx && (!e.File || WEARS_EFFECT.has(state) || (state === FLAME_THROWER && e.Vfx.includes(ROCKETS))) ? e.Vfx : null; }
 
   async instance(bnpcBase: number): Promise<ModelInstance | null> {
     const entry = this.manifest[bnpcBase];

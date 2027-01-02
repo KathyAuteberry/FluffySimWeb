@@ -24,7 +24,7 @@ mkdirSync(out, { recursive: true });
 function watch() {
   const seen = window.__seen = new Map(), gaps = window.__gaps = new Map();
   // Orders from the sim that the page has no answer to.
-  const known = new Set([0x23, 0x2F, 0x22, 0x3F, 0x5FB, 0x19D, 0x197, 0x1F6, 0xB7, 0xDF]), { client } = window.__fsw, control = client.control.bind(client);
+  const known = new Set([0x23, 0x2F, 0x22, 0x3F, 0x5FB, 0x19D, 0x199, 0x6A, 0x197, 0x1F6, 0xB7, 0xDF]), { client } = window.__fsw, control = client.control.bind(client);
   client.control = (actor, category, ...rest) => { if (!known.has(category)) note(`unanswered control 0x${category.toString(16)}`); control(actor, category, ...rest); };
   const note = (what) => { const t = window.__fsw.last.t, s = seen.get(what); if (s) { s.until = t; s.frames++; } else seen.set(what, { from: t, until: t, frames: 1 }); };
   window.__bench.watch = () => {

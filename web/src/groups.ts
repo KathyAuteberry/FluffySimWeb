@@ -25,8 +25,10 @@ export class EffectGroups {
 
   constructor(private readonly vfx: VfxSystem) {}
 
-  // settled: what the bits leave behind, at once.
-  play(group: string, plays: GroupPlays, bits: string[], place: (sub: number) => { path: string; anchor: Anchor } | null, settled = false): void {
+  // settled: what the bits leave behind, at once. afresh: an effect that was told something and is started again
+  // begins anew, as a tower does that somebody leaves; otherwise every step back in would light it once more.
+  play(group: string, plays: GroupPlays, bits: string[], place: (sub: number) => { path: string; anchor: Anchor } | null, settled = false, afresh = false): void {
+    if (afresh) for (const [sub, e] of this.running.get(group) ?? []) if (e.lit && bits.some((bit) => plays[bit]?.Do.some((s) => s[0] === sub && s[2] === BEGIN))) { e.stop(); this.running.get(group)!.delete(sub); }
     const steps = bits.flatMap((bit) => plays[bit]?.Do ?? []).sort((a, b) => a[1] - b[1]);
     // UNVERIFIED: of an earlier timeline only what it would still have started is dropped.
     for (let i = this.waiting.length - 1; i >= 0; i--) if (this.waiting[i].group === group && this.waiting[i].step[2] === BEGIN) this.waiting.splice(i, 1);
@@ -75,6 +77,7 @@ class Held {
   private effect: Effect | null = null;
   private stopped = false;
   private readonly fired: number[] = [];
+  lit = false;
 
   constructor(vfx: VfxSystem, readonly path: string, anchor: Anchor, group: string, sub: number) {
     void vfx.spawn(path, anchor).then((e) => {
@@ -87,6 +90,6 @@ class Held {
   }
 
   get running(): boolean { return !this.stopped && !this.effect?.ended; }
-  fire(n: number): void { if (this.effect) this.effect.fire(n); else this.fired.push(n); }
+  fire(n: number): void { this.lit = true; if (this.effect) this.effect.fire(n); else this.fired.push(n); }
   stop(): void { this.stopped = true; this.effect?.stop(); }
 }
